@@ -3,7 +3,7 @@ import type { LyricFormatOptions } from '../domain/lyric-format';
 
 const fields = [
   ['minLength', 'Minimum', 'The preferred shortest line. Short phrases can stay on their own line.'],
-  ['targetLength', 'Target', 'The line length Studio aims for, counting spaces.'],
+  ['targetLength', 'Target', 'The line length KaraStudio aims for, counting spaces.'],
   ['maxLength', 'Maximum', 'The wrapping limit. An individual word may exceed it.'],
 ] as const;
 

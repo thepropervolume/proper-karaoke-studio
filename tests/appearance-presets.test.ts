@@ -87,5 +87,5 @@ test('title presets travel separately and retain their selected font family sour
   assert.equal(portable.font, undefined);
   const imported = await library('new').import('title', destination);
   assert.deepEqual(imported.preset.style, preset.style);
-  await assert.rejects(library('new').import('lyrics', destination), /exported from this Studio appearance panel/);
+  await assert.rejects(library('new').import('lyrics', destination), /exported from the KaraStudio appearance panel/);
 });

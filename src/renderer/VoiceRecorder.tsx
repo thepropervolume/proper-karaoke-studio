@@ -4,9 +4,9 @@ import { maxRecordingSeconds, recordingSampleRate } from '../domain/voice-record
 import { captureVoice } from './voice-capture';
 
 function recordingError(cause: unknown) {
-  if (cause instanceof DOMException && cause.name === 'NotAllowedError') return 'Studio could not access the microphone. Check your system microphone permissions.';
+  if (cause instanceof DOMException && cause.name === 'NotAllowedError') return 'KaraStudio could not access the microphone. Check your system microphone permissions.';
   if (cause instanceof DOMException && cause.name === 'NotFoundError') return 'No microphone was found. Connect a microphone and try again.';
-  if (cause instanceof DOMException && cause.name === 'NotReadableError') return 'Studio could not open the microphone. Close other apps using it and try again.';
+  if (cause instanceof DOMException && cause.name === 'NotReadableError') return 'KaraStudio could not open the microphone. Close other apps using it and try again.';
   return cause instanceof Error ? cause.message : String(cause);
 }
 

@@ -35,7 +35,7 @@ test('imports nested JSON through explicit pointers and keeps line-relative timi
     await writeFile(rules, JSON.stringify(mapping));
     await projectCommand('project', 'init', { positional: [], options: { project, artist: 'Existing Artist' } });
     const args = { positional: [lyrics], options: { project } };
-    await assert.rejects(projectCommand('lyrics', 'import', args), /not a supported TPV Studio/);
+    await assert.rejects(projectCommand('lyrics', 'import', args), /not a supported KaraStudio/);
     const result = await projectCommand('lyrics', 'import', { ...args, options: { project, mapping: rules } });
     const [line] = result.project.lyrics;
     assert.equal(result.project.title, 'New Song');

@@ -82,7 +82,7 @@ function createIntegrationCatalog({ directory, secrets }) {
         return { id: item.id, name: providerName(item.name), website: providerWebsite(item.website), kind: 'custom' };
       });
     } catch {
-      throw new Error('Studio could not read the saved integrations. Restore the integrations catalog from a backup before editing it.');
+      throw new Error('KaraStudio could not read the saved integrations. Restore the integrations catalog from a backup before editing it.');
     }
   }
 
@@ -106,7 +106,7 @@ function createIntegrationCatalog({ directory, secrets }) {
       let lock;
       try { lock = await open(lockPath, 'wx', 0o600); }
       catch (error) {
-        if (error.code === 'EEXIST') throw new Error('Integration settings are being edited in another Studio window. Try again.');
+        if (error.code === 'EEXIST') throw new Error('Integration settings are being edited in another KaraStudio window. Try again.');
         throw error;
       }
       try { return await operation(await load()); }
@@ -138,7 +138,7 @@ function createIntegrationCatalog({ directory, secrets }) {
     return mutate(async entries => {
       const name = providerName(input?.name);
       const website = providerWebsite(input?.website);
-      if (entries.length >= maxCustom) throw new Error('Studio supports up to ' + maxCustom + ' custom integrations.');
+      if (entries.length >= maxCustom) throw new Error('KaraStudio supports up to ' + maxCustom + ' custom integrations.');
       if ([...builtIns, ...entries].some(item => item.name.toLowerCase() === name.toLowerCase())) {
         throw new Error('An integration already uses this name.');
       }

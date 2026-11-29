@@ -102,7 +102,7 @@ async function audioForm(audioPath, provider) {
   }
   let file;
   try { file = await openAsBlob(audioPath, { type: audioTypes[extension] }); }
-  catch { throw new Error('Studio could not read the selected audio file.'); }
+  catch { throw new Error('KaraStudio could not read the selected audio file.'); }
   if (!file.size || file.size > provider.fileLimit) {
     const size = provider === providers.vultr ? '25 MiB' : '5 GB';
     throw new Error('Choose a nonempty audio file no larger than ' + size + ' for ' + provider.name + '.');

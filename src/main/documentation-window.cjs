@@ -17,7 +17,7 @@ async function openDocumentationWindow(editor, topic = '') {
     const window = documentation;
     if (topic && !window.webContents.getURL().endsWith('#' + topic)) {
       try { await loadGuide(window, topic); }
-      catch { if (!window.isDestroyed()) dialog.showErrorBox('Documentation unavailable', 'Studio could not open this guide.'); }
+      catch { if (!window.isDestroyed()) dialog.showErrorBox('Documentation unavailable', 'KaraStudio could not open this guide.'); }
     }
     if (window.isDestroyed()) return;
     if (window.isMinimized()) window.restore();
@@ -27,7 +27,7 @@ async function openDocumentationWindow(editor, topic = '') {
   }
   if (editor.isDestroyed()) return;
   const window = new BrowserWindow({
-    title: 'Karaoke Studio Documentation', width: 1000, height: 760, minWidth: 490, minHeight: 400,
+    title: 'KaraStudio Documentation', width: 1000, height: 760, minWidth: 490, minHeight: 400,
     show: false, parent: editor,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
@@ -42,7 +42,7 @@ async function openDocumentationWindow(editor, topic = '') {
   } catch {
     if (window.isDestroyed()) return;
     window.destroy();
-    dialog.showErrorBox('Documentation unavailable', 'Studio could not open its bundled documentation. Reinstall the current version and try again.');
+    dialog.showErrorBox('Documentation unavailable', 'KaraStudio could not open its bundled documentation. Reinstall the current version and try again.');
   }
 }
 

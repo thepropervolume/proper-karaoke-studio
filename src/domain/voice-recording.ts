@@ -43,6 +43,6 @@ export function validateVoiceRecording(input: unknown): asserts input is Uint8Ar
     || header.getUint32(24, true) !== recordingSampleRate || header.getUint32(28, true) !== recordingSampleRate * 2
     || header.getUint16(32, true) !== 2 || header.getUint16(34, true) !== 16
     || header.getUint32(40, true) !== input.length - headerSize) {
-    throw new Error('Studio could not verify the voice recording as a PCM WAV.');
+    throw new Error('KaraStudio could not verify the voice recording as a PCM WAV.');
   }
 }

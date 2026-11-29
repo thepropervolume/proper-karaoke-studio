@@ -69,7 +69,7 @@ function isEditorFrame(event) {
 
 function handleEditor(channel, action) {
   ipcMain.handle(channel, (event, input) => {
-    if (!isEditorFrame(event)) throw new Error('Only the Studio editor can perform this action.');
+    if (!isEditorFrame(event)) throw new Error('Only the KaraStudio editor can perform this action.');
     return action(event, input);
   });
 }
@@ -199,7 +199,7 @@ function registerUpdates(preferences) {
         product: 'studio', runningVersion: app.getVersion(), cacheDirectory: path.join(app.getPath('userData'), 'updates'),
         mode, preferredKind: target.kind,
       });
-    } catch { console.warn('Studio update checks are unavailable.'); }
+    } catch { console.warn('KaraStudio update checks are unavailable.'); }
   }
   updates = createStudioUpdates({
     updater, mode, saveMode: value => preferences.saveUpdateMode(value), canInstallOnQuit: !!updater && target.kind !== 'zip',
@@ -210,7 +210,7 @@ function registerUpdates(preferences) {
     reveal: file => shell.showItemInFolder(file),
     handoff: async (file, kind) => {
       if (kind !== target.kind || !['nsis', 'dmg', 'deb'].includes(kind) || await shell.openPath(file))
-        throw new Error('Studio could not open the verified installer.');
+        throw new Error('KaraStudio could not open the verified installer.');
     },
   });
   handleEditor('studio:update-status', () => updates.snapshot());
@@ -250,15 +250,15 @@ function createWindow({ checkForUpdates = false, startupSplash } = {}) {
   mainWindow = new BrowserWindow({
     width: 1440, height: 940, minWidth: 1050, minHeight: 680,
     show: !startupSplash,
-    title: 'The Proper Volume Karaoke Studio', backgroundColor: '#090e18', icon: brandIcon(),
+    title: 'KaraStudio', backgroundColor: '#090e18', icon: brandIcon(),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   const window = mainWindow;
   const showLoadError = error => {
     startupSplash?.close();
     if (window.isDestroyed() || quitting) return;
-    console.error('Studio could not load its editor:', error);
-    dialog.showErrorBox('The Proper Volume Karaoke Studio', 'Studio could not open its editor. Restart Studio and try again.');
+    console.error('KaraStudio could not load its editor:', error);
+    dialog.showErrorBox('KaraStudio', 'KaraStudio could not open its editor. Restart the app and try again.');
     window.destroy();
   };
   if (startupSplash) {
@@ -343,12 +343,12 @@ app.whenReady().then(() => {
     } else if (kind === 'shortcuts') {
       shortcuts.ensureFile();
       shell.showItemInFolder(shortcutsPath());
-    } else throw new Error('Choose a Studio configuration file.');
+    } else throw new Error('Choose a KaraStudio configuration file.');
   });
   handleEditor('studio:open-shortcuts-file', async () => {
     shortcuts.ensureFile();
     const failure = await shell.openPath(shortcutsPath());
-    if (failure) throw new Error('Studio could not open the keyboard shortcuts file.');
+    if (failure) throw new Error('KaraStudio could not open the keyboard shortcuts file.');
   });
   handleEditor('studio:toggle-full-screen', () => mainWindow.setFullScreen(!mainWindow.isFullScreen()));
   const models = createModelLibrary(path.join(app.getPath('userData'), 'models'));
@@ -359,7 +359,7 @@ app.whenReady().then(() => {
   handleEditor('studio:save-appearance-preset', (_event, input) => appearancePresets.save(input));
   handleEditor('studio:import-appearance-preset', async (_event, kind) => {
     const result = await dialog.showOpenDialog(mainWindow, { title: 'Import Appearance Preset', properties: ['openFile'],
-      filters: [{ name: 'Studio Preset JSON', extensions: ['json'] }] });
+      filters: [{ name: 'KaraStudio Preset JSON', extensions: ['json'] }] });
     return result.canceled || !result.filePaths[0] ? null : appearancePresets.import(kind, result.filePaths[0]);
   });
   handleEditor('studio:export-appearance-preset', async (_event, input) => {
@@ -367,7 +367,7 @@ app.whenReady().then(() => {
     const preset = library.presets.find(item => item.id === input.id);
     if (!preset) throw new Error('Choose a saved appearance preset.');
     const title = preset.name.replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '') || 'Appearance';
-    const destination = await chooseSave(title + '.tpv-preset.json', 'Studio Preset JSON', 'json');
+    const destination = await chooseSave(title + '.tpv-preset.json', 'KaraStudio Preset JSON', 'json');
     return destination ? appearancePresets.export(input.kind, input.id, destination, input.includeFont) : null;
   });
   handleEditor('studio:list-lyric-fonts', () => fonts.list());
@@ -392,7 +392,7 @@ app.whenReady().then(() => {
   });
   handleEditor('studio:open-models-folder', async (_event, folder) => {
     const failure = await shell.openPath(await models.directory(folder));
-    if (failure) throw new Error('Studio could not open the models folder.');
+    if (failure) throw new Error('KaraStudio could not open the models folder.');
   });
   handleEditor('studio:separator-models', (_event, input) => discoverModels(input));
   const localAlignmentEngine = (engine = 'whisperx') => {
@@ -422,18 +422,18 @@ app.whenReady().then(() => {
   ipcMain.handle('studio:open-project', async () => {
     const selected = await dialog.showOpenDialog(mainWindow, {
       properties: ['openFile'],
-      filters: [{ name: 'Studio Projects and TPV Kits', extensions: ['json', 'tpvkit'] }],
+      filters: [{ name: 'KaraStudio Projects and TPV Kits', extensions: ['json', 'tpvkit'] }],
     });
     const source = selected.filePaths[0];
     if (selected.canceled || !source) return null;
     if (path.extname(source).toLowerCase() !== '.tpvkit') return openProject(source);
-    const destination = await chooseSave(path.join(path.dirname(source), path.basename(source, path.extname(source)) + '.tpv.json'), 'New Studio Project', 'json');
+    const destination = await chooseSave(path.join(path.dirname(source), path.basename(source, path.extname(source)) + '.tpv.json'), 'New KaraStudio Project', 'json');
     if (!destination) return null;
     const { file, project } = await importKit(source, destination);
     return { file, project, revision: projectRevision(project) };
   });
   ipcMain.handle('studio:save-project', trackProjectOperation(async (_event, { project, opened }) => {
-    const file = opened?.file || await chooseSave((String(project.title || 'Untitled').replace(/[\\/:*?"<>|]/g, '').trim() || 'Untitled') + '.tpv.json', 'Studio Project', 'json');
+    const file = opened?.file || await chooseSave((String(project.title || 'Untitled').replace(/[\\/:*?"<>|]/g, '').trim() || 'Untitled') + '.tpv.json', 'KaraStudio Project', 'json');
     if (!file) return null;
     if (opened && (!path.isAbsolute(file) || !/^[a-f0-9]{64}$/.test(opened.revision))) throw new Error('The project needs to be reopened before saving.');
     const saved = await saveProject(file, project, { expectedRevision: opened?.revision });
@@ -469,20 +469,20 @@ app.whenReady().then(() => {
     return result.canceled ? [] : result.filePaths;
   });
   ipcMain.handle('studio:arm-voice-recording', async event => {
-    if (!isEditorFrame(event)) throw new Error('Only the Studio editor can request the microphone.');
+    if (!isEditorFrame(event)) throw new Error('Only the KaraStudio editor can request the microphone.');
     if (process.platform === 'darwin' && !(await systemPreferences.askForMediaAccess('microphone'))) {
-      throw new Error('Enable the microphone for Studio in macOS Privacy & Security, then reopen the app.');
+      throw new Error('Enable the microphone for KaraStudio in macOS Privacy & Security, then reopen the app.');
     }
-    if (!isEditorFrame(event)) throw new Error('The Studio editor has closed.');
+    if (!isEditorFrame(event)) throw new Error('The KaraStudio editor has closed.');
     microphoneExpiresAt = Date.now() + 15_000;
   });
   ipcMain.handle('studio:disarm-voice-recording', event => {
     if (isEditorFrame(event)) microphoneExpiresAt = 0;
   });
   ipcMain.handle('studio:save-voice-recording', async (event, input) => {
-    if (!isEditorFrame(event)) throw new Error('Only the Studio editor can save a recording.');
+    if (!isEditorFrame(event)) throw new Error('Only the KaraStudio editor can save a recording.');
     validateVoiceRecording(input?.wav);
-    const name = text(input?.name, 'recording name', 150).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'Studio recording';
+    const name = text(input?.name, 'recording name', 150).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'KaraStudio recording';
     const destination = await chooseSave(name + '.wav', 'WAV Recording', 'wav');
     if (!destination) return null;
     if (path.extname(destination).toLowerCase() !== '.wav') throw new Error('Choose a WAV filename for the voice recording.');
@@ -595,7 +595,7 @@ app.on('will-quit', event => {
     finishingUpdateHandoff = true;
     // Electron has closed the editor and its recovery write has settled.
     // Continue an existing user quit after the verified installer handoff.
-    void updates.handoffOnQuit().catch(() => console.error('Studio could not apply the verified update.'))
+    void updates.handoffOnQuit().catch(() => console.error('KaraStudio could not apply the verified update.'))
       .finally(() => app.quit());
     return;
   }

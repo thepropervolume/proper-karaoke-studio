@@ -78,7 +78,7 @@ export function AppearancePresetControls<K extends AppearanceKind>({ kind, value
         setId(result.preset.id);
         setName(result.preset.name);
         onChange(result.preset.style);
-        setNotice(result.fontMissing ? 'Imported ' + result.preset.name + '. Its font was unavailable, so Studio used Sans Serif.' : 'Imported ' + result.preset.name + '.');
+        setNotice(result.fontMissing ? 'Imported ' + result.preset.name + '. Its font was unavailable, so KaraStudio used Sans Serif.' : 'Imported ' + result.preset.name + '.');
       })}>Import…</button>
       <button type="button" disabled={disabled || !selected} onClick={() => void run(async () => {
         if (selected && await window.studio.exportAppearancePreset({ kind, id, includeFont })) setNotice('Exported ' + selected.name + '.');

@@ -124,7 +124,7 @@ async function borrowVerified(file, directory, sourceRoot) {
   const destination = path.join(directory, file.name);
   if (await checkFile(destination)) {
     if (await hashFile(destination) === file.sha256) return;
-    throw new Error(file.name + ' in Studio’s models folder failed verification. Use Download Models to replace it.');
+    throw new Error(file.name + ' in the KaraStudio models folder failed verification. Use Download Models to replace it.');
   }
   const source = await borrowedFile(sourceRoot, file.name);
   if (!source) return;
@@ -167,7 +167,7 @@ function createModelLibrary(studioDirectory, { searchRoots = commonUvrPaths(), f
 
   async function download(id) {
     const model = downloads.find(entry => entry.id === id);
-    if (!model) throw new Error('Choose a model from the Studio download catalog.');
+    if (!model) throw new Error('Choose a model from the KaraStudio download catalog.');
     if (activeDownload) {
       if (activeDownload.id === id) return activeDownload.promise;
       throw new Error('Wait for the current model download to finish.');

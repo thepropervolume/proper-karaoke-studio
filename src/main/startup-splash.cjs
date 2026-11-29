@@ -11,7 +11,7 @@ function createStartupSplash(url, icon) {
     width: Math.min(620, width), height: Math.min(360, height), center: true,
     show: false, frame: false,
     skipTaskbar: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
-    backgroundColor: '#090e18', icon, title: 'Starting The Proper Volume Karaoke Studio',
+    backgroundColor: '#090e18', icon, title: 'Starting KaraStudio',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   let shownAt;
@@ -53,7 +53,7 @@ function createStartupSplash(url, icon) {
 
   function openWebsite(destination) {
     if (destination === website) void shell.openExternal(website)
-      .catch(error => console.warn('Studio could not open its website:', error.message));
+      .catch(error => console.warn('KaraStudio could not open its website:', error.message));
   }
 
   window.webContents.setWindowOpenHandler(({ url: destination }) => {
@@ -90,7 +90,7 @@ function createStartupSplash(url, icon) {
   window.once('closed', handoff);
   void window.loadURL(url).catch(error => {
     if (window.isDestroyed()) return;
-    console.warn('Studio could not load its startup screen:', error.message);
+    console.warn('KaraStudio could not load its startup screen:', error.message);
     if (displayEditor) handoff();
     else close();
   });

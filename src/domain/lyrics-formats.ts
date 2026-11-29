@@ -18,7 +18,7 @@ export function parseLyricsFile(name: string, content: string): { title?: string
   if (extension === 'json') {
     const value = JSON.parse(content);
     if (!value || value.schema !== 'com.thepropervolume.karaoke-studio' || value.version !== 1 || !Array.isArray(value.lyrics))
-      throw new Error('This is not a supported TPV Studio lyrics JSON file.');
+      throw new Error('This is not a supported KaraStudio lyrics JSON file.');
     const lines = value.lyrics.map((line: any) => {
       if (typeof line.text !== 'string' || !Number.isFinite(line.startSeconds) || !Number.isFinite(line.endSeconds))
         throw new Error('The JSON file contains an invalid lyric line.');

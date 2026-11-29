@@ -44,7 +44,7 @@ function createStudioUpdates({ updater, mode, saveMode, publish, handoff, reveal
     return start('checking', signal => updater.check({ manual, signal }), result => {
       candidate = result.status === 'available' || result.status === 'downloaded' ? result.update : undefined;
       return change({ status: result.status, ...(candidate ? { version: candidate.version } : {}) });
-    }, 'Studio could not verify an update. Try again later.');
+    }, 'KaraStudio could not verify an update. Try again later.');
   }
 
   return {
@@ -66,7 +66,7 @@ function createStudioUpdates({ updater, mode, saveMode, publish, handoff, reveal
       if (!candidate || status.status !== 'available') return Promise.resolve(snapshot());
       const selected = candidate;
       return start('downloading', signal => updater.download(selected, { signal }),
-        () => change({ status: 'downloaded', version: selected.version }), 'Studio could not verify the download. Check for updates and try again.');
+        () => change({ status: 'downloaded', version: selected.version }), 'KaraStudio could not verify the download. Check for updates and try again.');
     },
     schedule() {
       if (!closing && canInstallOnQuit && candidate && status.status === 'downloaded') scheduledVersion = candidate.version;
@@ -79,7 +79,7 @@ function createStudioUpdates({ updater, mode, saveMode, publish, handoff, reveal
         const result = await updater.prepareInstall(selected, { signal });
         signal.throwIfAborted();
         reveal(result.path);
-      }, () => change({ status: 'downloaded', version: selected.version }), 'Studio could not locate the verified update.');
+      }, () => change({ status: 'downloaded', version: selected.version }), 'KaraStudio could not locate the verified update.');
     },
     canHandoffOnQuit() {
       return !closing && !!candidate && scheduled();

@@ -135,7 +135,7 @@ async function importKit(kitPath, destination) {
     const { data, project } = await readManifest(zip, entries.get('manifest.json'), file);
     const { plan, stems, cdg, background, font, presentationAssets } = buildAssetPlan(entries, data);
     if (plan.length) {
-      const prefix = path.basename(file).replace(/(?:\.tpv)?\.json$/i, '').slice(0, 50) || 'Studio';
+      const prefix = path.basename(file).replace(/(?:\.tpv)?\.json$/i, '').slice(0, 50) || 'KaraStudio';
       mediaDirectory = await mkdtemp(path.join(path.dirname(file), prefix + '.media-'));
     }
     for (const asset of plan) {

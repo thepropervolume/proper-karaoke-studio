@@ -25,7 +25,7 @@ function showGuide(moveFocus = false) {
     links.get(shown)?.setAttribute('aria-current', 'page');
     // Available only from the build-time Markdown renderer's fixed guide list.
     article.innerHTML = guide.html;
-    document.title = guide.id === 'workspace' ? 'Karaoke Studio Documentation' : `${guide.title} · Karaoke Studio Documentation`;
+    document.title = guide.id === 'workspace' ? 'KaraStudio Documentation' : `${guide.title} · KaraStudio Documentation`;
   }
   let target: HTMLElement | null = null;
   if (section) {

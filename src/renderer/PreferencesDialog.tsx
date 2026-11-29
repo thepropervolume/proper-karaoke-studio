@@ -33,8 +33,8 @@ const adapterLabels: Record<SeparatorAdapter, string> = {
 };
 const formatterFields = [
   ['minLength', 'Minimum Characters', 'Short lines can remain at stanza boundaries or where a split would be awkward.'],
-  ['targetLength', 'Target Characters', 'Studio aims for this length when there is a natural break.'],
-  ['maxLength', 'Maximum Characters', 'Studio wraps by this length without splitting a word.'],
+  ['targetLength', 'Target Characters', 'KaraStudio aims for this length when there is a natural break.'],
+  ['maxLength', 'Maximum Characters', 'KaraStudio wraps by this length without splitting a word.'],
 ] as const;
 
 export function PreferenceField({ label, hint, reset, children }: {
@@ -157,11 +157,11 @@ export function PreferencesDialog({ settings, section, setSection, updates, shor
   const backingChoices = library?.models.filter(model => model.purpose === 'backing') ?? [];
   const saveControl = <SplitAction emphasized upward disabled={saving} menuLabel="Show settings save options" primary={{
     label: 'Save Session Settings',
-    help: 'Apply these changes now, until Studio closes. Your startup defaults stay the same.',
+    help: 'Apply these changes now, until KaraStudio closes. Your startup defaults stay the same.',
     run: () => void save('session'),
   }} alternatives={[{
     label: 'Save as Default Settings',
-    help: 'Apply these changes now and load them automatically each time Studio starts.',
+    help: 'Apply these changes now and load them automatically each time KaraStudio starts.',
     run: () => void save('default'),
   }]} />;
 
@@ -169,7 +169,7 @@ export function PreferencesDialog({ settings, section, setSection, updates, shor
     <section className="settings-card preferences-card" role="dialog" aria-modal="true" aria-labelledby="preferences-title"
       onKeyDown={event => { if (event.key === 'Escape' && !saving) close(); }}>
       <div className="row spaced">
-        <h2 id="preferences-title">Studio Preferences</h2>
+        <h2 id="preferences-title">KaraStudio Preferences</h2>
         <button type="button" autoFocus disabled={saving} onClick={close}>Close</button>
       </div>
       <nav className="preferences-nav toolbar" aria-label="Preference sections">
@@ -189,7 +189,7 @@ export function PreferencesDialog({ settings, section, setSection, updates, shor
                 {Object.entries(adapterLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>}
             </PreferenceField>
-            <PreferenceField label="Stem Separation Model" hint="The model controls which parts of the mix Studio can separate." reset={() => edit('separatorModel', modelReset)}>
+            <PreferenceField label="Stem Separation Model" hint="The model controls which parts of the mix KaraStudio can separate." reset={() => edit('separatorModel', modelReset)}>
               {id => <select id={id} value={draft.separatorModel} onChange={event => edit('separatorModel', event.target.value)}>
                 {!models.some(model => model.id === draft.separatorModel) && <option value={draft.separatorModel}>{draft.separatorModel} (Saved)</option>}
                 {groups.map(group => <optgroup key={group} label={group}>
@@ -282,7 +282,7 @@ export function PreferencesDialog({ settings, section, setSection, updates, shor
         </details>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="row spaced preference-footer">
-          <button type="button" disabled={saving || installing || !defaults} data-tip="Load Studio’s factory values into this form. Save to apply them." onClick={() => {
+          <button type="button" disabled={saving || installing || !defaults} data-tip="Load the factory values into this form. Save to apply them." onClick={() => {
             if (!defaults) return;
             setDraft(defaults.factory); setDiscovery({ executable: defaults.factory.separatorExecutable, refresh: false });
           }}>Restore Factory Settings</button>
@@ -372,7 +372,7 @@ function IntegrationRow({ integration, busy, onUpdate, onNotice, perform }: Inte
   return <article className="preferences-integration">
     <div className="row spaced"><h3>{integration.name}</h3>
       <span className="muted">{configured ? 'Credentials saved' : 'No credentials saved'}</span></div>
-    <p className="muted">{alignment ? 'Cloud lyric synchronization. Studio uploads the selected audio and supplied lyrics with your approval. Charges may apply.'
+    <p className="muted">{alignment ? 'Cloud lyric synchronization. KaraStudio uploads the selected audio and supplied lyrics with your approval. Charges may apply.'
       : provider ? 'Cloud stem separation. Uploads require your approval and may incur a charge.'
       : 'Custom entry for storing credentials securely.'}</p>
     {!storageAvailable && <p className="muted">Unlock your system keyring to save or verify credentials.</p>}

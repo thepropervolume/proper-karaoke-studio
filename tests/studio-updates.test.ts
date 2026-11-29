@@ -65,7 +65,7 @@ test('the editor shows a version-specific automatic update notice and lets the u
   const status: StudioUpdateStatus = { status: 'available', version: '0.11.7', mode: 'notify', installOnQuit: true, scheduled: false };
   const render = (value: StudioUpdateStatus, hidden = false) =>
     renderToStaticMarkup(createElement(StudioUpdateNotice, { status: value, hidden, review() {} }));
-  assert.match(render(status), /role="status">Studio 0\.11\.7 is available/);
+  assert.match(render(status), /role="status">KaraStudio 0\.11\.7 is available/);
   assert.match(render(status), /Review Update.*Dismiss/);
   assert.match(render({ ...status, mode: 'install', status: 'downloaded', scheduled: true }), /when you quit/);
   assert.equal(render({ ...status, mode: 'off' }), '');

@@ -8,8 +8,26 @@ function createStudioMenu(window, icon) {
   });
   const choice = (id, label) => ({ ...action(id, label), type: 'radio' });
   const mac = process.platform === 'darwin';
+  const product = 'KaraStudio';
+  const showAbout = () => {
+    if (window.isDestroyed()) return;
+    void dialog.showMessageBox(window, {
+      type: 'none', title: 'About ' + product, message: product,
+      detail: 'Version ' + app.getVersion() + '\n\n© The Proper Volume',
+      icon, buttons: ['OK'], defaultId: 0, cancelId: 0, noLink: true,
+    });
+  };
   const menu = Menu.buildFromTemplate([
-    ...(mac ? [{ role: 'appMenu' }] : []),
+    // Electron's internal name also identifies its profile and saved credentials.
+    ...(mac ? [{ role: 'appMenu', label: product, submenu: [
+      { label: 'About ' + product, click: showAbout },
+      { type: 'separator' },
+      { role: 'services' },
+      { type: 'separator' },
+      { role: 'hide', label: 'Hide ' + product }, { role: 'hideOthers' }, { role: 'unhide' },
+      { type: 'separator' },
+      { role: 'quit', label: 'Quit ' + product },
+    ] }] : []),
     { label: 'File', submenu: [
       action('open', 'Open…'),
       action('save', 'Save'),
@@ -22,7 +40,7 @@ function createStudioMenu(window, icon) {
         { type: 'separator' },
         action('export-lrc', 'Enhanced LRC…'),
         action('export-srt', 'SRT Subtitles…'),
-        action('export-json', 'Studio Lyric JSON…'),
+        action('export-json', 'KaraStudio Lyric JSON…'),
         action('export-kit', 'TPV Kit…'),
       ] },
       { type: 'separator' },
@@ -55,15 +73,7 @@ function createStudioMenu(window, icon) {
       { id: 'whats-new', label: 'What’s New', click: () => void openDocumentationWindow(window, 'whats-new') },
       { type: 'separator' },
       action('check-for-updates', 'Check for Updates'),
-      { id: 'about', label: 'About', click: () => {
-        if (window.isDestroyed()) return;
-        const product = 'The Proper Volume Karaoke Studio';
-        void dialog.showMessageBox(window, {
-          type: 'none', title: 'About ' + product, message: product,
-          detail: 'Version ' + app.getVersion() + '\n\n© The Proper Volume',
-          icon, buttons: ['OK'], defaultId: 0, cancelId: 0, noLink: true,
-        });
-      } },
+      { id: 'about', label: 'About', click: showAbout },
     ] },
   ]);
   Menu.setApplicationMenu(menu);

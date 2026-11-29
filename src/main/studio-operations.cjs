@@ -189,7 +189,7 @@ async function removeExportScratch(directory) {
     await fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   } catch (error) {
     // Cleanup must preserve the published result or the error that prevented publication.
-    console.warn('Could not remove a Studio export temporary directory (' + (error.code || 'unknown error') + ').');
+    console.warn('Could not remove a KaraStudio export temporary directory (' + (error.code || 'unknown error') + ').');
   }
 }
 
@@ -233,7 +233,7 @@ async function stageLyricFonts(directory, customFontPath) {
     }
     return;
   }
-  throw new Error('Studio’s lyric fonts could not be found. Repair the Studio installation and try again.');
+  throw new Error('KaraStudio’s lyric fonts could not be found. Reinstall the app and try again.');
 }
 
 async function rasterizeCdg(ass, duration, ffmpeg, customFontPath) {

@@ -89,11 +89,11 @@ async function mediaDuration(url: string): Promise<number> {
       const duration = audio.duration;
       dispose();
       if (Number.isFinite(duration) && duration > 0) resolve(duration);
-      else reject(new Error('Studio could not read the length of this audio file. Try exporting it as WAV or MP3.'));
+      else reject(new Error('KaraStudio could not read the length of this audio file. Try exporting it as WAV or MP3.'));
     };
     audio.onerror = () => {
       dispose();
-      reject(new Error('Studio could not open this audio file for preview. Check whether the file is available locally.'));
+      reject(new Error('KaraStudio could not open this audio file for preview. Check whether the file is available locally.'));
     };
     audio.src = url;
   });
@@ -468,7 +468,7 @@ export function App() {
     }
     if (!snapshot.ready) {
       if (snapshot.status === 'loading') setStatus('Preparing stems for preview…');
-      else setError(current => current || 'Studio could not prepare this audio for preview.');
+      else setError(current => current || 'KaraStudio could not prepare this audio for preview.');
       return;
     }
     const id = snapshot.generation;
@@ -796,7 +796,7 @@ export function App() {
     try {
       let project: StudioProjectOrigin | undefined = openedProject ?? undefined;
       if (!project || projectChanged || draftPending) {
-        if (!window.confirm('Save the project before separating stems? Studio will keep the results beside the project.')) return;
+        if (!window.confirm('Save the project before separating stems? KaraStudio will keep the results beside the project.')) return;
         project = await saveProject();
         if (!project) return;
       }
@@ -1105,15 +1105,15 @@ export function App() {
       event.currentTarget.value = '';
     }} />
     <header className="topbar" inert={editorInert}>
-      <div className="studio-brand">
+      <div className="studio-brand" role="img" aria-label="KaraStudio">
         <img src={appearance.theme === 'day' ? markLight : markDark} alt="" />
-        <span><strong>TPV</strong><small>Karaoke Studio</small></span>
+        <strong aria-hidden="true">KaraStudio</strong>
       </div>
       <div className="topbar-identity">
         <strong title={fileName || projectTitle}>{projectTitle}</strong>
         <span className="version-pill" aria-label="Application version">v{version}</span>
         {(updates?.status === 'available' || updates?.status === 'downloaded') && <button type="button" className="update-badge"
-          aria-label={`Studio ${updates.version} ${updates.status === 'downloaded' ? 'ready' : 'available'}`} onClick={() => openPreferences('updates')}>
+          aria-label={`KaraStudio ${updates.version} ${updates.status === 'downloaded' ? 'ready' : 'available'}`} onClick={() => openPreferences('updates')}>
           {updates.status === 'downloaded' ? 'Update Ready' : 'Update Available'}</button>}
       </div>
       <div className="topbar-status" role="status">

@@ -159,9 +159,9 @@ export function StudioShortcutPreferences({ value, onSave }: {
     </div>
     <section className="shortcut-files">
       <h3>Configuration Files</h3>
-      <p className="muted">Close Studio before editing settings.json. Use Reload Shortcuts to apply edits to keybindings.json.</p>
+      <p className="muted">Close KaraStudio before editing settings.json. Use Reload Shortcuts to apply edits to keybindings.json.</p>
       <div className="toolbar">
-        <button type="button" data-tip={files.settings ? 'Show ' + files.settings + ' in the file manager.' : 'Show your saved Studio defaults.'}
+        <button type="button" data-tip={files.settings ? 'Show ' + files.settings + ' in the file manager.' : 'Show your saved KaraStudio defaults.'}
           onClick={() => open(() => window.studio.revealConfigurationFile('settings'))}>Show settings.json</button>
         <button type="button" data-tip={files.shortcuts ? 'Show ' + files.shortcuts + ' in the file manager.' : 'Show the shortcut file.'}
           onClick={() => open(() => window.studio.revealConfigurationFile('shortcuts'))}>Show keybindings.json</button>

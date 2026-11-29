@@ -81,7 +81,7 @@ async function openSource(sourcePath, brand) {
   }
   let blob;
   try { blob = await openAsBlob(sourcePath, { type: audioTypes[extension] }); }
-  catch { throw new Error('Studio could not read the selected audio file.'); }
+  catch { throw new Error('KaraStudio could not read the selected audio file.'); }
   if (!blob.size || blob.size > sourceLimit) throw new Error('Choose a nonempty audio file no larger than 1 GB.');
   return { blob, filename: 'audio' + extension };
 }

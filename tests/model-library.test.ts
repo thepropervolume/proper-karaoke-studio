@@ -53,7 +53,7 @@ test('downloads only approved models, follows public CDN redirects, and verifies
       return new Response(corrupt ? 'Blocked payload' : checkpoint);
     },
   });
-  await assert.rejects(library.download('../evil'), /Choose a model from the Studio download catalog/);
+  await assert.rejects(library.download('../evil'), /Choose a model from the KaraStudio download catalog/);
   assert.equal(calls, 0);
   await assert.rejects(library.download(leaf), /published checksum/);
   assert.deepEqual(await readdir(path.join(directory, 'Audio Separator')), []);

@@ -56,7 +56,7 @@ export function ModelsPanel({ uvrModelsPath, onFolderChange, onModelsChanged }: 
     try {
       await window.studio.downloadSeparationModel(model.id);
       setRefresh(value => value + 1);
-      setStatus(model.label + ' is ready in the Studio models folder.');
+      setStatus(model.label + ' is ready in the KaraStudio models folder.');
       onModelsChanged?.();
     } catch (cause) { setStatus(''); setError(errorText(cause)); }
     finally { setDownloading(''); }
@@ -66,14 +66,14 @@ export function ModelsPanel({ uvrModelsPath, onFolderChange, onModelsChanged }: 
     <section className="settings-group" aria-labelledby="model-storage-title">
       <div className="row spaced">
         <div className="row"><h3 id="model-storage-title">Model Storage</h3>
-          <HelpTip label="Model storage">Studio checks its own cache first, then reuses verified models from Ultimate Vocal Remover when available.</HelpTip>
+          <HelpTip label="Model storage">KaraStudio checks its own cache first, then reuses verified models from Ultimate Vocal Remover when available.</HelpTip>
         </div>
         <SplitAction primary={{
           label: uvrModelsPath || uvrDirectory ? 'Change UVR Folder…' : 'Choose UVR Folder…',
           help: 'Choose the Ultimate Vocal Remover application directory or its models subfolder.',
           run: () => void chooseFolder(),
         }} alternatives={[
-          { label: 'Open Studio Models Folder', help: 'Open ' + (library?.studioDirectory || 'the Studio model cache') + ' in the file manager.',
+          { label: 'Open KaraStudio Models Folder', help: 'Open ' + (library?.studioDirectory || 'the KaraStudio model cache') + ' in the file manager.',
             run: () => void openFolder('') },
           ...(uvrDirectory ? [{ label: 'Open UVR Folder', help: 'Open ' + uvrDirectory + ' in the file manager.',
             run: () => void openFolder(uvrDirectory) }] : []),
@@ -81,8 +81,8 @@ export function ModelsPanel({ uvrModelsPath, onFolderChange, onModelsChanged }: 
       </div>
       <div className="row spaced">
         <span className="muted model-folder-status">{library ? uvrDirectory
-          ? <>Using Studio and Ultimate Vocal Remover models from <code>{uvrDirectory}</code>.</>
-          : 'Using Studio models. Select a UVR installation or its models folder to reuse additional weights.'
+          ? <>Using KaraStudio and Ultimate Vocal Remover models from <code>{uvrDirectory}</code>.</>
+          : 'Using KaraStudio models. Select a UVR installation or its models folder to reuse additional weights.'
           : 'Looking for Ultimate Vocal Remover…'}</span>
         {uvrModelsPath && <button type="button" data-tip="Forget the custom UVR folder and look in standard installation locations."
           onClick={() => onFolderChange('')}>Use Automatic Detection</button>}
@@ -107,7 +107,7 @@ export function ModelsPanel({ uvrModelsPath, onFolderChange, onModelsChanged }: 
       </div>
       {selection && <div className="row spaced">
         <span className="muted">{selection.purpose === 'backing' ? 'Lead and backing vocal splitter' : selection.adapter === 'demucs' ? 'Demucs model' : 'Audio Separator model'}
-          {selection.downloaded ? ' · In Studio folder' : selection.foundInUvr ? ' · Found in UVR' : ''}
+          {selection.downloaded ? ' · In KaraStudio folder' : selection.foundInUvr ? ' · Found in UVR' : ''}
         </span>
         <button type="button" className="primary" disabled={!!downloading} onClick={() => void install(selection)}
           data-tip="Download public model files from the maintainers and check their SHA-256.">

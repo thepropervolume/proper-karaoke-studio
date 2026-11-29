@@ -29,15 +29,15 @@ export function useStudioUpdates() {
 function updateMessage(status: StudioUpdateStatus) {
   switch (status.status) {
     case 'idle': return '';
-    case 'unavailable': return 'Update checks are available in installed Studio builds.';
+    case 'unavailable': return 'Update checks are available in installed KaraStudio builds.';
     case 'disabled': return 'Automatic update checks are off.';
     case 'checking': return 'Checking for updates…';
     case 'downloading': return 'Downloading and verifying the update…';
     case 'current': return 'This version is up to date.';
-    case 'available': return `Studio ${status.version} is available.`;
+    case 'available': return `KaraStudio ${status.version} is available.`;
     case 'downloaded': return status.scheduled
-      ? `Studio ${status.version} is ready. Studio will apply or open the installer when you quit.`
-      : `Studio ${status.version} is downloaded and verified.`;
+      ? `KaraStudio ${status.version} is ready. KaraStudio will apply or open the installer when you quit.`
+      : `KaraStudio ${status.version} is downloaded and verified.`;
     case 'error': return status.message;
   }
 }
@@ -49,7 +49,7 @@ export function StudioUpdateNotice({ status, hidden, review }: {
   if (hidden || !status?.version || status.version === dismissed || status.mode === 'off'
     || (status.status !== 'available' && status.status !== 'downloaded')) return null;
   const version = status.version;
-  return <aside className="update-notice" aria-label="Studio update">
+  return <aside className="update-notice" aria-label="KaraStudio update">
     <span role="status">{updateMessage(status)}</span>
     <button type="button" className="primary" onClick={() => { setDismissed(version); review(); }}>Review Update</button>
     <button type="button" onClick={() => setDismissed(version)}>Dismiss</button>
@@ -66,7 +66,7 @@ export function StudioUpdates({ status }: { status?: StudioUpdateStatus }) {
     setWorking(true);
     setError('');
     try { await action(); }
-    catch { setError('Studio could not complete the update action. Try again.'); }
+    catch { setError('KaraStudio could not complete the update action. Try again.'); }
     finally { setWorking(false); }
   }
   return <div className="settings-group stack">

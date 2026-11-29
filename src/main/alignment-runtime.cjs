@@ -85,7 +85,7 @@ function setupEnvironment(directory) {
 
 function unsupportedMessage() {
   if (process.platform === 'darwin' && process.arch === 'x64') {
-    return 'Automatic lyric setup needs PyTorch wheels that are unavailable for Intel Mac. Use Studio on Apple silicon, Windows x64, or Linux x64 for managed alignment.';
+    return 'Automatic lyric setup needs PyTorch wheels that are unavailable for Intel Mac. Use KaraStudio on Apple silicon, Windows x64, or Linux x64 for managed alignment.';
   }
   return 'Automatic lyric setup is available on Windows x64, Linux x64, and Apple silicon Mac.';
 }
@@ -104,7 +104,7 @@ async function alignmentRuntimeStatus(root, engine = 'whisperx') {
   if (!uvAssets[process.platform + ':' + process.arch]) return { state: 'unsupported', message: unsupportedMessage() };
   const current = installations.get(paths.directory);
   if (current) return { state: 'installing', message: current.stage?.message || 'Preparing local lyric sync…' };
-  return { state: 'missing', message: 'Set up ' + paths.runtime.label + ' lyric sync. Studio downloads a compatible runtime and model tools.' };
+  return { state: 'missing', message: 'Set up ' + paths.runtime.label + ' lyric sync. KaraStudio downloads a compatible runtime and model tools.' };
 }
 
 async function downloadUv(asset, destination) {
@@ -219,7 +219,7 @@ async function takeLock(paths) {
       else await delay(1500);
     }
   }
-  throw new Error('Another Studio session is already setting up lyric sync. Let it finish and try again.');
+  throw new Error('Another KaraStudio session is already setting up lyric sync. Let it finish and try again.');
 }
 
 async function install(paths, report) {
@@ -233,7 +233,7 @@ async function install(paths, report) {
     const env = setupEnvironment(paths.directory);
     report('downloading-tool', 'Downloading the lyric sync installer…');
     const uv = await obtainUv(paths, asset);
-    report('installing-python', 'Installing Studio’s private Python workspace…');
+    report('installing-python', 'Installing the private Python workspace…');
     await runStep(uv, ['python', 'install', pythonVersion, '--no-bin', '--no-registry', '--no-config'], env, 'Python setup');
     await runStep(uv, ['venv', '--python', pythonVersion, '--managed-python', '--allow-existing', '--no-config', paths.environment], env, 'Lyric sync environment setup');
     const pip = ['pip', 'install', '--python', paths.python, '--no-config'];

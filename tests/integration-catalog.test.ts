@@ -101,7 +101,7 @@ test('catalog rejects credentials in URLs and leaves pending or invalid data ava
   const saved = await readFile(registry, 'utf8');
   const lock = join(directory, '.integrations.lock');
   await writeFile(lock, '');
-  await assert.rejects(() => store.add({ name: 'Other window' }), /another Studio window/);
+  await assert.rejects(() => store.add({ name: 'Other window' }), /another KaraStudio window/);
   assert.equal(await readFile(registry, 'utf8'), saved);
   await rm(lock);
   await writeFile(registry, '{ broken catalog');

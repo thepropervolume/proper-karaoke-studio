@@ -39,7 +39,7 @@ async function readBoundedJson(file, limit) {
   try {
     const opened = await handle.stat();
     if (!opened.isFile() || opened.size !== info.size || opened.dev !== info.dev || opened.ino !== info.ino) {
-      throw new Error('The preset file changed while Studio was reading it.');
+      throw new Error('The preset file changed while KaraStudio was reading it.');
     }
     // Reading only the inspected size keeps the bound in force if the file grows.
     const bytes = Buffer.alloc(info.size + 1);
@@ -49,7 +49,7 @@ async function readBoundedJson(file, limit) {
       if (bytesRead === 0) break;
       offset += bytesRead;
     }
-    if (offset !== info.size) throw new Error('The preset file changed while Studio was reading it.');
+    if (offset !== info.size) throw new Error('The preset file changed while KaraStudio was reading it.');
     return JSON.parse(bytes.subarray(0, offset).toString('utf8').replace(/^\uFEFF/, ''));
   } finally { await handle.close(); }
 }
@@ -77,7 +77,7 @@ function createAppearancePresets(directory, fonts) {
       return { defaultStyle: readStyle(kind, library.defaultStyle), presets };
     } catch (error) {
       if (error.code === 'ENOENT') return empty(kind);
-      throw new Error('Studio could not read the saved appearance presets. Restore the preset library from a backup before editing it.', { cause: error });
+      throw new Error('KaraStudio could not read the saved appearance presets. Restore the preset library from a backup before editing it.', { cause: error });
     }
   }
 
@@ -85,7 +85,7 @@ function createAppearancePresets(directory, fonts) {
     normalizeKind(kind);
     await fs.mkdir(directory, { recursive: true });
     const lock = await fs.open(lockPath, 'wx', 0o600).catch(error => {
-      if (error.code === 'EEXIST') throw new Error('Appearance presets are being edited in another Studio window. Try again.');
+      if (error.code === 'EEXIST') throw new Error('Appearance presets are being edited in another KaraStudio window. Try again.');
       throw error;
     });
     try {
@@ -159,9 +159,9 @@ function createAppearancePresets(directory, fonts) {
       normalizeKind(kind);
       let value;
       try { value = await readBoundedJson(source, maxPresetBytes); }
-      catch (error) { throw new Error('Choose a valid Studio appearance preset JSON file.', { cause: error }); }
+      catch (error) { throw new Error('Choose a valid KaraStudio appearance preset JSON file.', { cause: error }); }
       if (value?.schema !== portableSchema || value.version !== 1 || value.kind !== kind) {
-        throw new Error('Choose a preset exported from this Studio appearance panel.');
+        throw new Error('Choose a preset exported from the KaraStudio appearance panel.');
       }
       const name = presetName(value.name);
       const style = readStyle(kind, value.style);

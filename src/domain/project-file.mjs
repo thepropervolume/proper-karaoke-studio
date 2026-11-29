@@ -56,10 +56,10 @@ function distinctIds(items, label) {
 export function validateProject(input, projectPath) {
   const value = object(input, 'Project');
   if (value.schema !== projectSchema || value.version !== 1) {
-    throw new Error('This is not a supported Studio project.');
+    throw new Error('This is not a supported KaraStudio project.');
   }
   if (!Array.isArray(value.stems) || !Array.isArray(value.lyrics)) {
-    throw new Error('A Studio project must contain stems and lyrics arrays.');
+    throw new Error('A KaraStudio project must contain stems and lyrics arrays.');
   }
   const folder = dirname(resolve(projectPath));
   const mediaPath = (entry, label) => resolve(folder, string(entry, label));

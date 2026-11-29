@@ -145,7 +145,7 @@ async function sourceAudio(sourcePath, extension) {
       if (audio.size > 0 && audio.size <= MAX_AUDIO_BYTES) return audio;
     }
   } catch {
-    throw new Error('Studio could not read the selected audio file.');
+    throw new Error('KaraStudio could not read the selected audio file.');
   }
   throw new Error('Choose an audio file smaller than 512 MB for Dango separation.');
 }

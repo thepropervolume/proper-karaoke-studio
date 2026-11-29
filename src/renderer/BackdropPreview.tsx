@@ -23,6 +23,6 @@ export function BackdropPreview({ url, motion, looping, position, playing, onErr
     onLoadedMetadata={event => {
       const length = event.currentTarget.duration;
       setDuration(Number.isFinite(length) && length > 0 ? length : 0);
-    }} onError={() => onError('Studio could not preview the backdrop. Try an H.264 MP4, GIF, PNG, or JPEG.')} />
+    }} onError={() => onError('KaraStudio could not preview the backdrop. Try an H.264 MP4, GIF, PNG, or JPEG.')} />
     : <img src={url} alt="Selected karaoke background" />;
 }

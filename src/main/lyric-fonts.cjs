@@ -52,7 +52,7 @@ async function fontFile(file) {
     const info = await handle.stat();
     if (!info.isFile() || info.size > fontLimit) throw new Error('The font must be a local file no larger than 32 MB.');
     const bytes = await handle.readFile();
-    if (bytes.length !== info.size) throw new Error('The font changed while Studio was reading it.');
+    if (bytes.length !== info.size) throw new Error('The font changed while KaraStudio was reading it.');
     return { bytes, ...readFontNames(bytes) };
   } finally { await handle.close(); }
 }

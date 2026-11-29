@@ -37,7 +37,7 @@ function AnimationPreview({ url, settings, elapsed, playing, opacity, translateX
   };
   useEffect(sync, [elapsed, playing, settings.speed, url]);
   return <video className="presentation-clip" ref={video} src={url} muted={settings.muted} playsInline preload="auto"
-    aria-label="Animation preview" onLoadedMetadata={sync} onError={() => report('Studio could not decode the animation preview.')}
+    aria-label="Animation preview" onLoadedMetadata={sync} onError={() => report('KaraStudio could not decode the animation preview.')}
     style={{ opacity, transform: `translateX(${translateX}%)` }} />;
 }
 

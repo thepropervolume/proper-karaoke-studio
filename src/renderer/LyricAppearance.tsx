@@ -118,7 +118,7 @@ export function LyricAppearance({ value, change, close, backdrop, chooseBackdrop
           }}>
             {Object.entries(lyricFonts).map(([id, font]) => <option key={id} value={id}>{font.label}</option>)}
             {!!custom.length && <optgroup label="Custom Fonts">{custom.map(font => <option key={font.path} value={font.path}>{font.family}</option>)}</optgroup>}
-          </select><button type="button" disabled={fontBusy} data-tip="Import a TrueType or OpenType font into your Studio library." onClick={() => void addFont()}>Add Font…</button></div>}
+          </select><button type="button" disabled={fontBusy} data-tip="Import a TrueType or OpenType font into your KaraStudio library." onClick={() => void addFont()}>Add Font…</button></div>}
         </PreferenceField>
         <PreferenceField label="Lines on Screen" hint="Reserve this many centered lyric rows and show nearby upcoming lines." reset={() => change({ ...value, linesPerScreen: defaultLyricStyle.linesPerScreen })}>
           {id => <select id={id} value={value.linesPerScreen} onChange={event => change({ ...value, linesPerScreen: Number(event.target.value) })}>
