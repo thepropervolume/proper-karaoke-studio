@@ -34,7 +34,7 @@ function atempo(speed) {
 }
 
 /** Append the output-clock overlays, with the logo composited last. */
-function appendVideoPresentation({ args, filters, presentation, timeline, firstInput }) {
+function appendVideoPresentation({ args, filters, presentation, timeline, titleFonts, firstInput }) {
   const audio = [];
   let video = 'song', nextInput = firstInput;
   for (const kind of ['openingAnimation', 'openingTitle', 'closingTitle', 'closingAnimation']) {
@@ -47,7 +47,7 @@ function appendVideoPresentation({ args, filters, presentation, timeline, firstI
     const index = nextInput++;
     if (title) args.push('-f', 'lavfi', '-i', 'color=c=' + colorValue(media.backgroundColor) + ':s=1920x1080:r=30:d=' + seconds);
     else args.push('-i', media.path);
-    const visual = title ? 'subtitles=filename=title.ass:fontsdir=fonts' : 'setpts=(PTS-STARTPTS)/' + decimal(media.speed) + ',' + fullFrame;
+    const visual = title ? 'subtitles=filename=title.ass:fontsdir=' + titleFonts : 'setpts=(PTS-STARTPTS)/' + decimal(media.speed) + ',' + fullFrame;
     const pad = title ? '' : ',tpad=stop_mode=clone:stop_duration=' + seconds;
     const fadeIn = transition && media.enter === 'fade' ? ',fade=t=in:st=0:d=' + decimal(transition) + ':alpha=1' : '';
     const fadeOut = transition && media.exit === 'fade'

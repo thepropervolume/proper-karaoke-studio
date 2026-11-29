@@ -6,11 +6,13 @@ const { safeFontFamily } = require('../domain/lyric-style.ts');
 
 const FONT_EXTENSIONS = new Set(['.ttf', '.otf']);
 const fontLimit = 32 * 1024 * 1024;
-const supportedHeaders = new Set([0x00010000, 0x4f54544f, 0x74727565]);
+const openTypeCffHeader = 0x4f54544f; // OTTO
+const supportedHeaders = new Set([0x00010000, openTypeCffHeader, 0x74727565]);
 
 function readFontNames(data) {
   const bad = () => new Error('Choose a supported TrueType (.ttf) or OpenType (.otf) font face.');
-  if (data.length < 12 || !supportedHeaders.has(data.readUInt32BE(0))) throw bad();
+  const header = data.length >= 12 ? data.readUInt32BE(0) : 0;
+  if (!supportedHeaders.has(header)) throw bad();
   const tableCount = data.readUInt16BE(4);
   const tablesEnd = 12 + tableCount * 16;
   if (tablesEnd > data.length) throw bad();
@@ -26,6 +28,7 @@ function readFontNames(data) {
   const count = table.readUInt16BE(2), strings = table.readUInt16BE(4);
   if (6 + count * 12 > strings || strings > table.length) throw bad();
   const names = new Map();
+  const windowsNames = new Map();
   for (let offset = 6; offset < 6 + count * 12; offset += 12) {
     const platform = table.readUInt16BE(offset), encoding = table.readUInt16BE(offset + 2);
     const language = table.readUInt16BE(offset + 4), id = table.readUInt16BE(offset + 6);
@@ -37,10 +40,14 @@ function readFontNames(data) {
     const label = safeFontFamily(platform === 1 ? buffer.toString('latin1') : Buffer.from(buffer).swap16().toString('utf16le'));
     const score = platform === 3 && language === 0x409 ? 3 : platform === 0 ? 2 : 1;
     if (label && score > (names.get(id)?.score ?? 0)) names.set(id, { label, score });
+    if (label && platform === 3 && score > (windowsNames.get(id)?.score ?? 0)) windowsNames.set(id, { label, score });
   }
   const family = names.get(4)?.label ?? names.get(16)?.label ?? names.get(1)?.label;
   if (!family) throw new Error('The font file does not contain a valid family name.');
-  return { family, exportName: names.get(6)?.label ?? family };
+  // libass looks up the full face name for TrueType and the PostScript name for CFF outlines.
+  const exportName = header === openTypeCffHeader ? names.get(6)?.label ?? family
+    : windowsNames.get(4)?.label ?? windowsNames.get(1)?.label ?? names.get(16)?.label ?? names.get(1)?.label ?? family;
+  return { family, exportName };
 }
 
 async function fontFile(file) {
