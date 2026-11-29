@@ -59,9 +59,10 @@ class PublishAvailableTest(unittest.TestCase):
             self.assertIn('href="tpv-karaoke-studio-0.9.0-windows-x64-setup.exe"', version_page)
             self.assertIn('href="release-manifest.json"', version_page)
             self.assertIn(f'/tree/{current}"', version_page)
-            self.assertIn('href="../">Latest Studio release', version_page)
+            self.assertIn('href="../">Latest KaraStudio release', version_page)
             for rendered_page in (page, version_page):
-                self.assertIn('href="https://github.com/thepropervolume/proper-karaoke-studio">Karaoke Studio on GitHub', rendered_page)
+                self.assertIn('<h1>KaraStudio</h1>', rendered_page)
+                self.assertIn('href="https://github.com/thepropervolume/proper-karaoke-studio">KaraStudio on GitHub', rendered_page)
                 self.assertIn('aria-label="The Proper Volume social accounts"', rendered_page)
                 self.assertIn('aria-label="YouTube"', rendered_page)
                 self.assertIn('/assets/social-icons.svg#youtube', rendered_page)

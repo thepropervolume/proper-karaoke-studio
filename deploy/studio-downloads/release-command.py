@@ -145,18 +145,18 @@ def page(manifest, *, index=False, versions=()):
     )
     history = "".join(f'<li><a href="v{entry}/">Version {entry}</a></li>' for entry in versions if entry != version)
     partial = "<p>This preview currently includes Windows packages.</p>" if manifest["partial"] else ""
-    footer = ('<a href="/booth/">Karaoke Booth downloads</a>' if index else '<a href="../">Latest Studio release</a>')
+    footer = ('<a href="/booth/">Karaoke Booth downloads</a>' if index else '<a href="../">Latest KaraStudio release</a>')
     return f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Karaoke Studio {version} Downloads</title>
+<title>KaraStudio {version} Downloads</title>
 <style>
   :root {{ color-scheme: light dark; font-family: system-ui, sans-serif; }}
   body {{ max-width: 46rem; padding: 2rem 1.25rem; margin: 5vh auto; line-height: 1.6; }}
   li {{ margin-block: .6rem; }}
 </style>
-<h1>The Proper Volume Karaoke Studio</h1>
+<h1>KaraStudio</h1>
 <h2>Version {version} · Development preview</h2>
-<p>Download Studio to author karaoke tracks, sync lyrics, and export videos or TPV kits.</p>
+<p>Download KaraStudio to author karaoke tracks, sync lyrics, and export videos or TPV kits.</p>
 <p>These development builds are unsigned.</p>
 {partial}
 <ul>{files}</ul>

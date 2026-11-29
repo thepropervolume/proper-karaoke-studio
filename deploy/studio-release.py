@@ -170,13 +170,13 @@ def page(manifest, *, index=False, versions=(), older_assets=()):
         download_item(asset, f"v{release}/", release_version=release)
         for release, asset in older_assets
     )
-    footer = ('<a href="/booth/">Karaoke Booth downloads</a>' if index else '<a href="../">Latest Studio release</a>')
+    footer = ('<a href="/booth/">Karaoke Booth downloads</a>' if index else '<a href="../">Latest KaraStudio release</a>')
     return f"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Karaoke Studio {version} Downloads · The Proper Volume</title>
+  <title>KaraStudio {version} Downloads · The Proper Volume</title>
   <link rel="icon" type="image/png" href="/assets/karaoke-studio.png">
   <link rel="stylesheet" href="/assets/releases.css">
 </head>
@@ -197,7 +197,7 @@ def page(manifest, *, index=False, versions=(), older_assets=()):
     <section class="hero release-hero">
       <div class="hero-copy">
         <p class="eyebrow">Version {version} · Development preview</p>
-        <h1>Karaoke Studio</h1>
+        <h1>KaraStudio</h1>
         <p class="lede">Author karaoke tracks, sync lyrics, and export videos or TPV kits.</p>
       </div>
       <img class="product-icon" src="/assets/karaoke-studio.png" alt="" width="96" height="96">
@@ -216,9 +216,9 @@ def page(manifest, *, index=False, versions=(), older_assets=()):
     </section>
     {f'<section class="card platform-fallback"><h2>Latest builds for other platforms</h2><ul class="files">{older}</ul></section>' if older else ''}
     {f'<section class="card history"><h2>Earlier releases</h2><ul>{history}</ul></section>' if history else ''}
-    <nav class="release-footer" aria-label="Studio download links">
+    <nav class="release-footer" aria-label="KaraStudio download links">
       {footer}
-      <a href="{SOURCE_REPOSITORY}">Karaoke Studio on GitHub</a>
+      <a href="{SOURCE_REPOSITORY}">KaraStudio on GitHub</a>
     </nav>
   </main>
   <footer class="shell site-footer">
