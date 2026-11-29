@@ -31,7 +31,7 @@ internal static class CliPath
             {
                 if (installation == null && arguments[0] == "remove") return 0;
                 if (installation == null || environment == null)
-                    throw new InvalidOperationException("Windows could not open the Studio installation or PATH registry entry.");
+                    throw new InvalidOperationException("Windows could not open the KaraStudio installation or PATH registry entry.");
                 if (Update(environment, installation, directory, arguments[0] == "add"))
                 {
                     UIntPtr result;
@@ -65,7 +65,7 @@ internal static class CliPath
         {
             if (entries.Exists(entry => String.Equals(Normalize(entry), directory, StringComparison.OrdinalIgnoreCase))) return false;
             var next = String.IsNullOrEmpty(value) ? directory : value + ";" + directory;
-            if (next.Length >= 32767) throw new InvalidOperationException("Windows PATH is too long to add Studio.");
+            if (next.Length >= 32767) throw new InvalidOperationException("Windows PATH is too long to add KaraStudio.");
             var hadValue = installation.GetValue(HadValue);
             installation.SetValue(Owner, directory, RegistryValueKind.String);
             try

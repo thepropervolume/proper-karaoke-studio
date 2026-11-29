@@ -36,11 +36,21 @@ function Assert-StudioPath([string]$Scope, [hashtable]$Expected) {
     }
 }
 
-function Assert-StudioStartShortcut([string]$Scope, [string]$ApplicationFolder) {
+function Get-StudioStartMenu([string]$Scope) {
     $programsFolder = if ($Scope -eq 'Machine') { 'CommonPrograms' } else { 'Programs' }
-    $startMenu = $shell.NameSpace([Environment]::GetFolderPath($programsFolder))
-    $shortcut = $startMenu.ParseName("$($package.build.productName).lnk")
-    $target = Join-Path $ApplicationFolder "$($package.build.productName).exe"
+    return $shell.NameSpace([Environment]::GetFolderPath($programsFolder))
+}
+
+function Get-StudioRegisteredShortcutName([string]$Scope) {
+    $key = Get-StudioRegistryKey $Scope $identity
+    if ($null -eq $key) { throw "The $Scope installation is missing its upgrade identity." }
+    try { return $key.GetValue('ShortcutName') }
+    finally { $key.Dispose() }
+}
+
+function Assert-StudioStartShortcut([string]$Scope, [string]$ApplicationFolder, [string]$ShortcutName) {
+    $shortcut = (Get-StudioStartMenu $Scope).ParseName("$ShortcutName.lnk")
+    $target = Join-Path $ApplicationFolder "$executableName.exe"
     if ($null -eq $shortcut -or
         $shortcut.ExtendedProperty('System.AppUserModel.ID') -cne $package.build.appId -or
         $shortcut.ExtendedProperty('System.Link.TargetParsingPath') -ne $target) {
@@ -61,9 +71,14 @@ function Assert-StudioInstalledApp([string]$Scope) {
 }
 
 $package = Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json
-$installer = (Resolve-Path -LiteralPath (Join-Path $OutputDirectory "$($package.build.productName) Setup $($package.version).exe")).Path
+$productName = $package.build.productName
+$executableName = $package.build.win.executableName
+if (-not $executableName) { $executableName = $productName }
+$shortcutName = $package.build.nsis.shortcutName
+if (-not $shortcutName) { $shortcutName = $productName }
+$installer = (Resolve-Path -LiteralPath (Join-Path $OutputDirectory "$productName Setup $($package.version).exe")).Path
 $firstInstaller = if ($PreviousInstaller) { (Resolve-Path -LiteralPath $PreviousInstaller).Path } else { $installer }
-$uninstallerName = "Uninstall $($package.build.productName).exe"
+$uninstallerName = "Uninstall $executableName.exe"
 $installerGuid = '321faa76-60f3-5c20-8c07-0637c3638748'
 $identity = "Software\$installerGuid"
 $uninstallIdentity = "Software\Microsoft\Windows\CurrentVersion\Uninstall\$installerGuid"
@@ -95,7 +110,8 @@ foreach ($scope in 'User', 'Machine') {
     $uninstaller = Join-Path $app $uninstallerName
     $updateMarker = Join-Path $app 'resources/tpv-studio-install-kind'
     $desktop = if ($scope -eq 'Machine') { 'CommonDesktopDirectory' } else { 'DesktopDirectory' }
-    $desktopShortcut = Join-Path ([Environment]::GetFolderPath($desktop)) "$($package.build.productName).lnk"
+    $desktopFolder = [Environment]::GetFolderPath($desktop)
+    $desktopShortcut = Join-Path $desktopFolder "$shortcutName.lnk"
     $expectedValue = if ([String]::IsNullOrEmpty($before[$scope].Value)) {
         $cliDirectory
     } else {
@@ -108,14 +124,21 @@ foreach ($scope in 'User', 'Machine') {
         $installArguments = "/S $flag /D=$app"
         Invoke-StudioInstaller $firstInstaller $installArguments
         Assert-StudioPath $scope $expected
-        Assert-StudioStartShortcut $scope $app
+        $firstShortcutName = Get-StudioRegisteredShortcutName $scope
+        Assert-StudioStartShortcut $scope $app $firstShortcutName
 
         # Delete the test shortcut to make a remove-and-recreate upgrade observable.
-        if (-not (Test-Path -LiteralPath $desktopShortcut)) { throw 'The initial install did not create the test Desktop shortcut.' }
-        Remove-Item -LiteralPath $desktopShortcut
+        $firstDesktopShortcut = Join-Path $desktopFolder "$firstShortcutName.lnk"
+        if (-not (Test-Path -LiteralPath $firstDesktopShortcut)) { throw 'The initial install did not create the test Desktop shortcut.' }
+        Remove-Item -LiteralPath $firstDesktopShortcut
         Invoke-StudioInstaller $installer $installArguments
-        if (Test-Path -LiteralPath $desktopShortcut) { throw 'The upgrade recreated a deleted Desktop shortcut.' }
-        Assert-StudioStartShortcut $scope $app
+        if ((Test-Path -LiteralPath $desktopShortcut) -or (Test-Path -LiteralPath $firstDesktopShortcut)) {
+            throw 'The upgrade recreated a deleted Desktop shortcut.'
+        }
+        if ($firstShortcutName -ne $shortcutName -and (Get-StudioStartMenu $scope).ParseName("$firstShortcutName.lnk")) {
+            throw 'The upgrade left the old Start menu shortcut beside the renamed shortcut.'
+        }
+        Assert-StudioStartShortcut $scope $app $shortcutName
         Assert-StudioInstalledApp $scope
         Assert-StudioPath $scope $expected
         Assert-StudioPath $other $before[$other]

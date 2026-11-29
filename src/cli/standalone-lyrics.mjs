@@ -62,7 +62,7 @@ export async function formatLyricsFile({ lyricsFile, output, formatting, width, 
   const original = await readLyricText(source);
   const contents = formatLyricText(readTextForLyricFormat(source, original, candidate), formatting ?? width);
   const destination = inPlace ? await realpath(source) : path.resolve(output);
-  if (await sameFile(destination, preferences)) throw new Error('Choose an output different from the Studio settings file.');
+  if (await sameFile(destination, preferences)) throw new Error('Choose an output different from the KaraStudio settings file.');
   await writeText(destination, contents, inPlace || Boolean(force), inPlace ? async () => {
     if (await readLyricText(destination) !== original) throw new Error('The lyric file changed while formatting. Try again.');
   } : undefined);
@@ -82,7 +82,7 @@ async function suppliedLyrics(input) {
   const contents = await readLyricText(file);
   const extension = path.extname(file).toLowerCase();
   if (['.lrc', '.elrc', '.srt', '.json'].includes(extension)) return parseLyricsFile(file, contents);
-  if (extension === '.cdg') throw new Error('CD+G contains graphics. Supply plain text, Enhanced LRC, SRT, or Studio lyrics JSON.');
+  if (extension === '.cdg') throw new Error('CD+G contains graphics. Supply plain text, Enhanced LRC, SRT, or KaraStudio lyrics JSON.');
   return { lines: newLyricLines(contents.replace(/\r\n?/g, '\n'), 0), title: '', artist: '' };
 }
 
@@ -90,7 +90,7 @@ export async function alignLyricsFromFiles({
   file, lyricsFile, audio, output, force, language, preferences,
 }, align) {
   const projectFile = file ? path.resolve(file) : null;
-  if (projectFile && await sameFile(projectFile, preferences)) throw new Error('Choose a project path different from the Studio settings file.');
+  if (projectFile && await sameFile(projectFile, preferences)) throw new Error('Choose a project path different from the KaraStudio settings file.');
   const prior = projectFile ? await loadProject(projectFile).catch(error => {
     if (error.code === 'ENOENT' && lyricsFile) return null;
     throw error;

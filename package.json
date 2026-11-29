@@ -1,6 +1,6 @@
 {
   "name": "proper-karaoke-studio",
-  "version": "0.12.4",
+  "version": "0.12.5",
   "private": true,
   "license": "MPL-2.0",
   "type": "module",
@@ -9,7 +9,7 @@
     "email": "hello@thepropervolume.com"
   },
   "homepage": "https://release.thepropervolume.com/studio",
-  "description": "The Proper Volume Karaoke Studio — create karaoke videos and TPV kits from audio stems and timed lyrics.",
+  "description": "KaraStudio — create karaoke videos and TPV kits from audio stems and timed lyrics.",
   "main": "dist-electron/main.cjs",
   "bin": {
     "tpv-karaoke-studio": "dist-electron/cli.cjs",
@@ -27,7 +27,7 @@
   },
   "build": {
     "appId": "com.thepropervolume.karaokestudio",
-    "productName": "The Proper Volume Karaoke Studio",
+    "productName": "KaraStudio",
     "files": [
       "dist/**",
       "dist-electron/main.cjs",
@@ -64,6 +64,7 @@
       "output": "release"
     },
     "win": {
+      "executableName": "The Proper Volume Karaoke Studio",
       "icon": "assets/branding/app.ico",
       "extraFiles": [
         {
@@ -90,7 +91,7 @@
       "category": "AudioVideo",
       "desktop": {
         "entry": {
-          "Keywords": "TPV;Proper;Proper Volume;The Proper Volume;Karaoke;Karaoke App;Studio;Builder Studio;Karaoke Studio;Lyrics;Synchronize;LRC;CDG;SRT;"
+          "Keywords": "KaraStudio;TPV;Proper;Proper Volume;The Proper Volume;Karaoke;Karaoke App;Studio;Builder Studio;Karaoke Studio;Lyrics;Synchronize;LRC;CDG;SRT;"
         }
       },
       "target": [
@@ -107,8 +108,8 @@
       "icon": "assets/branding/app.icns",
       "category": "public.app-category.music",
       "extendInfo": {
-        "MDItemKeywords": "TPV, Proper, Proper Volume, The Proper Volume, Karaoke, Karaoke App, Studio, Builder Studio, Karaoke Studio, Lyrics, Synchronize, LRC, CDG, SRT",
-        "NSMicrophoneUsageDescription": "Studio records voice stems when you start a microphone take."
+        "MDItemKeywords": "KaraStudio, TPV, Proper, Proper Volume, The Proper Volume, Karaoke, Karaoke App, Studio, Builder Studio, Karaoke Studio, Lyrics, Synchronize, LRC, CDG, SRT",
+        "NSMicrophoneUsageDescription": "KaraStudio records voice stems when you start a microphone take."
       },
       "target": [
         "dmg",

@@ -12,11 +12,12 @@ internal static class CliLauncher
         {
             var cliDirectory = AppDomain.CurrentDomain.BaseDirectory;
             var appDirectory = Path.GetFullPath(Path.Combine(cliDirectory, ".."));
+            // The installed binary retains its original name for existing shortcuts and upgrades.
             var electron = Path.Combine(appDirectory, "The Proper Volume Karaoke Studio.exe");
             var script = Path.Combine(appDirectory, "resources", "studio-cli.cjs");
             if (!File.Exists(electron) || !File.Exists(script))
             {
-                Console.Error.WriteLine("Studio CLI could not find Studio beside its launcher. Reinstall Studio or restore the portable folder.");
+                Console.Error.WriteLine("The KaraStudio CLI could not find the application beside its launcher. Reinstall KaraStudio or restore the portable folder.");
                 return 1;
             }
 
@@ -37,7 +38,7 @@ internal static class CliLauncher
         }
         catch (Exception error)
         {
-            Console.Error.WriteLine("Studio CLI could not start: " + error.Message);
+            Console.Error.WriteLine("The KaraStudio CLI could not start: " + error.Message);
             return 1;
         }
     }

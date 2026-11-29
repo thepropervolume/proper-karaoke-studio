@@ -55,8 +55,9 @@ const commands = {
 
 const booleanOptions = new Set(['help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'clear', 'original', 'status', 'approve-cloud']);
 const settingsKeys = Object.keys(operations.defaultSettings);
+const productName = 'KaraStudio';
 const commandName = 'tpv-karaoke-studio';
-const help = 'The Proper Volume Karaoke Studio ' + version + '\n\n' +
+const help = productName + ' ' + version + '\n\n' +
   'Usage: ' + commandName + ' [--project <file>] [--settings <file>] [--json] <command>\n\n' +
   Object.entries(commands).map(([command, syntax]) => '  ' + command + syntax).join('\n') + '\n\n' +
   'Project commands default to studio.tpv.json in the current directory. Use --help after a command for its options.\n';
@@ -348,11 +349,16 @@ async function openDesktop(args) {
 
   const root = path.join(__dirname, '..');
   const electronDirectory = path.join(root, 'node_modules', 'electron', 'dist');
-  const product = 'The Proper Volume Karaoke Studio';
+  // The Windows executable keeps its original basename so installed pins and shortcuts still resolve.
+  const previousProductName = 'The Proper Volume Karaoke Studio';
   const candidates = args.options.app ? [[path.resolve(args.options.app), []]] : process.platform === 'win32'
-    ? [[path.join(root, product + '.exe'), []], [path.join(electronDirectory, 'electron.exe'), [root]]]
+    ? [[path.join(root, previousProductName + '.exe'), []], [path.join(electronDirectory, 'electron.exe'), [root]]]
     : process.platform === 'darwin'
-      ? [[path.join(root, 'MacOS', product), []], [path.join(electronDirectory, 'Electron.app', 'Contents', 'MacOS', 'Electron'), [root]]]
+      ? [
+        [path.join(root, 'MacOS', productName), []],
+        [path.join(root, 'MacOS', previousProductName), []],
+        [path.join(electronDirectory, 'Electron.app', 'Contents', 'MacOS', 'Electron'), [root]],
+      ]
       : [[path.join(root, 'proper-karaoke-studio'), []], [path.join(electronDirectory, 'electron'), [root]]];
   for (const [executable, prefix] of candidates) {
     const available = await access(executable).then(() => true, () => false);
@@ -366,7 +372,7 @@ async function openDesktop(args) {
     });
     return { project: file, executable };
   }
-  throw new Error('Desktop Studio was not found. Set --app to the installed executable.');
+  throw new Error(productName + ' was not found. Set --app to the installed executable.');
 }
 
 async function dispatch(command, args) {
@@ -457,6 +463,6 @@ const argv = process.argv.slice(2);
 main(argv).catch(error => {
   const exitCode = error.exitCode || (error.code?.startsWith('ERR_PARSE_ARGS_') ? 2 : 1);
   const message = error instanceof Error ? error.message : String(error);
-  console.error(argv.includes('--json') ? JSON.stringify({ error: message, exitCode }) : 'TPV Studio: ' + message);
+  console.error(argv.includes('--json') ? JSON.stringify({ error: message, exitCode }) : productName + ': ' + message);
   process.exitCode = exitCode;
 });

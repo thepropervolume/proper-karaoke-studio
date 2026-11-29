@@ -16,9 +16,9 @@
   Pop $0
   Pop $1
   ${If} $0 != "0"
-    DetailPrint "Studio CLI PATH update failed ($0): $1"
+    DetailPrint "${PRODUCT_NAME} CLI PATH update failed ($0): $1"
     ${IfNot} ${Silent}
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Studio could not update the Windows PATH. $1"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "${PRODUCT_NAME} could not update the Windows PATH. $1"
     ${EndIf}
   ${EndIf}
 !macroend
@@ -28,7 +28,7 @@
   ${If} ${FileExists} "$newStartMenuLink"
     System::Store S
     StrCpy $3 "$newStartMenuLink"
-    StrCpy $4 "TPV; Proper; Proper Volume; The Proper Volume; Karaoke; Karaoke App; Studio; Builder Studio; Karaoke Studio; Lyrics; Synchronize; LRC; CDG; SRT"
+    StrCpy $4 "${PRODUCT_NAME}; TPV; Proper; Proper Volume; The Proper Volume; Karaoke; Karaoke App; Studio; Builder Studio; Karaoke Studio; Lyrics; Synchronize; LRC; CDG; SRT"
     ; IShellLinkW and IPersistFile work on the original .lnk, including its AUMID.
     System::Call "ole32::CoCreateInstance(g'{00021401-0000-0000-C000-000000000046}',p0,i1,g'{000214F9-0000-0000-C000-000000000046}',*p.r1)i.r0"
     ${If} $0 = 0
@@ -48,7 +48,7 @@
     ${If} $0 = 0
       System::Call "shell32::SHChangeNotify(i0x2000,i5,w r3,p0)"
     ${Else}
-      DetailPrint "Could not update Studio Start menu search metadata ($0)."
+      DetailPrint "Could not update ${PRODUCT_NAME} Start menu search metadata ($0)."
     ${EndIf}
     System::Store L
   ${EndIf}
