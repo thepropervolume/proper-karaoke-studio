@@ -1,4 +1,8 @@
-# What’s New in Karaoke Studio
+# What’s New in KaraStudio
+
+## 0.12.5
+
+- Find KaraStudio under its new name in the editor, Help menu, desktop launchers, and downloads. Existing projects, preferences, and the `tpv-karaoke-studio` command continue to work.
 
 ## 0.12.4
 

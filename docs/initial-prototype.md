@@ -1,6 +1,6 @@
 # Prototype scope
 
-Version 0.7.0 imports and previews local stems, aligns supplied lyrics with WhisperX, captures line or word timing manually, and exports an MP4 or TPV kit. Studio uses one editor in a [Booth-style workspace](workspace.md) and shares editable projects with the [CLI](cli.md). It uses Karaoke Core for LRC and SRT, and the CLI can download lyrics through the user's local TPV ktools installation.
+Version 0.7.0 imports and previews local stems, aligns supplied lyrics with WhisperX, captures line or word timing manually, and exports an MP4 or TPV kit. KaraStudio uses one editor in a [Booth-style workspace](workspace.md) and shares editable projects with the [CLI](cli.md). It uses Karaoke Core for LRC and SRT, and the CLI can download lyrics through the user's local TPV ktools installation.
 
 ## Available
 
@@ -22,4 +22,4 @@ Version 0.7.0 imports and previews local stems, aligns supplied lyrics with Whis
 - Imported Enhanced LRC word cues are retained and can be retimed in the word timing editor.
 - Separation runs installed local tools. The packages leave Python, GPU runtimes and model weights to the selected tool.
 - MP4 export requires FFmpeg with H.264 (libx264), AAC, and subtitles/libass support.
-- Remote inference, advanced recording controls, and signing remain open. See [Studio installers](releases.md) for development packages.
+- Remote inference, advanced recording controls, and signing remain open. See [KaraStudio installers](releases.md) for development packages.

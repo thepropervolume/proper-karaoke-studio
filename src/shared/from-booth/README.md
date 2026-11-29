@@ -8,4 +8,4 @@ These files are pinned from thepropervolume/proper-karaoke-booth commit d783e04b
 - domain/karafun-kit-timing.ts
 - domain/karafun-mix.ts
 
-Studio adapts the Booth timing model to editable cues and uses local audio media. Update this pinned revision when synchronizing these files. The long-term home for provider-neutral timing, audio, and rendering should be a versioned proper-karaoke-core package consumed by both apps.
+KaraStudio adapts the Booth timing model to editable cues and uses local audio media. Update this pinned revision when synchronizing these files. The long-term home for provider-neutral timing, audio, and rendering should be a versioned proper-karaoke-core package consumed by both apps.

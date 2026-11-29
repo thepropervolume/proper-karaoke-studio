@@ -2,11 +2,11 @@
 
 ## Current integration
 
-Studio uses lyric timing types, LRC and SRT format adapters, and the desktop updater from Proper Karaoke Core 0.1.2. The versioned npm tarball and its SHA-256 checksum are pinned in the Studio vendor directory. The archive includes its MPL 2.0 notice and corresponding source. A clean npm install uses the package from this checkout without registry credentials. [Proper Karaoke Core](https://github.com/thepropervolume/proper-karaoke-core)
+KaraStudio uses lyric timing types, LRC and SRT format adapters, and the desktop updater from Proper Karaoke Core 0.1.2. The versioned npm tarball and its SHA-256 checksum are pinned in the KaraStudio vendor directory. The archive includes its MPL 2.0 notice and corresponding source. A clean npm install uses the package from this checkout without registry credentials. [Proper Karaoke Core](https://github.com/thepropervolume/proper-karaoke-core)
 
-Enhanced LRC imports preserve closing timestamps, and outputs include the closing marker for the last word. Studio still owns its project JSON, ASS formatting for MP4 and CD+G, waveform edits, and TPV kits.
+Enhanced LRC imports preserve closing timestamps, and outputs include the closing marker for the last word. KaraStudio still owns its project JSON, ASS formatting for MP4 and CD+G, waveform edits, and TPV kits.
 
-To update Core, download the tarball and SHA256SUMS.txt from its release or build it from the pinned Core source with npm pack. Verify or record the checksum, replace the previous version in vendor, and install the new tarball with npm install --save-exact. Commit the tarball, checksum, manifest, and lockfile together. Run npm ci, npm run build, and npm test from the Studio checkout.
+To update Core, download the tarball and SHA256SUMS.txt from its release or build it from the pinned Core source with npm pack. Verify or record the checksum, replace the previous version in vendor, and install the new tarball with npm install --save-exact. Commit the tarball, checksum, manifest, and lockfile together. Run npm ci, npm run build, and npm test from the KaraStudio checkout.
 
 ## Move into core
 
@@ -19,10 +19,10 @@ To update Core, download the tarball and SHA256SUMS.txt from its release or buil
 
 - KaraFun, Karaoke Nerds, YouTube, and other provider/session code.
 - Electron main/preload bridges, local file pickers, local database, and settings UI.
-- Studio's update choice and how the editor hands off a verified update after project recovery.
-- Studio authoring/editing, model selection, FFmpeg export, TPV kit workflow.
+- KaraStudio's update choice and how the editor hands off a verified update after project recovery.
+- KaraStudio authoring/editing, model selection, FFmpeg export, TPV kit workflow.
 - Booth singer rotation, show management, remote queue, and display-window lifecycle.
 
 ## Next migration
 
-Studio still uses playback and renderer modules copied from Booth commit d783e04b52da3b71ded080be206663b310e12b30. Changes needed for Studio's larger local audio and waveform are kept with Studio. Before extracting the common renderer, migrate Booth's compatible lyric format entry points to the same Core package and run its playback and import tests.
+KaraStudio still uses playback and renderer modules copied from Booth commit d783e04b52da3b71ded080be206663b310e12b30. Changes needed for KaraStudio's larger local audio and waveform are kept with KaraStudio. Before extracting the common renderer, migrate Booth's compatible lyric format entry points to the same Core package and run its playback and import tests.

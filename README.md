@@ -1,20 +1,20 @@
-# The Proper Volume Karaoke Studio
+# KaraStudio
 
-The Proper Volume Karaoke Studio is a desktop authoring app for turning audio stems and timed lyrics into karaoke videos and reusable TPV kits.
+KaraStudio is a desktop authoring app from The Proper Volume for turning audio stems and timed lyrics into karaoke videos and reusable TPV kits.
 
-## Studio 0.11.6
+## Authoring workflow
 
-Studio imports and mixes local stems, previews and styles lyrics, synchronizes supplied lyrics to audio, and exports MP4 videos, lyric files, and TPV kits. The desktop editor and CLI share editable project files. The `tpv-karaoke-studio` CLI can also format lyrics, separate stems, and align lyrics without an existing project.
+KaraStudio imports and mixes local stems, previews and styles lyrics, synchronizes supplied lyrics to audio, and exports MP4 videos, lyric files, and TPV kits. The desktop editor and CLI share editable project files. The `tpv-karaoke-studio` CLI can also format lyrics, separate stems, and align lyrics without an existing project.
 
-Get the latest published preview from [Studio downloads](https://release.thepropervolume.com/studio/).
+Get the latest published preview from [KaraStudio downloads](https://release.thepropervolume.com/studio/).
 
-Open a project or TPV kit, time lyrics on a resizable waveform, and style the preview with custom fonts, a backdrop, and progress bars. Use WhisperX, Qwen, Vultr, or AudioShake to time supplied lyrics. Separate stems locally with UVR-compatible models or Demucs, or use Dango AI, MVSEP, or GAUDIO. Studio also records vocal takes and authors CD+G graphics.
+Open a project or TPV kit, time lyrics on a resizable waveform, and style the preview with custom fonts, a backdrop, and progress bars. Use WhisperX, Qwen, Vultr, or AudioShake to time supplied lyrics. Separate stems locally with UVR-compatible models or Demucs, or use Dango AI, MVSEP, or GAUDIO. KaraStudio also records vocal takes and authors CD+G graphics.
 
-The [Studio workspace](docs/workspace.md) follows Booth’s visual style, with a dedicated preview, a resizable editor, and an always visible playback bar.
+The [KaraStudio workspace](docs/workspace.md) follows Booth’s visual style, with a dedicated preview, a resizable editor, and an always visible playback bar.
 
 ## Run from source
 
-Requires Node.js 24 or newer. FFmpeg is needed for CLI audio probing and MP4 export. Studio installs its own compatible environment for AI Sync. Local stem separation uses your Audio Separator or Demucs installation.
+Requires Node.js 24 or newer. FFmpeg is needed for CLI audio probing and MP4 export. KaraStudio installs its own compatible environment for AI Sync. Local stem separation uses your Audio Separator or Demucs installation.
 
     npm install
     npm run build
@@ -25,4 +25,4 @@ See the [CLI guide](docs/cli.md), [product specification](docs/product-specifica
 
 ## License
 
-The Proper Volume’s original Studio software is licensed under [MPL 2.0](LICENSE). See [licensing scope](LICENSING.md) and the separate [branding terms](TRADEMARKS.md).
+The Proper Volume’s original KaraStudio software is licensed under [MPL 2.0](LICENSE). See [licensing scope](LICENSING.md) and the separate [branding terms](TRADEMARKS.md).

@@ -1,6 +1,6 @@
-# Studio branding assets
+# KaraStudio branding assets
 
-Studio uses The Proper Volume's text-free Bouncing Ball icon selected on November 20, 2026. The editor SVGs and full-size dark PNG were copied from the selected `TPV-Studio-Bouncing-Ball-Selected.zip` bundle.
+KaraStudio uses The Proper Volume's text-free Bouncing Ball icon selected on November 20, 2026. The editor SVGs and full-size dark PNG were copied from the selected `TPV-Studio-Bouncing-Ball-Selected.zip` bundle.
 
 - The dark and light SVGs match the editor themes.
 - The startup screen uses transparent versions of the same artwork. The splash SVGs remove the icon's background rectangle so the mark sits directly on the Day or Night surface.

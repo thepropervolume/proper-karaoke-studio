@@ -25,6 +25,6 @@ While a field or control has focus, its usual typing, clipboard, and navigation 
 
 ## JSON configuration
 
-The file buttons in **Keyboard Shortcuts** show the app's `settings.json` and `keybindings.json` in the file manager. **Edit Custom Shortcuts** opens the keybindings file in the default editor. Choose **Reload Shortcuts** after editing it, or restart Studio. Close Studio before editing `settings.json`.
+The file buttons in **Keyboard Shortcuts** show the app's `settings.json` and `keybindings.json` in the file manager. **Edit Custom Shortcuts** opens the keybindings file in the default editor. Choose **Reload Shortcuts** after editing it, or restart KaraStudio. Close KaraStudio before editing `settings.json`.
 
-Use physical key codes with `Control`, `Alt`, `Shift`, or `Meta`. For example, `{"open":["Control+KeyO","Meta+KeyO"],"export-mp4":[]}`. An empty array disables that action's shortcut. Omitted actions receive their defaults where those bindings are free. Studio keeps the last working bindings if the file is malformed and leaves the file available for repair.
+Use physical key codes with `Control`, `Alt`, `Shift`, or `Meta`. For example, `{"open":["Control+KeyO","Meta+KeyO"],"export-mp4":[]}`. An empty array disables that action's shortcut. Omitted actions receive their defaults where those bindings are free. KaraStudio keeps the last working bindings if the file is malformed and leaves the file available for repair.

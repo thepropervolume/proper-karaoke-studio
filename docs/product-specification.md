@@ -1,10 +1,10 @@
-# The Proper Volume Karaoke Studio — Product Specification
+# KaraStudio — Product Specification
 
 ## Purpose
 
-The Proper Volume Karaoke Studio is a desktop authoring tool for creating karaoke tracks from audio stems and timed lyrics. It previews the result with the same lyric renderer used in The Proper Volume Karaoke Booth, then exports a video or a portable TPV kit.
+KaraStudio is a desktop authoring tool for creating karaoke tracks from audio stems and timed lyrics. It previews the result with the same lyric renderer used in KaraBooth, then exports a video or a portable TPV kit.
 
-## Prototype 0.12.4
+## Prototype 0.12.5
 
 ### Implemented
 
@@ -30,7 +30,7 @@ The Proper Volume Karaoke Studio is a desktop authoring tool for creating karaok
 - Save the project before separating stems. Continue editing lyrics while separation runs. Outputs go to the project’s stem folder, and the transport reports progress and time remaining when available. [Stem separation](audio-separation.md)
 - Manage encrypted credentials for Dango AI, MVSEP, and GAUDIO. Review and approve each cloud stem-separation request. Custom entries store credentials for other services.
 - Apply Preferences for this session or save them as defaults. Reset individual fields to the saved defaults. Assign keyboard shortcuts and open the JSON preferences and keybindings files from Studio.
-- Open bundled documentation and keyboard-shortcut preferences from Help. Check for desktop updates from Help using Karaoke Core's signed release feed. Studio shows a startup notice when an automatic check finds a new version. Preferences can download and verify updates, prepare installation at normal quit, or turn off automatic checks. Studio finishes its project-recovery write before handing off a prepared installer. [Update behavior](releases.md#update-studio)
+- Open bundled documentation and keyboard-shortcut preferences from Help. Check for desktop updates from Help using Karaoke Core's signed release feed. Studio shows a startup notice when an automatic check finds a new version. Preferences can download and verify updates, prepare installation at normal quit, or turn off automatic checks. Studio finishes its project-recovery write before handing off a prepared installer. [Update behavior](releases.md#update-karastudio)
 - Provide application search terms in Windows Start shortcut, macOS Spotlight, and Linux desktop launcher metadata. [Desktop search](releases.md#find-studio-in-desktop-search)
 - Show the running version and bundled release notes in **Help → About** and **Help → What’s New**.
 - Record a microphone take, audition the take, and save it as a labeled local WAV stem from the [desktop editor](voice-recording.md).

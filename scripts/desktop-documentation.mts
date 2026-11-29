@@ -14,7 +14,7 @@ const moduleId = 'virtual:studio-documentation';
 const resolvedId = `\0${moduleId}`;
 
 export function renderGuide(id: string, markdown: string): string {
-  if (!guideIds.has(id)) throw new Error('Unknown Studio guide.');
+  if (!guideIds.has(id)) throw new Error('Unknown KaraStudio guide.');
   const used = new Set<string>();
   const parser = new Marked({ gfm: true, async: false });
   parser.use({ renderer: {

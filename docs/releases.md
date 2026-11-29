@@ -1,6 +1,6 @@
-# Studio installers
+# KaraStudio installers
 
-Studio preview installers are served from [the Studio download page](https://release.thepropervolume.com/studio). Each version links its corresponding source commit and SHA-256 checksums. Compare the checksum file in that version directory with the file you downloaded.
+KaraStudio preview installers are served from [the KaraStudio download page](https://release.thepropervolume.com/studio). Each version links its corresponding source commit and SHA-256 checksums. Compare the checksum file in that version directory with the file you downloaded.
 
 ## Install a preview
 
@@ -12,15 +12,17 @@ The Windows installer registers `tpv-karaoke-studio` on PATH for the selected in
 
 Keep project media beside your editable project or back it up in a TPV kit before switching machines. On supported platforms, Studio sets up its AI Sync runtime on demand. Local stem separation and video export use separately installed tools.
 
-## Update Studio
+<a id="update-studio"></a>
+
+## Update KaraStudio
 
 Open **Preferences → Updates**. Studio saves the selection immediately. **Notify Me on Startup** is the default. When an automatic check finds a new version, Studio shows a dismissible update notice below the toolbar. Choose **Download Automatically** to prepare the update, **Install on Quit** to apply it after you close Studio, or **Turn Off Automatic Checks** to check manually. **Help → Check for Updates** checks immediately and shows the result in Preferences in every mode on packaged builds.
 
-### Find Studio in desktop search
+### Find KaraStudio in desktop search
 
-After installation, search for **The Proper Volume Karaoke Studio** by name. Studio also supplies TPV, Proper Volume, Karaoke Studio, Lyrics, Synchronize, LRC, CDG, SRT, and related terms to platform launchers. Search matches depend on the platform’s index and launcher. AppImage launchers need desktop integration to register the entry.
+After installation, search for **KaraStudio** by name. Studio also supplies TPV, Proper Volume, Karaoke Studio, Lyrics, Synchronize, LRC, CDG, SRT, and related terms to platform launchers. Search matches depend on the platform’s index and launcher. AppImage launchers need desktop integration to register the entry.
 
-Karaoke Core verifies the signed release manifest and the selected download. Studio checks the file again before handing it to the operating system. A prepared update waits for a normal quit after Studio saves its recovery draft. Closing the editor window on macOS can leave Studio running. Use **Quit Studio** to exit the application.
+Karaoke Core verifies the signed release manifest and the selected download. Studio checks the file again before handing it to the operating system. A prepared update waits for a normal quit after Studio saves its recovery draft. Closing the editor window on macOS can leave Studio running. Use **Quit KaraStudio** to exit the application.
 
 Windows setup, Debian packages, and macOS disk images use the platform's installer or package flow and may require approval. AppImage builds replace their own executable when the file and its directory allow a safe replacement. Portable Windows ZIPs can download and reveal a verified replacement for manual installation.
 
