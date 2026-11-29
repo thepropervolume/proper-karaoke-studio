@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('studio', {
   chooseUvrModelsFolder: folder => ipcRenderer.invoke('studio:choose-models-folder', folder),
   openModelsFolder: folder => ipcRenderer.invoke('studio:open-models-folder', folder),
   onMenuAction: listener => {
-    const onAction = (_event, action) => listener(action);
+    const onAction = (_event, action, file) => listener(action, file);
     ipcRenderer.on('studio:menu-action', onAction);
     return () => ipcRenderer.removeListener('studio:menu-action', onAction);
   },
@@ -59,7 +59,7 @@ contextBridge.exposeInMainWorld('studio', {
   loadRecovery: id => ipcRenderer.invoke('studio:recovery-load', id),
   discardRecovery: id => ipcRenderer.invoke('studio:recovery-discard', id),
   initialProject: () => ipcRenderer.invoke('studio:initial-project'),
-  openProject: () => ipcRenderer.invoke('studio:open-project'),
+  openProject: file => ipcRenderer.invoke('studio:open-project', file),
   saveProject: (project, opened) => ipcRenderer.invoke('studio:save-project', { project, opened }),
   getPathForFile: file => webUtils.getPathForFile(file),
   registerMedia: filePath => ipcRenderer.invoke('studio:register-media', filePath),

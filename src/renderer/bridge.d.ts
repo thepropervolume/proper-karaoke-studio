@@ -26,7 +26,7 @@ declare global {
   type StudioProjectOrigin = { file: string; revision: string };
   type StudioRecoveryDraft = { project: StudioProject; origin: StudioProjectOrigin | null; lyricsDraft: string | null };
   type StudioRecoveryEntry = { id: string; savedAt: number; title: string; artist: string; sourceFile: string | null };
-  type StudioMenuAction = 'open' | 'save' | 'save-as' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style' | 'video-presentation'
+  type StudioMenuAction = 'open' | 'open-recent' | 'save' | 'save-as' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style' | 'video-presentation'
     | 'theme-day' | 'theme-night' | 'accent-blue' | 'accent-pink' | 'accent-purple'
     | 'export-mp4' | 'export-kit' | 'export-cdg' | 'export-cdg-original' | 'export-lrc' | 'export-srt' | 'export-json';
   type StudioMenuState = {
@@ -61,7 +61,7 @@ declare global {
     downloadSeparationModel(id: string): Promise<void>;
     chooseUvrModelsFolder(current?: string): Promise<string | null>;
     openModelsFolder(folder: string): Promise<void>;
-    onMenuAction(listener: (action: StudioMenuAction) => void): () => void;
+    onMenuAction(listener: (action: StudioMenuAction, file?: string) => void): () => void;
     updateMenu(state: StudioMenuState): Promise<void>;
     getSeparatorModels(input: { adapter: SeparatorAdapter; executable: string; refresh?: boolean }): Promise<SeparatorCatalog>;
     getAlignmentStatus(engine: 'whisperx' | 'qwen'): Promise<AlignmentStatus>;
@@ -81,7 +81,7 @@ declare global {
     loadRecovery(id: string): Promise<StudioRecoveryDraft | null>;
     discardRecovery(id: string): Promise<void>;
     initialProject(): Promise<OpenedStudioProject | null>;
-    openProject(): Promise<OpenedStudioProject | null>;
+    openProject(file?: string): Promise<OpenedStudioProject | null>;
     saveProject(project: StudioProject, opened?: { file: string; revision: string }): Promise<OpenedStudioProject | null>;
     getPathForFile(file: File): string; registerMedia(filePath: string): Promise<string>;
     registerBackground(filePath: string): Promise<{ url: string; motion: boolean }>;

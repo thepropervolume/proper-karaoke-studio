@@ -1,10 +1,14 @@
 const { app, dialog, Menu } = require('electron');
+const path = require('node:path');
 const { openDocumentationWindow } = require('./documentation-window.cjs');
 
-function createStudioMenu(window, icon) {
+function createStudioMenu(window, icon, recentProjects) {
+  const notify = (id, file) => {
+    if (!window.isDestroyed()) window.webContents.send('studio:menu-action', id, file);
+  };
   const action = (id, label) => ({
     id, label, enabled: false,
-    click: () => { if (!window.isDestroyed()) window.webContents.send('studio:menu-action', id); },
+    click: () => notify(id),
   });
   const choice = (id, label) => ({ ...action(id, label), type: 'radio' });
   const mac = process.platform === 'darwin';
@@ -17,7 +21,7 @@ function createStudioMenu(window, icon) {
       icon, buttons: ['OK'], defaultId: 0, cancelId: 0, noLink: true,
     });
   };
-  const menu = Menu.buildFromTemplate([
+  const buildMenu = recentItems => Menu.buildFromTemplate([
     // Electron's internal name also identifies its profile and saved credentials.
     ...(mac ? [{ role: 'appMenu', label: product, submenu: [
       { label: 'About ' + product, click: showAbout },
@@ -30,6 +34,7 @@ function createStudioMenu(window, icon) {
     ] }] : []),
     { label: 'File', submenu: [
       action('open', 'Open…'),
+      { id: 'open-recent', label: 'Open Recent…', enabled: false, submenu: recentItems },
       action('save', 'Save'),
       action('save-as', 'Save As…'),
       { type: 'separator' },
@@ -76,14 +81,34 @@ function createStudioMenu(window, icon) {
       { id: 'about', label: 'About', click: showAbout },
     ] },
   ]);
-  Menu.setApplicationMenu(menu);
+  let menu;
+  let recentPaths;
+  let lastState = {};
   const enable = (ids, value) => {
     for (const id of ids) menu.getMenuItemById(id).enabled = value;
   };
-  return (state = {}) => {
+  function refresh(state = lastState) {
+    lastState = state;
+    const files = recentProjects.list();
+    // Rebuild the native menu only when the submenu contents change.
+    const changed = !recentPaths || files.length !== recentPaths.length || files.some((file, index) => file !== recentPaths[index]);
+    if (changed) {
+      recentPaths = files;
+      const names = files.map(file => path.basename(file).replace(/(?:\.tpv)?\.json$/i, '') || path.basename(file));
+      const entries = files.map((file, index) => {
+        const name = names[index];
+        const label = names.some((other, at) => at !== index && other === name) ? `${name} — ${path.dirname(file)}` : name;
+        return { label: label.replace(/[\r\n\t]/g, ' ').replaceAll('&', '&&'), click: () => notify('open-recent', file) };
+      });
+      menu = buildMenu(entries.length ? [...entries, { type: 'separator' }, { label: 'Clear Recent Projects', click: () => {
+        try { recentProjects.clear(); }
+        catch { dialog.showErrorBox('Open Recent', 'KaraStudio could not clear the recent project history.'); }
+        refresh();
+      } }] : [{ label: 'No Recent Projects', enabled: false }]);
+    }
     const editing = state.editing === true;
     const stems = editing && state.stems === true, lyrics = editing && state.lyrics === true, cdg = editing && state.cdg === true;
-    enable(['open', 'save-as'], editing && state.projectSwitch !== false);
+    enable(['open', 'open-recent', 'save-as'], editing && state.projectSwitch !== false);
     enable(['save', 'preferences', 'appearance', 'theme-day', 'theme-night', 'accent-blue', 'accent-pink', 'accent-purple'], editing);
     enable(['keybindings', 'check-for-updates'], state.help === true);
     enable(['export'], stems || lyrics || cdg);
@@ -94,7 +119,10 @@ function createStudioMenu(window, icon) {
     enable(['video-presentation'], editing);
     menu.getMenuItemById(state.theme === 'day' ? 'theme-day' : 'theme-night').checked = true;
     menu.getMenuItemById('accent-' + (['blue', 'pink', 'purple'].includes(state.accent) ? state.accent : 'blue')).checked = true;
-  };
+    if (changed) Menu.setApplicationMenu(menu);
+  }
+  refresh();
+  return refresh;
 }
 
 module.exports = { createStudioMenu };

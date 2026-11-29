@@ -920,14 +920,14 @@ export function App() {
     } catch (cause) { setRecoveryError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
   };
-  const openProject = async () => {
+  const openProject = async (recentFile?: string) => {
     if (separationJob.current) return;
     if ((projectChanged || draftPending) && !window.confirm('Open another project and discard unsaved changes?')) return;
     setBusy(true); setProjectTransition(true); setError('');
     try {
-      const opened = await window.studio.openProject();
+      const opened = await window.studio.openProject(recentFile);
       if (opened) await applyOpenedProject(opened);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    } catch (cause) { setError(preferenceError(cause)); }
     finally { setBusy(false); setProjectTransition(false); }
   };
   const saveProject = async (saveAs = false): Promise<StudioProjectOrigin | undefined> => {
@@ -998,8 +998,8 @@ export function App() {
     const hint = studioShortcutHint(shortcuts, action);
     return hint ? `${label} (${hint})` : label;
   };
-  const menuAction = useRef<(action: StudioMenuAction) => void>(() => {});
-  menuAction.current = action => {
+  const menuAction = useRef<(action: StudioMenuAction, file?: string) => void>(() => {});
+  menuAction.current = (action, file) => {
     if (action === 'keybindings' || action === 'check-for-updates') {
       if (!helpEnabled) return;
       openPreferences(action === 'keybindings' ? 'shortcuts' : 'updates');
@@ -1011,6 +1011,7 @@ export function App() {
     if (!menuEnabled) return;
     switch (action) {
       case 'open': void openProject(); break;
+      case 'open-recent': if (file) void openProject(file); break;
       case 'save': void saveProject(); break;
       case 'save-as': void saveProject(true); break;
       case 'preferences': openPreferences(); break;
@@ -1031,7 +1032,7 @@ export function App() {
       case 'export-json': if (hasLyrics) void exportLyrics('json'); break;
     }
   };
-  useEffect(() => window.studio.onMenuAction(action => menuAction.current(action)), []);
+  useEffect(() => window.studio.onMenuAction((action, file) => menuAction.current(action, file)), []);
   useEffect(() => {
     void window.studio.updateMenu({ editing: menuEnabled, help: helpEnabled, stems: hasStems, lyrics: hasLyrics, cdg: hasCdg, styling: canStyle,
       projectSwitch: !separationProgress, theme: appearance.theme, accent: appearance.accent }).catch(() => { /* Toolbar actions remain available. */ });

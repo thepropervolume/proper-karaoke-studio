@@ -18,6 +18,7 @@ const { createIntegrationCatalog } = require('./integration-catalog.cjs');
 const { createIntegrationSecrets } = require('./integration-secrets.cjs');
 const { checkDangoConnection, normalizeDangoCredentials, separateWithDango } = require('./dango-separator.cjs');
 const { createStudioMenu } = require('./studio-menu.cjs');
+const { createRecentProjects } = require('./recent-projects.cjs');
 const { createStartupSplash } = require('./startup-splash.cjs');
 const { timingContextMenu } = require('./timing-context-menu.cjs');
 const { createSessionPreferences } = require('./session-preferences.cjs');
@@ -43,6 +44,7 @@ const gifPreviews = new Map();
 let gifDirectory;
 let mainWindow;
 let updateStudioMenu;
+let recentProjects;
 let shortcuts;
 let recordingShortcut = false;
 let recovery;
@@ -239,9 +241,14 @@ function brandIcon() {
     : path.join(__dirname, '..', 'assets', 'branding');
   return path.join(root, process.platform === 'win32' ? 'app.ico' : 'app.png');
 }
-async function openProject(file) {
-  const project = await loadProject(file);
+function presentProject(file, project) {
+  try { recentProjects.remember(file); }
+  catch { console.warn('KaraStudio could not save the recent project history.'); }
+  if (mainWindow && !mainWindow.isDestroyed()) updateStudioMenu();
   return { file, project, revision: projectRevision(project) };
+}
+async function openProject(file) {
+  return presentProject(file, await loadProject(file));
 }
 function createWindow({ checkForUpdates = false, startupSplash } = {}) {
   const recoveryDirectory = path.join(app.getPath('userData'), 'recovery');
@@ -286,7 +293,7 @@ function createWindow({ checkForUpdates = false, startupSplash } = {}) {
       startupSplash.close();
     });
   }
-  updateStudioMenu = createStudioMenu(window, brandIcon());
+  updateStudioMenu = createStudioMenu(window, brandIcon(), recentProjects);
   bindStudioShortcuts(window);
   microphoneExpiresAt = 0;
   configurePermissions(window.webContents.session);
@@ -321,6 +328,7 @@ async function chooseSave(defaultPath, name, extension) {
 app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.thepropervolume.karaokestudio');
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(brandIcon());
+  recentProjects = createRecentProjects(path.join(app.getPath('userData'), 'recent-projects.json'));
   const integrationCredentials = registerIntegrations(path.join(app.getPath('userData'), 'integrations'));
   handleEditor('studio:update-menu', (_event, state) => updateStudioMenu(state ?? {}));
   protocol.handle('studio-media', request => serveStudioMedia(request, media.get(new URL(request.url).hostname)));
@@ -415,11 +423,15 @@ app.whenReady().then(() => {
   ipcMain.handle('studio:recovery-list', () => recovery.list());
   ipcMain.handle('studio:recovery-load', (_event, id) => recovery.get(id));
   ipcMain.handle('studio:recovery-discard', (_event, id) => recovery.discard(id));
-  ipcMain.handle('studio:initial-project', () => {
+  handleEditor('studio:initial-project', () => {
     const file = app.commandLine.getSwitchValue('studio-project');
     return file && path.isAbsolute(file) ? openProject(file) : null;
   });
-  ipcMain.handle('studio:open-project', async () => {
+  handleEditor('studio:open-project', async (_event, recentFile) => {
+    if (recentFile !== undefined) {
+      if (!recentProjects.list().includes(recentFile)) throw new Error('Choose a project from File → Open Recent.');
+      return openProject(recentFile);
+    }
     const selected = await dialog.showOpenDialog(mainWindow, {
       properties: ['openFile'],
       filters: [{ name: 'KaraStudio Projects and TPV Kits', extensions: ['json', 'tpvkit'] }],
@@ -430,14 +442,14 @@ app.whenReady().then(() => {
     const destination = await chooseSave(path.join(path.dirname(source), path.basename(source, path.extname(source)) + '.tpv.json'), 'New KaraStudio Project', 'json');
     if (!destination) return null;
     const { file, project } = await importKit(source, destination);
-    return { file, project, revision: projectRevision(project) };
+    return presentProject(file, project);
   });
-  ipcMain.handle('studio:save-project', trackProjectOperation(async (_event, { project, opened }) => {
+  handleEditor('studio:save-project', trackProjectOperation(async (_event, { project, opened }) => {
     const file = opened?.file || await chooseSave((String(project.title || 'Untitled').replace(/[\\/:*?"<>|]/g, '').trim() || 'Untitled') + '.tpv.json', 'KaraStudio Project', 'json');
     if (!file) return null;
     if (opened && (!path.isAbsolute(file) || !/^[a-f0-9]{64}$/.test(opened.revision))) throw new Error('The project needs to be reopened before saving.');
     const saved = await saveProject(file, project, { expectedRevision: opened?.revision });
-    return { file, project: saved, revision: projectRevision(saved) };
+    return presentProject(file, saved);
   }));
   ipcMain.handle('studio:register-media', async (_event, value) => {
     return mediaUrl(await localFile(value, new Set([...AUDIO_EXTENSIONS, ...BACKGROUND_EXTENSIONS])));
