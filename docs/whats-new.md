@@ -1,5 +1,9 @@
 # What’s New in KaraStudio
 
+## 0.12.6
+
+- Reopen your last 10 projects from **File → Open Recent**. The list is saved between launches.
+
 ## 0.12.5
 
 - Find KaraStudio under its new name in the editor, Help menu, desktop launchers, and downloads. Existing projects, preferences, and the `tpv-karaoke-studio` command continue to work.
