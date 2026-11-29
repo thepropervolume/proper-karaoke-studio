@@ -2,7 +2,7 @@
 
 ## 0.12.7
 
-- MP4 export uses the custom face selected in Singer Preview for lyrics and title cards that use the lyric font. Existing projects keep their font selection.
+- MP4 lyrics and title cards use the selected font face and match the preview's text size more closely. Existing projects keep their font selection.
 
 ## 0.12.6
 

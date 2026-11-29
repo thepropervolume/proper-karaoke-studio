@@ -1,9 +1,10 @@
 import type { LyricLine, TimedWord } from '@thepropervolume/karaoke-core';
 
+// (Windows ascent + descent) / units per em in the three bundled bold faces.
 export const lyricFonts = {
-  sans: { family: 'Liberation Sans', label: 'Sans Serif' },
-  serif: { family: 'Liberation Serif', label: 'Serif' },
-  mono: { family: 'Liberation Mono', label: 'Monospace' },
+  sans: { family: 'Liberation Sans', label: 'Sans Serif', videoSizeScale: 2288 / 2048 },
+  serif: { family: 'Liberation Serif', label: 'Serif', videoSizeScale: 2268 / 2048 },
+  mono: { family: 'Liberation Mono', label: 'Monospace', videoSizeScale: 2320 / 2048 },
 } as const;
 
 export type CustomLyricFont = { path: string; family: string; exportName?: string };

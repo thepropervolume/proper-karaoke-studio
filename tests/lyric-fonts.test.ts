@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import fontTools from '../src/main/lyric-fonts.cjs';
 import { toAss } from '../src/domain/lyrics-formats';
-import { defaultLyricStyle, type LyricStyle } from '../src/domain/lyric-style';
+import { defaultLyricStyle, lyricFonts, type LyricStyle } from '../src/domain/lyric-style';
 import { toPortableKitProject } from '../src/domain/project';
 import { normalizeVideoPresentation } from '../src/domain/video-presentation';
 import { exportKit, exportVideo } from '../src/main/studio-operations.cjs';
@@ -24,7 +24,7 @@ test('custom lyric fonts are named, reusable, and included in portable kits', as
   assert.equal(imported.exportName, 'Liberation Serif Bold');
   assert.deepEqual(await library.add(fontFile), imported);
   assert.deepEqual(await library.list(), [imported]);
-  assert.throws(() => fontTools.readFontNames(Buffer.alloc(100)), /font face/);
+  assert.throws(() => fontTools.readFontMetadata(Buffer.alloc(100)), /font face/);
   const lyricStyle = { ...defaultLyricStyle, font: 'custom' as const, customFont: imported };
   assert.match(toAss('Song', 'Artist', 8, [], 'video', lyricStyle), /Style: Default,Liberation Serif Bold,/);
   const project = toPortableKitProject({ schema: 'com.thepropervolume.karaoke-studio', version: 1,
@@ -37,9 +37,16 @@ test('custom lyric fonts are named, reusable, and included in portable kits', as
   assert.deepEqual(await readFile(reopened.lyricStyle.customFont.path), await readFile(fontFile));
 });
 
+test('bundled MP4 font size scales match the actual fonts’ ascent and descent', async () => {
+  for (const [key, file] of [['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Mono']] as const) {
+    const bytes = await readFile(resolve(`public/lyric-fonts/Liberation${file}-Bold.ttf`));
+    assert.equal(fontTools.readFontMetadata(bytes).videoSizeScale, lyricFonts[key].videoSizeScale);
+  }
+});
+
 const hasLibass = spawnSync('ffmpeg', ['-hide_banner', '-filters'], { windowsHide: true }).stdout?.includes(' subtitles ');
 
-test('MP4 lyrics and title cards render the selected custom face instead of a fallback', { skip: !hasLibass, timeout: 90000 }, async t => {
+test('MP4 lyrics and title cards match the selected font at the preview’s size', { skip: !hasLibass, timeout: 90000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'tpv-mp4-font-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const ffmpeg = (args: string[]) => {
@@ -51,11 +58,12 @@ test('MP4 lyrics and title cards render the selected custom face instead of a fa
   const duration = 3;
   ffmpeg(['-f', 'lavfi', '-i', `sine=frequency=330:duration=${duration}`, audio]);
   const title = 'IIIIIIIIIIIIIIII';
-  const base = { ...defaultLyricStyle, textColor: '#ffffff', highlightColor: '#ffffff', outlineColor: '#000000' };
+  const titleSize = 116, fontSize = 87;
+  const base = { ...defaultLyricStyle, fontSize, textColor: '#ffffff', highlightColor: '#ffffff', outlineColor: '#000000' };
   const fontFile = resolve('public/lyric-fonts/LiberationMono-Bold.ttf');
   const customFont = await fontTools.describeLyricFont(fontFile);
   const presentation = normalizeVideoPresentation({ titleCard: {
-    enabled: true, placement: 'opening', duration: 1, enter: 'cut', exit: 'cut', backgroundColor: '#000000',
+    enabled: true, placement: 'opening', duration: 1, enter: 'cut', exit: 'cut', titleSize, backgroundColor: '#000000',
   } });
   const render = (name: string, lyricStyle: LyricStyle) => exportVideo({
     title, artist: '', duration, backgroundColor: '#000000', ffmpegPath: 'ffmpeg',
@@ -81,10 +89,15 @@ test('MP4 lyrics and title cards render the selected custom face instead of a fa
   const sans = await render('sans', { ...base, font: 'sans' });
   // A project saved by an older release has the PostScript name and a font path in its style.
   const custom = await render('custom', { ...base, font: 'custom', customFont: { ...customFont, exportName: 'LiberationMono-Bold' } });
-  for (const [scene, time] of [['title', '0.50'], ['lyrics', '2.65']]) {
+  for (const [scene, time, size] of [['title', '0.50', titleSize], ['lyrics', '2.65', fontSize]] as const) {
     const expected = glyphs(mono, time);
     const fallback = glyphs(sans, time);
     const actual = glyphs(custom, time);
+    // Liberation Mono Bold's capital I advances 1229 units and has 916 units
+    // of ink in its 2048-unit em. Match the preview's em-based size at 1920×1080.
+    const previewWidth = ((title.length - 1) * 1229 + 916) * size / 2048;
+    assert.ok(Math.abs(actual.width - previewWidth) <= previewWidth * .02,
+      `${scene}: ${actual.width}px wide, expected approximately ${Math.round(previewWidth)}px from preview metrics`);
     // Monospace capital I is wider than the sans-serif control. Its bright
     // pixels also verify the weight of the imported bold face.
     assert.ok(expected.width > fallback.width * 1.5, `${scene}: fixtures must distinguish the faces`);

@@ -13,7 +13,7 @@ const { portableBackgroundPath } = require('../domain/project.ts');
 const { toAss, toTitleAss } = require('../domain/lyrics-formats.ts');
 const { normalizeVideoPresentation, portableVideoPath, VIDEO_ANIMATION_EXTENSIONS, VIDEO_LOGO_EXTENSIONS, videoCountdownBar, videoPresentationAssets } = require('../domain/video-presentation.ts');
 const { appendVideoPresentation, readVideoPresentation, decimal } = require('./video-export.cjs');
-const { normalizeLyricStyle, portableLyricFontPath } = require('../domain/lyric-style.ts');
+const { lyricFonts, normalizeLyricStyle, portableLyricFontPath } = require('../domain/lyric-style.ts');
 const { describeLyricFont, fontFile } = require('./lyric-fonts.cjs');
 const { separatorModels } = require('../domain/studio-options.json');
 const { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isCloudAlignmentEngine } = require('../domain/alignment-engines.ts');
@@ -228,11 +228,11 @@ async function stageLyricFonts(directory, customFontPath, customDirectory = 'fon
     const fonts = path.join(directory, 'fonts');
     await fs.cp(source, fonts, { recursive: true });
     if (!customFontPath) return;
-    const { bytes, family, exportName } = await fontFile(customFontPath);
+    const { bytes, family, exportName, videoSizeScale } = await fontFile(customFontPath);
     const customFonts = path.join(directory, customDirectory);
     await fs.mkdir(customFonts, { recursive: true });
     await fs.writeFile(path.join(customFonts, path.basename(portableLyricFontPath(customFontPath))), bytes);
-    return { path: customFontPath, family, exportName };
+    return { path: customFontPath, family, exportName, videoSizeScale };
   }
   throw new Error('KaraStudio’s lyric fonts could not be found. Reinstall the app and try again.');
 }
@@ -353,12 +353,18 @@ async function exportVideo(input, destination, overwrite = true) {
     const hasTitles = Boolean(timeline.openingTitle || timeline.closingTitle);
     if (hasTitles || timeline.openingAnimation || timeline.closingAnimation || presentation.logo.path) args.push('-filter_complex_threads', '1');
     // A similarly named bundled face should not compete with the selected project file.
-    const lyricFonts = style.font === 'custom' ? 'project-font' : 'fonts';
-    const titleFonts = presentation.titleCard.font === 'lyrics' ? lyricFonts : 'fonts';
-    const font = hasTitles || !input.cdgPath ? await stageLyricFonts(tempDir, customFontPath, lyricFonts) : undefined;
+    const lyricFontDirectory = style.font === 'custom' ? 'project-font' : 'fonts';
+    const titleFont = presentation.titleCard.font;
+    const titleFonts = titleFont === 'lyrics' ? lyricFontDirectory : 'fonts';
+    const font = hasTitles || !input.cdgPath ? await stageLyricFonts(tempDir, customFontPath, lyricFontDirectory) : undefined;
     // Resolve names from the staged face. Older projects can contain an export name that libass won't match.
     const renderedStyle = style.font === 'custom' && font ? { ...style, customFont: font } : style;
-    if (hasTitles) await fs.writeFile(path.join(tempDir, 'title.ass'), toTitleAss(title, artist, presentation.titleCard, renderedStyle), 'utf8');
+    const fontSizeScale = style.font === 'custom' ? font?.videoSizeScale : lyricFonts[style.font].videoSizeScale;
+    if (hasTitles) {
+      const titleSizeScale = titleFont === 'lyrics' ? fontSizeScale : lyricFonts[titleFont].videoSizeScale;
+      const ass = toTitleAss(title, artist, presentation.titleCard, renderedStyle, titleSizeScale);
+      await fs.writeFile(path.join(tempDir, 'title.ass'), ass, 'utf8');
+    }
     if (input.cdgPath) {
       const graphics = path.join(tempDir, 'lyrics.cdg');
       const bytes = await readCdg(input.cdgPath);
@@ -372,7 +378,7 @@ async function exportVideo(input, destination, overwrite = true) {
       args.push('-protocol_whitelist', 'file,pipe', '-f', 'cdg', '-i', graphics);
     } else {
       const ass = Array.isArray(input.lyrics) ? toAss(title, artist, duration, input.lyrics, 'video', renderedStyle, {
-        offset: timeline.audioStart, openingCountdown: videoCountdownBar(timeline, renderedStyle),
+        offset: timeline.audioStart, openingCountdown: videoCountdownBar(timeline, renderedStyle), fontSizeScale,
       }) : input.ass;
       await fs.writeFile(assPath, text(ass, 'subtitle data', 8 * 1024 * 1024), 'utf8');
       if (input.backgroundPath) {
@@ -400,7 +406,7 @@ async function exportVideo(input, destination, overwrite = true) {
       ? 'tpad=start_mode=add:start_duration=' + decimal(timeline.audioStart) + ':stop_mode=add:stop_duration=' + decimal(afterSong) + ':color=' + color + ','
       : '';
     const filters = ['[0:v]' + base + 'trim=duration=' + duration + ',setpts=PTS-STARTPTS,' + pauseFrames
-      + (input.cdgPath ? 'null' : 'subtitles=filename=lyrics.ass:fontsdir=' + lyricFonts) + '[song]'];
+      + (input.cdgPath ? 'null' : 'subtitles=filename=lyrics.ass:fontsdir=' + lyricFontDirectory) + '[song]'];
     stems.forEach((stem, index) => filters.push('[' + (index + 1) + ':a]volume=' + stem.volume + '[a' + index + ']'));
     const render = appendVideoPresentation({ args, filters, presentation, timeline, titleFonts, firstInput: stems.length + 1 });
     const stemMix = stems.map((_stem, index) => '[a' + index + ']').join('') + 'amix=inputs=' + stems.length + ':normalize=0:duration=longest';

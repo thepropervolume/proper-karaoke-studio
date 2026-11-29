@@ -64,15 +64,16 @@ const assStamp = (seconds: number) => {
 };
 const assDialogue = (layer: number, start: number, end: number, text: string) =>
   'Dialogue: ' + layer + ',' + assStamp(start) + ',' + assStamp(end) + ',Default,,0,0,0,,' + text;
+const assFontSize = (pixels: number, scale = 1) => Number((pixels * scale).toFixed(3));
 
-export function toTitleAss(title: string, artist: string, card: TitleCardStyle, appearance?: LyricStyle) {
+export function toTitleAss(title: string, artist: string, card: TitleCardStyle, appearance?: LyricStyle, fontSizeScale?: number) {
   const layout = titleCardLayout(card, title, artist);
   const style = normalizeLyricStyle(appearance);
   const font = card.font === 'lyrics' ? lyricFontFamily(style) : lyricFonts[card.font].family;
   const bold = card.font === 'lyrics' && style.font === 'custom' ? 0 : -1;
   const align = card.align === 'left' ? 4 : card.align === 'right' ? 6 : 5;
   const position = (y: number, size: number, color: string, value: string) =>
-    '{\\an' + align + '\\pos(' + layout.x + ',' + y + ')\\fs' + size + '\\1c&H' + bgr(color) + '&}' + escapeAss(value);
+    '{\\an' + align + '\\pos(' + layout.x + ',' + y + ')\\fs' + assFontSize(size, fontSizeScale) + '\\1c&H' + bgr(color) + '&}' + escapeAss(value);
   const header = '[Script Info]\nScriptType: v4.00+\nPlayResX: ' + layout.width + '\nPlayResY: ' + layout.height +
     '\nScaledBorderAndShadow: yes\nWrapStyle: 0\n\n' + assStyles + 'Style: Default,' + font +
     ',64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,' + bold + ',0,1,0,0,5,134,134,0,1\n\n' + assEvents;
@@ -81,7 +82,7 @@ export function toTitleAss(title: string, artist: string, card: TitleCardStyle, 
     + (layout.subtitle ? cue(layout.subtitle, layout.subtitleY, card.subtitleSize, card.subtitleColor) + '\n' : '');
 }
 
-type AssVideoTiming = { offset: number; openingCountdown: LyricBar | null };
+type AssVideoTiming = { offset: number; openingCountdown: LyricBar | null; fontSizeScale?: number };
 export function toAss(title: string, artist: string, duration: number, lines: readonly LyricLine[], target: 'video' | 'cdg' = 'video',
   appearance?: LyricStyle, presentation?: AssVideoTiming): string {
   const { width, height, style, entries, bars } = layoutLyrics(lines, duration, appearance, target);
@@ -98,7 +99,8 @@ export function toAss(title: string, artist: string, duration: number, lines: re
   const offset = presentation?.offset ?? 0;
   const events = entries.map(({ showAt, hideAt, fadeIn, fadeOut, words, centerY, fontSize }) => {
     const border = cdg ? 0 : Math.max(.5, fontSize * .0425).toFixed(2);
-    const position = '{\\an5\\pos(' + width / 2 + ',' + centerY + ')\\fs' + fontSize + '\\bord' + border + '}';
+    const size = assFontSize(fontSize, cdg ? undefined : presentation?.fontSizeScale);
+    const position = '{\\an5\\pos(' + width / 2 + ',' + centerY + ')\\fs' + size + '\\bord' + border + '}';
     const lyrics = words.map(word => {
       const delay = Math.max(0, Math.round((word.startSeconds - showAt) * 100));
       const span = Math.max(1, Math.round((word.endSeconds - word.startSeconds) * 100));

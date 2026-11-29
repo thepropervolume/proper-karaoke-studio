@@ -9,22 +9,23 @@ const fontLimit = 32 * 1024 * 1024;
 const openTypeCffHeader = 0x4f54544f; // OTTO
 const supportedHeaders = new Set([0x00010000, openTypeCffHeader, 0x74727565]);
 
-function readFontNames(data) {
+function readFontMetadata(data) {
   const bad = () => new Error('Choose a supported TrueType (.ttf) or OpenType (.otf) font face.');
   const header = data.length >= 12 ? data.readUInt32BE(0) : 0;
   if (!supportedHeaders.has(header)) throw bad();
   const tableCount = data.readUInt16BE(4);
   const tablesEnd = 12 + tableCount * 16;
   if (tablesEnd > data.length) throw bad();
-  let table;
+  const tables = {};
   for (let offset = 12; offset < tablesEnd; offset += 16) {
-    if (data.toString('ascii', offset, offset + 4) !== 'name') continue;
+    const tag = data.toString('ascii', offset, offset + 4);
+    if (!['name', 'head', 'OS/2', 'hhea'].includes(tag)) continue;
     const start = data.readUInt32BE(offset + 8), length = data.readUInt32BE(offset + 12);
-    if (length < 6 || start + length > data.length) throw bad();
-    table = data.subarray(start, start + length);
-    break;
+    if (start + length > data.length) throw bad();
+    tables[tag] = data.subarray(start, start + length);
   }
-  if (!table) throw bad();
+  const table = tables.name;
+  if (!table || table.length < 6) throw bad();
   const count = table.readUInt16BE(2), strings = table.readUInt16BE(4);
   if (6 + count * 12 > strings || strings > table.length) throw bad();
   const names = new Map();
@@ -47,7 +48,16 @@ function readFontNames(data) {
   // libass looks up the full face name for TrueType and the PostScript name for CFF outlines.
   const exportName = header === openTypeCffHeader ? names.get(6)?.label ?? family
     : windowsNames.get(4)?.label ?? windowsNames.get(1)?.label ?? names.get(16)?.label ?? names.get(1)?.label ?? family;
-  return { family, exportName };
+  // Chromium sizes text by the em square. libass sizes it by ascent + descent,
+  // preferring the Windows metrics in OS/2 even with non-Windows font providers.
+  const { head, 'OS/2': os2, hhea } = tables;
+  const unitsPerEm = head?.length >= 20 ? head.readUInt16BE(18) : 0;
+  const winHeight = os2?.length >= 78 ? os2.readInt16BE(74) + os2.readInt16BE(76) : 0;
+  const typoHeight = os2?.length >= 72 ? os2.readInt16BE(68) - os2.readInt16BE(70) : 0;
+  const useTypo = os2?.length >= 64 && (os2.readUInt16BE(62) & 0x80) !== 0;
+  const hheaHeight = hhea?.length >= 8 ? hhea.readInt16BE(4) - hhea.readInt16BE(6) : 0;
+  const scale = (winHeight || (useTypo && typoHeight) || hheaHeight || typoHeight) / unitsPerEm;
+  return { family, exportName, videoSizeScale: scale >= .25 && scale <= 4 ? scale : 1 };
 }
 
 async function fontFile(file) {
@@ -60,7 +70,7 @@ async function fontFile(file) {
     if (!info.isFile() || info.size > fontLimit) throw new Error('The font must be a local file no larger than 32 MB.');
     const bytes = await handle.readFile();
     if (bytes.length !== info.size) throw new Error('The font changed while KaraStudio was reading it.');
-    return { bytes, ...readFontNames(bytes) };
+    return { bytes, ...readFontMetadata(bytes) };
   } finally { await handle.close(); }
 }
 
@@ -104,7 +114,7 @@ function createFontLibrary(root) {
       if (!Buffer.isBuffer(bytes) || bytes.length > fontLimit || !FONT_EXTENSIONS.has(extension)) {
         throw new Error('The preset font must be a TrueType or OpenType file no larger than 32 MB.');
       }
-      return install(bytes, extension, readFontNames(bytes));
+      return install(bytes, extension, readFontMetadata(bytes));
     },
     async findByHash(digest, extension) {
       if (!/^[0-9a-f]{64}$/.test(digest) || !FONT_EXTENSIONS.has(extension)) return null;
@@ -116,4 +126,4 @@ function createFontLibrary(root) {
   };
 }
 
-module.exports = { FONT_EXTENSIONS, describeLyricFont, createFontLibrary, readFontNames, fontFile, fontLimit };
+module.exports = { FONT_EXTENSIONS, describeLyricFont, createFontLibrary, readFontMetadata, fontFile, fontLimit };
