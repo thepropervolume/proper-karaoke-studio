@@ -1,5 +1,9 @@
 # What’s New in KaraStudio
 
+## 0.12.7
+
+- MP4 export uses the custom face selected in Singer Preview for lyrics and title cards that use the lyric font. Existing projects keep their font selection.
+
 ## 0.12.6
 
 - Reopen your last 10 projects from **File → Open Recent**. The list is saved between launches.
