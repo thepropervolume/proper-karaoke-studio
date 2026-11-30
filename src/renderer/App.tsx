@@ -12,6 +12,8 @@ import { applyForcedAlignment } from '../domain/forced-alignment';
 import { alignmentEngines } from '../domain/alignment-engines';
 import { defaultLyricStyle, lyricFonts, normalizeLyricStyle } from '../domain/lyric-style';
 import { defaultTitleCard, normalizeVideoPresentation } from '../domain/video-presentation';
+import { defaultVideoExportOptions, maxLyricOffsetMs, normalizeVideoExportOptions, offsetExportLyrics,
+  videoQualities, videoResolutions, type VideoExportOptions } from '../domain/video-export-options';
 import { DEFAULT_LYRIC_FORMAT_OPTIONS } from '../domain/lyric-format';
 import { studioShortcutForEvent, studioShortcutHint, type StudioShortcutAction } from '../domain/studio-shortcuts';
 import { CdgPlayer, cdgByteLimit } from '../domain/cdg';
@@ -169,9 +171,13 @@ export function App() {
   const [videoPresentationOpen, setVideoPresentationOpen] = useState(false);
   const [freshTitle, setFreshTitle] = useState(defaultTitleCard);
   const [videoPresentation, setVideoPresentation] = useState(() => normalizeVideoPresentation());
+  const [videoExportOptions, setVideoExportOptions] = useState<Pick<VideoExportOptions, 'resolution' | 'quality'>>(defaultVideoExportOptions);
+  const [lyricOffset, setLyricOffset] = useState('0');
+  const exportOptions = () => normalizeVideoExportOptions({ ...videoExportOptions, lyricOffsetMs: Number(lyricOffset) });
   const presentationLogo = usePresentationUrl(videoPresentation.logo.path, 'logo');
   const openingAnimation = usePresentationUrl(videoPresentation.openingAnimation.path, 'animation');
   const closingAnimation = usePresentationUrl(videoPresentation.closingAnimation.path, 'animation');
+  const titleBackground = usePresentationUrl(videoPresentation.titleCard.backgroundSource === 'custom' ? videoPresentation.titleCard.backgroundPath : null, 'titleBackground');
   const [openedProject, setOpenedProject] = useState<(StudioProjectOrigin & { snapshot: string | null }) | null>(null);
   const [projectTransition, setProjectTransition] = useState(true);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -231,6 +237,10 @@ export function App() {
     inspector.scrollTop += row.getBoundingClientRect().top - inspector.getBoundingClientRect().top;
   }, [timelineCue]);
   const renderTiming = useMemo(() => toRenderTiming(lines, duration, lyricStyle), [lines, duration, lyricStyle]);
+  const videoPreviewLines = useMemo(() => {
+    const offset = Number(lyricOffset);
+    return Number.isInteger(offset) && Math.abs(offset) <= maxLyricOffsetMs ? offsetExportLyrics(lines, offset) : lines;
+  }, [lines, lyricOffset]);
   const cdgPlayer = lines.length ? null : decodedCdg;
   const previewDuration = duration || cdgPlayer?.durationSeconds || 0;
   const livePosition = useCallback(() => player.current?.snapshot()?.position, []);
@@ -779,7 +789,9 @@ export function App() {
   const exportLyrics = async (format: 'json' | 'lrc' | 'srt') => {
     setBusy(true); setError('');
     try {
-      const content = format === 'json' ? toLyricsJson(title, artist, duration, lines) : format === 'lrc' ? toLrc(title, artist, lines) : toSrt(lines);
+      const exportedLines = offsetExportLyrics(lines, exportOptions().lyricOffsetMs);
+      const content = format === 'json' ? toLyricsJson(title, artist, duration, exportedLines)
+        : format === 'lrc' ? toLrc(title, artist, exportedLines) : toSrt(exportedLines);
       const file = await window.studio.saveText({ name: safeName(title), extension: format, content });
       if (file) setStatus('Saved ' + basename(file) + '.');
     } catch (cause) { setError(preferenceError(cause)); }
@@ -840,11 +852,16 @@ export function App() {
     finally { setBusy(false); }
   };
   const choosePresentationAsset = async (asset: PresentationAsset) => {
-    const kind = asset === 'logo' ? 'logo' : 'animation';
+    const kind = asset === 'titleBackground' ? asset : asset === 'logo' ? asset : 'animation';
     try {
       const path = await window.studio.choosePresentationMedia(kind);
       if (!path) return;
-      const url = await window.studio.registerPresentationMedia(path, kind);
+      if (asset === 'titleBackground') {
+        await window.studio.registerTitleBackdrop(path);
+        setVideoPresentation(current => ({ ...current, titleCard: { ...current.titleCard, backgroundSource: 'custom', backgroundPath: path } }));
+        return;
+      }
+      const url = await window.studio.registerPresentationMedia(path, asset === 'logo' ? 'logo' : 'animation');
       const length = asset === 'logo' ? 0 : await animationDuration(url);
       setVideoPresentation(current => normalizeVideoPresentation({
         ...current, [asset]: { ...current[asset], path, ...(asset === 'logo' ? {} : { duration: length }) },
@@ -962,11 +979,11 @@ export function App() {
     setBusy(true); setError(''); setStatus('Rendering MP4 with FFmpeg…');
     try {
       const saved = await window.studio.exportVideo({
+        ...exportOptions(),
         name: safeName(title), duration, artist, title, ffmpegPath: settings.ffmpegPath,
         backgroundPath: background?.path, backgroundLoop, backgroundColor: lyricStyle.backgroundColor, customFontPath,
         cdgPath: lines.length ? null : cdgPath,
         stems: stems.map(stem => ({ path: stem.path, name: stem.name, role: stem.role, voice: stem.voice, volume: stem.volume })),
-        ass: toAss(title, artist, duration, lines, 'video', lyricStyle),
         lyrics: lines, lyricStyle, videoPresentation,
       });
       if (saved) setStatus('Rendered video: ' + saved.split(/[\\/]/).at(-1) + '.');
@@ -978,9 +995,10 @@ export function App() {
     setBusy(true); setError('');
     try {
       const name = safeName(title);
-      const exportDuration = duration || lines.reduce((end, line) => Math.max(end, line.endSeconds), 0);
+      const exportedLines = original ? lines : offsetExportLyrics(lines, exportOptions().lyricOffsetMs);
+      const exportDuration = duration || exportedLines.reduce((end, line) => Math.max(end, line.endSeconds), 0);
       const saved = await window.studio.exportCdg(original && cdgPath ? { name, cdgPath }
-        : { name, duration: exportDuration, ass: toAss(title, artist, exportDuration, lines, 'cdg', lyricStyle),
+        : { name, duration: exportDuration, ass: toAss(title, artist, exportDuration, exportedLines, 'cdg', lyricStyle),
           customFontPath, ffmpegPath: settings.ffmpegPath });
       if (saved) setStatus('Exported CD+G graphics: ' + basename(saved) + '.');
     } catch (cause) { setError(preferenceError(cause)); }
@@ -1380,6 +1398,20 @@ export function App() {
         {workspace === 'export' && <>
           <div className="page-heading"><div><div className="eyebrow">Project Output</div><h2>Export</h2></div></div>
           <div className="stack">
+            <label className="field-label" data-tip="Choose 4K UHD to retain the detail of a 4K backdrop.">Video Resolution<select value={videoExportOptions.resolution} disabled={busy}
+              onChange={event => setVideoExportOptions(current => ({ ...current, resolution: event.target.value as VideoExportOptions['resolution'] }))}>
+              {Object.entries(videoResolutions).map(([key, option]) => <option key={key} value={key}>{option.label}</option>)}
+            </select></label>
+            <label className="field-label" data-tip="Higher quality uses less compression and creates a larger MP4.">Video Quality<select value={videoExportOptions.quality} disabled={busy}
+              onChange={event => setVideoExportOptions(current => ({ ...current, quality: event.target.value as VideoExportOptions['quality'] }))}>
+              {Object.entries(videoQualities).map(([key, option]) => <option key={key} value={key}>{option.label}</option>)}
+            </select></label>
+            <label className="field-label" data-tip="Positive delays editable lyrics. Negative brings them forward in exported video and lyric files.">Lyric Offset (ms)
+              <input type="number" min={-maxLyricOffsetMs} max={maxLyricOffsetMs} step="1" value={lyricOffset}
+                disabled={busy || !lines.length} onChange={event => setLyricOffset(event.target.value)} />
+            </label>
+          </div>
+          <div className="stack">
             <button type="button" className="export-action primary" disabled={busy || !stems.length} onClick={() => void exportVideo()}>
               <StudioIcon name="display" /><span><strong>Karaoke Video</strong><small>MP4 with mixed audio and lyrics</small></span>
             </button>
@@ -1468,10 +1500,11 @@ export function App() {
     </div>}
     {videoPresentationOpen && <VideoPresentationDialog value={videoPresentation} change={setVideoPresentation} titleDefault={setFreshTitle}
       pick={choosePresentationAsset} close={() => setVideoPresentationOpen(false)} songTitle={title} artist={artist}
-      missing={Boolean(presentationLogo?.missing || openingAnimation?.missing || closingAnimation?.missing)}
-      preview={<VideoPreview value={videoPresentation} lines={lines} duration={previewDuration} stems={stems} volume={volume} title={title} artist={artist}
+      missing={Boolean(presentationLogo?.missing || openingAnimation?.missing || closingAnimation?.missing || titleBackground?.missing)}
+      preview={<VideoPreview value={videoPresentation} lines={videoPreviewLines} duration={previewDuration} stems={stems} volume={volume} title={title} artist={artist}
         style={lyricStyle} font={previewFont} backdrop={background} loop={backgroundLoop} cdg={cdgPlayer}
-        assets={{ logo: presentationLogo?.url, openingAnimation: openingAnimation?.url, closingAnimation: closingAnimation?.url }} />} />}
+        assets={{ logo: presentationLogo?.url, openingAnimation: openingAnimation?.url, closingAnimation: closingAnimation?.url,
+          titleBackground: titleBackground?.url ? { url: titleBackground.url, motion: titleBackground.motion === true } : undefined }} />} />}
     {lyricAppearanceOpen && <LyricAppearance value={lyricStyle} change={setLyricStyle} onDefaultSaved={setFreshLyricStyle} close={() => setLyricAppearanceOpen(false)}
       backdrop={background?.path} busy={busy} chooseBackdrop={() => void chooseBackground()}
       clearBackdrop={() => { setBackground(null); setBackgroundLoop(true); }} />}

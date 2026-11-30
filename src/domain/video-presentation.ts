@@ -1,8 +1,8 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import type { LyricLine } from '@thepropervolume/karaoke-core';
-import { layoutLyrics, lyricFonts, lyricFrames, normalizeLyricStyle, timedBar, type LyricStyle } from './lyric-style';
+import { layoutLyrics, lyricFonts, lyricFrames, normalizeLyricStyle, timedBar, type CustomLyricFont, type LyricStyle } from './lyric-style';
 
-export const videoTransitions = ['cut', 'fade', 'slide-left', 'slide-right'] as const;
+export const videoTransitions = ['cut', 'fade', 'cross-dissolve', 'slide-left', 'slide-right'] as const;
 export type VideoTransition = typeof videoTransitions[number];
 type VideoTransitions = { enter: VideoTransition; exit: VideoTransition; transitionDuration: number };
 
@@ -15,7 +15,11 @@ export type TitleCardStyle = VideoTransitions & {
   enabled: boolean; placement: 'opening' | 'closing' | 'both'; duration: number;
   title: string; subtitle: string; font: 'lyrics' | keyof typeof lyricFonts;
   titleSize: number; subtitleSize: number; textColor: string; subtitleColor: string;
-  backgroundColor: string; allCaps: boolean; align: 'left' | 'center' | 'right'; vertical: number;
+  footer: string; footerFont: 'lyrics' | keyof typeof lyricFonts | 'custom';
+  footerCustomFont?: CustomLyricFont; footerSize: number; footerColor: string;
+  backgroundSource: 'song' | 'custom' | 'solid'; backgroundPath: string | null;
+  backgroundLoop: boolean; backgroundColor: string; backgroundOpacity: number;
+  allCaps: boolean; align: 'left' | 'center' | 'right'; vertical: number;
 };
 export type VideoAnimation = VideoTransitions & {
   path: string | null; duration: number; speed: number; muted: boolean;
@@ -27,7 +31,10 @@ export type VideoPresentation = {
 export const defaultTitleCard: TitleCardStyle = {
   enabled: false, placement: 'both', duration: 5, enter: 'fade', exit: 'fade', transitionDuration: .35,
   title: '', subtitle: '', font: 'lyrics', titleSize: 116, subtitleSize: 58,
-  textColor: '#ffffff', subtitleColor: '#d6bbff', backgroundColor: '#171226', allCaps: false,
+  textColor: '#ffffff', subtitleColor: '#d6bbff',
+  footer: '', footerFont: 'serif', footerSize: 36, footerColor: '#ffffff',
+  backgroundSource: 'song', backgroundPath: null, backgroundLoop: true, backgroundColor: '#000000', backgroundOpacity: .4,
+  allCaps: false,
   align: 'center', vertical: 50,
 };
 export const defaultVideoPresentation: VideoPresentation = {
@@ -39,6 +46,7 @@ export const defaultVideoPresentation: VideoPresentation = {
 
 export const VIDEO_ANIMATION_EXTENSIONS = ['.mp4', '.webm'] as const;
 export const VIDEO_LOGO_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'] as const;
+export const TITLE_BACKGROUND_EXTENSIONS = [...VIDEO_LOGO_EXTENSIONS, ...VIDEO_ANIMATION_EXTENSIONS, '.gif'] as const;
 const choice = <T extends string>(value: unknown, values: readonly T[], fallback: T): T =>
   values.includes(value as T) ? value as T : fallback;
 const numeric = (value: unknown, fallback: number, min: number, max: number) =>
@@ -62,6 +70,13 @@ function normalizeTransitions(value: Partial<VideoTransitions> | undefined, defa
 
 export function normalizeTitleCard(value?: Partial<TitleCardStyle> | null): TitleCardStyle {
   const defaults = defaultTitleCard;
+  const customFont = value?.footerFont === 'custom'
+    ? normalizeLyricStyle({ font: 'custom', customFont: value.footerCustomFont }).customFont : undefined;
+  const tint = value?.backgroundColor;
+  const rgbaTint = typeof tint === 'string' && /^#[0-9a-f]{8}$/i.test(tint);
+  // Older title colors were always opaque. A new card starts with an inherited backdrop and a tint.
+  const opacity = rgbaTint ? Number.parseInt(tint.slice(7), 16) / 255
+    : value?.backgroundSource === undefined && tint !== undefined ? 1 : defaults.backgroundOpacity;
   return {
     enabled: value?.enabled === true, placement: choice(value?.placement, ['opening', 'closing', 'both'], defaults.placement),
     duration: numeric(value?.duration, defaults.duration, 1, 60), ...normalizeTransitions(value ?? undefined, defaults),
@@ -70,7 +85,14 @@ export function normalizeTitleCard(value?: Partial<TitleCardStyle> | null): Titl
     titleSize: numeric(value?.titleSize, defaults.titleSize, 24, 250),
     subtitleSize: numeric(value?.subtitleSize, defaults.subtitleSize, 14, 150),
     textColor: color(value?.textColor, defaults.textColor), subtitleColor: color(value?.subtitleColor, defaults.subtitleColor),
-    backgroundColor: color(value?.backgroundColor, defaults.backgroundColor),
+    footer: titleText(value?.footer),
+    footerFont: customFont ? 'custom' : choice(value?.footerFont, ['lyrics', 'sans', 'serif', 'mono'], 'serif'),
+    ...(customFont ? { footerCustomFont: customFont } : {}),
+    footerSize: numeric(value?.footerSize, defaults.footerSize, 14, 100), footerColor: color(value?.footerColor, defaults.footerColor),
+    backgroundSource: choice(value?.backgroundSource, ['song', 'custom', 'solid'], defaults.backgroundSource),
+    backgroundPath: assetPath(value?.backgroundPath, TITLE_BACKGROUND_EXTENSIONS), backgroundLoop: value?.backgroundLoop !== false,
+    backgroundColor: color(rgbaTint ? tint.slice(0, 7) : tint, defaults.backgroundColor),
+    backgroundOpacity: numeric(value?.backgroundOpacity, opacity, 0, 1),
     allCaps: value?.allCaps === true, align: choice(value?.align, ['left', 'center', 'right'], defaults.align),
     vertical: numeric(value?.vertical, defaults.vertical, 15, 85),
   };
@@ -100,11 +122,12 @@ export function normalizeVideoPresentation(input?: PresentationInput | null): Vi
 }
 
 export const videoPresentationAssets = (value?: VideoPresentation) =>
-  [value?.logo.path, value?.openingAnimation.path, value?.closingAnimation.path].filter((file): file is string => Boolean(file));
+  [value?.logo.path, value?.openingAnimation.path, value?.closingAnimation.path, value?.titleCard.backgroundPath,
+    value?.titleCard.footerCustomFont?.path].filter((file): file is string => Boolean(file));
 
-export function portableVideoPath(kind: 'logo' | 'openingAnimation' | 'closingAnimation', source: string) {
-  const stem = kind === 'logo' ? 'logo' : kind === 'openingAnimation' ? 'opening' : 'closing';
-  return 'presentation/' + stem + (/\.[^.\\/]+$/.exec(source)?.[0].toLowerCase() ?? '');
+export function portableVideoPath(kind: 'logo' | 'openingAnimation' | 'closingAnimation' | 'titleBackground' | 'titleFooterFont', source: string) {
+  const names = { logo: 'logo', openingAnimation: 'opening', closingAnimation: 'closing', titleBackground: 'title-background', titleFooterFont: 'title-footer-font' };
+  return 'presentation/' + names[kind] + (/\.[^.\\/]+$/.exec(source)?.[0].toLowerCase() ?? '');
 }
 
 export type VideoClip = { start: number; end: number };
@@ -153,37 +176,16 @@ export function titleCardLayout(style: TitleCardStyle, title: string, artist: st
   const { width, height } = lyricFrames.video;
   const applyCase = (value: string) => style.allCaps ? value.toUpperCase() : value;
   const subtitle = applyCase(style.subtitle.trim() || artist.trim());
+  const footer = style.footer.trim();
   const anchor = style.align === 'left' ? 7 : style.align === 'right' ? 93 : 50;
-  const middle = height * style.vertical / 100;
+  const footerY = Math.round(height * .88);
+  const requestedMiddle = height * style.vertical / 100;
+  const spaceBelowMiddle = subtitle ? style.titleSize * .65 + style.subtitleSize * .5 : style.titleSize * .5;
+  const middle = footer ? Math.min(requestedMiddle, footerY - style.footerSize * .5 - spaceBelowMiddle - height * .02) : requestedMiddle;
   return {
-    title: applyCase(style.title.trim() || title.trim() || 'Untitled Song'), subtitle,
+    title: applyCase(style.title.trim() || title.trim() || 'Untitled Song'), subtitle, footer,
     x: Math.round(width * anchor / 100),
     titleY: Math.round(subtitle ? middle - style.subtitleSize * .75 : middle),
-    subtitleY: Math.round(middle + style.titleSize * .65), width, height,
+    subtitleY: Math.round(middle + style.titleSize * .65), footerX: Math.round(width / 2), footerY, width, height,
   };
-}
-
-export function videoTransitionLength(transition: VideoTransitions, clip: VideoClip) {
-  return Math.min(transition.transitionDuration, (clip.end - clip.start) / 2);
-}
-
-export type VideoPhase =
-  | { kind: 'song' | 'black' }
-  | { kind: 'openingTitle' | 'closingTitle' | 'openingAnimation' | 'closingAnimation'; elapsed: number; opacity: number; translateX: number };
-
-export function videoPresentationAt(timeline: VideoTimeline, value: VideoPresentation, at: number): VideoPhase {
-  for (const kind of ['openingAnimation', 'openingTitle', 'closingTitle', 'closingAnimation'] as const) {
-    const clip = timeline[kind];
-    if (!clip || at < clip.start || at >= clip.end) continue;
-    const settings = kind === 'openingTitle' || kind === 'closingTitle' ? value.titleCard : value[kind];
-    const length = videoTransitionLength(settings, clip), elapsed = at - clip.start;
-    const entering = elapsed < length;
-    const remaining = entering ? elapsed : clip.end - at;
-    const transition = entering ? settings.enter : settings.exit;
-    const fraction = length ? 1 - Math.min(1, remaining / length) : 0;
-    const direction = transition === 'slide-left' ? -1 : transition === 'slide-right' ? 1 : 0;
-    return { kind, elapsed, opacity: transition === 'fade' ? 1 - fraction : 1, translateX: direction * fraction * 100 };
-  }
-  const closingEnd = timeline.closingAnimation?.end ?? timeline.closingTitle?.end;
-  return { kind: closingEnd !== undefined && at >= closingEnd ? 'black' : 'song' };
 }

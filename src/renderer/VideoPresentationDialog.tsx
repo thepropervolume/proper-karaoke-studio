@@ -1,35 +1,47 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { lyricFonts, type CustomLyricFont } from '../domain/lyric-style';
 import { logoCorners, normalizeVideoPresentation, videoTransitions, type TitleCardStyle, type VideoAnimation, type VideoPresentation, type VideoTransition } from '../domain/video-presentation';
 import { TitlePresetControls } from './AppearancePresetControls';
+import { HelpTip } from './HelpTip';
+import { preferenceError } from './PreferencesDialog';
 
 const nameOf = (file: string | null) => file?.split(/[\\/]/).at(-1);
 type Animation = 'openingAnimation' | 'closingAnimation';
-export type PresentationAsset = 'logo' | Animation;
+export type PresentationAsset = 'logo' | 'titleBackground' | Animation;
 const labelOf = (value: string) => value.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
 
-function NumberField({ name, value, min, max, step = 1, change }: {
-  name: string; value: number; min: number; max: number; step?: number; change(value: number): void;
+function NumberField({ name, value, min, max, step = 1, change, hint }: {
+  name: string; value: number; min: number; max: number; step?: number; change(value: number): void; hint?: string;
 }) {
+  const id = useId();
   const [draft, setDraft] = useState<string>();
-  return <label className="field-label">{name}
-    <input type="number" min={min} max={max} step={step} value={draft ?? value}
+  return <div className="field-label">
+    <div className="row"><label htmlFor={id}>{name}</label>{hint && <HelpTip label={name}>{hint}</HelpTip>}</div>
+    <input id={id} type="number" min={min} max={max} step={step} value={draft ?? value}
       onChange={event => setDraft(event.target.value)}
       onBlur={event => {
         if (Number.isFinite(event.target.valueAsNumber)) change(Math.min(max, Math.max(min, event.target.valueAsNumber)));
         setDraft(undefined);
       }}
       onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
-  </label>;
+  </div>;
 }
 
-function ColorField({ label, value, change }: { label: string; value: string; change(value: string): void }) {
+function ColorField({ label, value, change, allowAlpha = false }: {
+  label: string; value: string; change(value: string, opacity?: number): void; allowAlpha?: boolean;
+}) {
   const [draft, setDraft] = useState<string>();
   return <div className="field-label">{label}
     <div className="color-control">
       <input type="color" aria-label={label} value={value} onChange={event => change(event.target.value)} />
-      <input type="text" aria-label={label + ' hex code'} value={draft ?? value} maxLength={7}
+      <input type="text" aria-label={label + ' hex code'} value={draft ?? value} maxLength={allowAlpha ? 9 : 7}
         onChange={event => setDraft(event.target.value)}
-        onBlur={event => { if (/^#[0-9a-f]{6}$/i.test(event.target.value)) change(event.target.value); setDraft(undefined); }}
+        onBlur={event => {
+          const hex = event.target.value;
+          if (/^#[0-9a-f]{6}$/i.test(hex)) change(hex);
+          else if (allowAlpha && /^#[0-9a-f]{8}$/i.test(hex)) change(hex.slice(0, 7), Number.parseInt(hex.slice(7), 16) / 255);
+          setDraft(undefined);
+        }}
         onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
     </div>
   </div>;
@@ -58,9 +70,19 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
   const [section, setSection] = useState<'title' | 'logo' | 'clips' | 'preview'>('title');
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
+  const [fonts, setFonts] = useState<CustomLyricFont[]>([]);
   const modal = useRef<HTMLDialogElement>(null);
   useEffect(() => { modal.current?.showModal(); }, []);
+  useEffect(() => {
+    let active = true;
+    void window.studio.listLyricFonts().then(items => { if (active) setFonts(items); })
+      .catch(cause => { if (active) setError(preferenceError(cause)); });
+    return () => { active = false; };
+  }, []);
   const { titleCard, logo } = value;
+  const customFonts = [...new Map([...fonts, ...(titleCard.footerCustomFont ? [titleCard.footerCustomFont] : [])]
+    .map(font => [font.path, font])).values()];
+  const footerFont = titleCard.footerCustomFont?.path ?? titleCard.footerFont;
   const title = (update: Partial<typeof titleCard>) => change(normalizeVideoPresentation({ ...value, titleCard: { ...titleCard, ...update } }));
   const logoStyle = (update: Partial<typeof logo>) => change(normalizeVideoPresentation({ ...value, logo: { ...logo, ...update } }));
   const animation = (key: Animation, update: Partial<VideoAnimation>) =>
@@ -68,7 +90,17 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
   const choose = async (asset: PresentationAsset) => {
     setPicking(true); setError('');
     try { await pick(asset); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    catch (cause) { setError(preferenceError(cause)); }
+    finally { setPicking(false); }
+  };
+  const addFooterFont = async () => {
+    setPicking(true); setError('');
+    try {
+      const font = await window.studio.addLyricFont();
+      if (!font) return;
+      setFonts(current => [...current.filter(item => item.path !== font.path), font]);
+      title({ footerFont: 'custom', footerCustomFont: font });
+    } catch (cause) { setError(preferenceError(cause)); }
     finally { setPicking(false); }
   };
 
@@ -108,10 +140,47 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
           <NumberField name="Vertical Position (%)" value={titleCard.vertical} min={15} max={85} change={vertical => title({ vertical })} />
           <ColorField label="Title Color" value={titleCard.textColor} change={textColor => title({ textColor })} />
           <ColorField label="Subtitle Color" value={titleCard.subtitleColor} change={subtitleColor => title({ subtitleColor })} />
-          <ColorField label="Background Color" value={titleCard.backgroundColor} change={backgroundColor => title({ backgroundColor })} />
         </div>
         <label className="row"><input type="checkbox" checked={titleCard.allCaps} onChange={event => title({ allCaps: event.target.checked })} /> All Caps</label>
         <Transitions value={titleCard} change={title} />
+      </div>
+      <div className="settings-group">
+        <h3>Title Screen Background</h3>
+        <div className="presentation-fields">
+          <label className="field-label">Source<select value={titleCard.backgroundSource} onChange={event => title({ backgroundSource: event.target.value as TitleCardStyle['backgroundSource'] })}>
+            <option value="song">Use Main Backdrop</option><option value="custom">Custom Image or Video</option><option value="solid">Color Only</option>
+          </select></label>
+          <ColorField label="Tint Color" value={titleCard.backgroundColor} allowAlpha change={(backgroundColor, backgroundOpacity) =>
+            title({ backgroundColor, ...(backgroundOpacity === undefined ? {} : { backgroundOpacity }) })} />
+          <NumberField name="Tint Opacity (%)" value={Math.round(titleCard.backgroundOpacity * 1000) / 10} min={0} max={100} step={.1} change={opacity => title({ backgroundOpacity: opacity / 100 })}
+            hint="Set 0% to show the backdrop and 100% for solid color. The hex field also accepts #RRGGBBAA." />
+        </div>
+        {titleCard.backgroundSource === 'custom' && <div className="toolbar">
+          <button type="button" disabled={picking} onClick={() => void choose('titleBackground')}>{titleCard.backgroundPath ? 'Change Backdrop…' : 'Choose Backdrop…'}</button>
+          {titleCard.backgroundPath && <>
+            <span className="muted" title={titleCard.backgroundPath}>{nameOf(titleCard.backgroundPath)}</span>
+            <button type="button" disabled={picking} onClick={() => title({ backgroundPath: null })}>Remove</button>
+            <label className="row"><input type="checkbox" checked={titleCard.backgroundLoop} onChange={event => title({ backgroundLoop: event.target.checked })} /> Loop Video</label>
+          </>}
+        </div>}
+      </div>
+      <div className="settings-group">
+        <h3>Footer</h3>
+        <label className="field-label">Footer Text<input placeholder="Optional credit" value={titleCard.footer} maxLength={200}
+          onChange={event => title({ footer: event.target.value })} /></label>
+        <div className="presentation-fields">
+          <label className="field-label">Footer Font<select value={footerFont} onChange={event => {
+            const picked = customFonts.find(font => font.path === event.target.value);
+            title(picked ? { footerFont: 'custom', footerCustomFont: picked } : { footerFont: event.target.value as TitleCardStyle['footerFont'] });
+          }}>
+            <option value="lyrics">Match Lyric Font</option>
+            {Object.entries(lyricFonts).map(([id, font]) => <option key={id} value={id}>{font.label}</option>)}
+            {!!customFonts.length && <optgroup label="Custom Fonts">{customFonts.map(font => <option key={font.path} value={font.path}>{font.family}</option>)}</optgroup>}
+          </select></label>
+          <NumberField name="Footer Size" value={titleCard.footerSize} min={14} max={100} change={footerSize => title({ footerSize })} />
+          <ColorField label="Footer Color" value={titleCard.footerColor} change={footerColor => title({ footerColor })} />
+        </div>
+        <div className="toolbar"><button type="button" disabled={picking} onClick={() => void addFooterFont()}>Add Font…</button></div>
       </div>
     </div>}
     {section === 'logo' && <div className="stack">

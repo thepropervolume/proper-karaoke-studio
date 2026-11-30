@@ -65,6 +65,12 @@ const assStamp = (seconds: number) => {
 const assDialogue = (layer: number, start: number, end: number, text: string) =>
   'Dialogue: ' + layer + ',' + assStamp(start) + ',' + assStamp(end) + ',Default,,0,0,0,,' + text;
 const assFontSize = (pixels: number, scale = 1) => Number((pixels * scale).toFixed(3));
+const titleAssHeader = (width: number, height: number, font: string, bold: number) =>
+  '[Script Info]\nScriptType: v4.00+\nPlayResX: ' + width + '\nPlayResY: ' + height +
+  '\nScaledBorderAndShadow: yes\nWrapStyle: 0\n\n' + assStyles + 'Style: Default,' + font +
+  ',64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,' + bold + ',0,1,0,0,5,134,134,0,1\n\n' + assEvents;
+const titlePosition = (align: number, x: number, y: number, size: number, color: string, value: string) =>
+  `{\\an${align}\\pos(${x},${y})\\fs${size}\\1c&H${bgr(color)}&}` + escapeAss(value);
 
 export function toTitleAss(title: string, artist: string, card: TitleCardStyle, appearance?: LyricStyle, fontSizeScale?: number) {
   const layout = titleCardLayout(card, title, artist);
@@ -72,14 +78,20 @@ export function toTitleAss(title: string, artist: string, card: TitleCardStyle, 
   const font = card.font === 'lyrics' ? lyricFontFamily(style) : lyricFonts[card.font].family;
   const bold = card.font === 'lyrics' && style.font === 'custom' ? 0 : -1;
   const align = card.align === 'left' ? 4 : card.align === 'right' ? 6 : 5;
-  const position = (y: number, size: number, color: string, value: string) =>
-    '{\\an' + align + '\\pos(' + layout.x + ',' + y + ')\\fs' + assFontSize(size, fontSizeScale) + '\\1c&H' + bgr(color) + '&}' + escapeAss(value);
-  const header = '[Script Info]\nScriptType: v4.00+\nPlayResX: ' + layout.width + '\nPlayResY: ' + layout.height +
-    '\nScaledBorderAndShadow: yes\nWrapStyle: 0\n\n' + assStyles + 'Style: Default,' + font +
-    ',64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,' + bold + ',0,1,0,0,5,134,134,0,1\n\n' + assEvents;
-  const cue = (text: string, y: number, size: number, color: string) => assDialogue(0, 0, card.duration, position(y, size, color, text));
-  return header + cue(layout.title, layout.titleY, card.titleSize, card.textColor) + '\n'
+  const cue = (text: string, y: number, size: number, color: string) => assDialogue(0, 0, card.duration,
+    titlePosition(align, layout.x, y, assFontSize(size, fontSizeScale), color, text));
+  return titleAssHeader(layout.width, layout.height, font, bold) + cue(layout.title, layout.titleY, card.titleSize, card.textColor) + '\n'
     + (layout.subtitle ? cue(layout.subtitle, layout.subtitleY, card.subtitleSize, card.subtitleColor) + '\n' : '');
+}
+
+export function toTitleFooterAss(card: TitleCardStyle, appearance: LyricStyle, fontSizeScale?: number) {
+  const layout = titleCardLayout(card, '', '');
+  const selected = card.footerFont;
+  const font = selected === 'custom' ? card.footerCustomFont?.exportName ?? card.footerCustomFont?.family ?? lyricFonts.serif.family
+    : selected === 'lyrics' ? lyricFontFamily(appearance) : lyricFonts[selected].family;
+  const bold = selected === 'custom' || selected === 'lyrics' && appearance.font === 'custom' ? 0 : -1;
+  return titleAssHeader(layout.width, layout.height, font, bold) + assDialogue(0, 0, card.duration,
+    titlePosition(5, layout.footerX, layout.footerY, assFontSize(card.footerSize, fontSizeScale), card.footerColor, layout.footer)) + '\n';
 }
 
 type AssVideoTiming = { offset: number; openingCountdown: LyricBar | null; fontSizeScale?: number };
@@ -109,6 +121,18 @@ export function toAss(title: string, artist: string, duration: number, lines: re
     const fade = cdg ? '' : '{\\fad(' + Math.round(fadeIn * 1000) + ',' + Math.round(fadeOut * 1000) + ')}';
     return assDialogue(0, showAt + offset, hideAt + offset, position + fade + lyrics);
   });
+  for (const { leadInCue, centerY, words, fontSize } of entries) {
+    if (cdg || !leadInCue) continue;
+    const pill = Math.max(2, Math.round(fontSize * .11)), cap = Math.ceil(pill / 2);
+    const height = Math.round(fontSize * .6), advance = pill + Math.round(fontSize * .14);
+    // A transparent copy of the line anchors the drawing to the actual shaped text width.
+    const x = width / 2 - advance / 2, size = assFontSize(fontSize, presentation?.fontSizeScale);
+    const path = `m ${pill} 0 b ${pill} ${cap} 0 ${cap} 0 0 l 0 ${-height} b 0 ${-height - cap} ${pill} ${-height - cap} ${pill} ${-height} l ${pill} 0`
+      + ` m ${advance} -1 l ${advance} -2 ${advance} -1`;
+    const marker = `{\\an5\\pos(${x},${centerY})\\fs${size}\\bord0\\shad0\\1c&H${bgr(style.highlightColor)}&\\p1\\pbo${fontSize}}${path}`
+      + '{\\p0\\1a&HFF&}' + escapeAss(words.map(word => word.text).join(''));
+    events.push(assDialogue(1, leadInCue.startSeconds + offset, leadInCue.endSeconds + offset, marker));
+  }
   const rectangle = (left: number, top: number, right: number, bottom: number, color: string, motion = '') =>
     '{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H' + bgr(color) + '&' + motion + '\\p1}m '
       + left + ' ' + top + ' l ' + right + ' ' + top + ' ' + right + ' ' + bottom + ' ' + left + ' ' + bottom + '{\\p0}';

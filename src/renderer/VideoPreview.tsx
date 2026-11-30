@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toRenderTiming, type LyricLine, type StudioStem } from '../domain/project';
 import { lyricFonts, type LyricStyle } from '../domain/lyric-style';
-import { titleCardLayout, videoCountdownBar, videoPresentationAt, videoTimeline,
+import { titleCardLayout, videoCountdownBar, videoTimeline,
   type VideoAnimation, type VideoLogo, type VideoPresentation } from '../domain/video-presentation';
+import { videoScenesAt } from '../domain/video-scene-transitions';
 import { KaraFunPlayer } from '../shared/from-booth/display/karafun-player';
 import { paintKaraFunLyrics } from '../shared/from-booth/display/karafun-lyrics';
 import { BackdropPreview } from './BackdropPreview';
 import { CdgPreview } from './CdgPreview';
 import type { CdgPlayer } from '../domain/cdg';
 import { paintStudioBars } from './lyric-bars';
+import { preferenceError } from './PreferencesDialog';
 
 export function PreviewLogo({ url, value }: { url?: string; value: VideoLogo }) {
   if (!url) return null;
@@ -42,9 +44,9 @@ function AnimationPreview({ url, settings, elapsed, playing, opacity, translateX
 }
 
 type Props = {
-  lines: LyricLine[]; duration: number; stems: StudioStem[]; volume: number; title: string; artist: string;
+  lines: readonly LyricLine[]; duration: number; stems: StudioStem[]; volume: number; title: string; artist: string;
   style: LyricStyle; font: string; value: VideoPresentation;
-  assets: { logo?: string; openingAnimation?: string; closingAnimation?: string };
+  assets: { logo?: string; openingAnimation?: string; closingAnimation?: string; titleBackground?: { url: string; motion: boolean } };
   backdrop: { url: string; motion: boolean } | null; loop: boolean; cdg: CdgPlayer | null;
 };
 const labelTime = (time: number) => Math.floor(time / 60) + ':' + (time % 60).toFixed(1).padStart(4, '0');
@@ -57,13 +59,32 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
   const [position, setPosition] = useState(0), [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
   const [audioReady, setAudioReady] = useState(false);
+  const [loadedFooterFont, setLoadedFooterFont] = useState<string>();
   const clock = useRef(0), active = useRef(false), pending = useRef(false);
   const audio = useRef<{ player: KaraFunPlayer; id: string } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const hasAudio = duration > 0 && stems.some(stem => stem.url);
   const at = Math.min(position, plan.duration);
-  const songPosition = Math.max(0, Math.min(duration, at - plan.audioStart));
-  const phase = videoPresentationAt(plan, value, at);
+  const scenes = videoScenesAt(plan, value, at);
+  const song = scenes.find(scene => scene.kind === 'song');
+  const showSong = Boolean(song);
+  const songAt = song ? song.mediaStart + song.elapsed : at;
+  const songPosition = Math.max(0, Math.min(duration, songAt - plan.audioStart));
+  const footerFontPath = value.titleCard.footerCustomFont?.path;
+
+  useEffect(() => {
+    if (!footerFontPath) return;
+    let current = true;
+    let registered: FontFace | undefined;
+    void window.studio.registerLyricFont(footerFontPath).then(async ({ url }) => {
+      const face = await new FontFace('KaraStudio Footer Font', `url("${url}")`, { weight: '700' }).load();
+      if (!current) return;
+      document.fonts.add(face);
+      registered = face;
+      setLoadedFooterFont(footerFontPath);
+    }).catch(cause => { if (current) setError('Footer font preview unavailable. ' + preferenceError(cause)); });
+    return () => { current = false; if (registered) document.fonts.delete(registered); };
+  }, [footerFontPath]);
 
   useEffect(() => {
     if (!hasAudio) return;
@@ -136,20 +157,20 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
 
   useEffect(() => {
     const layer = canvas.current;
-    if (phase.kind === 'black' || !layer) return;
+    if (!showSong || !layer) return;
     const paint = () => {
-      const hasSong = at >= plan.audioStart;
+      const hasSong = songAt >= plan.audioStart;
       paintKaraFunLyrics(layer, hasSong ? lyrics : { ...lyrics, pages: [] }, songPosition, {
         fontFamily: `"${font}", sans-serif`, primarySingerColor: style.highlightColor, outlineColor: style.outlineColor,
       });
       if (hasSong) paintStudioBars(layer, openingCountdown ? lyrics.bars.filter((bar, index) => bar.start !== 0 || index === 0 && style.progressBar.enabled) : lyrics.bars, songPosition);
-      if (openingCountdown) paintStudioBars(layer, [openingCountdown], at);
+      if (openingCountdown) paintStudioBars(layer, [openingCountdown], songAt);
     };
     paint();
     const observer = new ResizeObserver(paint);
     observer.observe(layer);
     return () => observer.disconnect();
-  }, [phase.kind, songPosition, at, lyrics, font, style, openingCountdown, plan.audioStart]);
+  }, [showSong, songPosition, songAt, lyrics, font, style, openingCountdown, plan.audioStart]);
 
   const card = value.titleCard;
   const titleLayout = titleCardLayout(card, title, artist);
@@ -157,25 +178,48 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
     left: titleLayout.x / titleLayout.width * 100 + '%', width: '86%',
     transform: `translate(${card.align === 'left' ? 0 : card.align === 'right' ? -100 : -50}%, -50%)`,
   };
+  const titleBackdrop = card.backgroundSource === 'song' ? backdrop : card.backgroundSource === 'custom' ? assets.titleBackground : null;
+  const titleLoop = card.backgroundSource === 'song' ? loop : card.backgroundLoop;
+  const titleFont = card.font === 'lyrics' ? font : lyricFonts[card.font].family;
+  const footerFont = card.footerFont === 'lyrics' ? font : card.footerFont === 'custom'
+    ? loadedFooterFont && loadedFooterFont === footerFontPath ? 'KaraStudio Footer Font' : lyricFonts.serif.family
+    : lyricFonts[card.footerFont].family;
   return <div className="stack">
     <div className="preview-stage presentation-preview" aria-label="Exported video preview">
-      {phase.kind !== 'black' && <div className="presentation-song" style={{ backgroundColor: style.backgroundColor }}>
-        {cdg ? <CdgPreview player={cdg} seconds={songPosition} playing={false} livePosition={() => songPosition} /> : <>
-          {backdrop?.url && <BackdropPreview url={backdrop.url} motion={backdrop.motion} looping={loop} position={songPosition} playing={playing && at >= plan.audioStart} onError={setError} />}
-          <canvas ref={canvas} />
-        </>}
-      </div>}
-      {(phase.kind === 'openingTitle' || phase.kind === 'closingTitle') && <div className="presentation-title"
-        style={{ backgroundColor: card.backgroundColor, textAlign: card.align,
-          fontFamily: card.font === 'lyrics' ? font : lyricFonts[card.font].family,
-          opacity: phase.opacity, transform: `translateX(${phase.translateX}%)` }}>
-        <strong style={{ ...titlePosition, color: card.textColor, top: titleLayout.titleY / 10.8 + '%',
-          fontSize: card.titleSize / 19.2 + 'cqw' }}>{titleLayout.title}</strong>
-        <span style={{ ...titlePosition, color: card.subtitleColor, top: titleLayout.subtitleY / 10.8 + '%',
-          fontSize: card.subtitleSize / 19.2 + 'cqw' }}>{titleLayout.subtitle}</span>
-      </div>}
-      {(phase.kind === 'openingAnimation' || phase.kind === 'closingAnimation') && assets[phase.kind] &&
-        <AnimationPreview key={phase.kind + assets[phase.kind]} url={assets[phase.kind]!} settings={value[phase.kind]} {...phase} playing={playing} report={setError} />}
+      {scenes.map(scene => {
+        const { kind, opacity, translateX } = scene;
+        const transform = `translateX(${translateX}%)`;
+        const key = kind + scene.start;
+        const moving = playing && at >= scene.mediaStart && scene.elapsed < scene.end - scene.start;
+        if (kind === 'black') return <div key={key} className="presentation-black" style={{ opacity, transform }} />;
+        if (kind === 'song') return <div key={key} className="presentation-song" style={{ backgroundColor: style.backgroundColor, opacity, transform }}>
+          {cdg ? <CdgPreview player={cdg} seconds={songPosition} playing={false} livePosition={() => songPosition} /> : <>
+            {backdrop?.url && <BackdropPreview url={backdrop.url} motion={backdrop.motion} looping={loop} position={songPosition}
+              playing={moving && at >= plan.audioStart} onError={setError} />}
+            <canvas ref={canvas} />
+          </>}
+        </div>;
+        if (kind === 'openingTitle' || kind === 'closingTitle') {
+          const visualTime = scene.mediaStart + scene.elapsed;
+          const titlePositionSeconds = card.backgroundSource === 'song' ? Math.max(0, visualTime - plan.audioStart) : scene.elapsed;
+          const titlePlaying = moving && (card.backgroundSource !== 'song' || at >= plan.audioStart);
+          return <div key={key} className="presentation-title" style={{ backgroundColor: card.backgroundSource === 'song' ? style.backgroundColor : '#000',
+            textAlign: card.align, fontFamily: `"${titleFont}", sans-serif`, opacity, transform }}>
+            {titleBackdrop && <BackdropPreview url={titleBackdrop.url} motion={titleBackdrop.motion} looping={titleLoop}
+              position={titlePositionSeconds} playing={titlePlaying} onError={setError} />}
+            <div className="presentation-title-tint" aria-hidden="true" style={{ backgroundColor: card.backgroundColor, opacity: card.backgroundOpacity }} />
+            <strong style={{ ...titlePosition, color: card.textColor, top: titleLayout.titleY / 10.8 + '%',
+              fontSize: card.titleSize / 19.2 + 'cqw' }}>{titleLayout.title}</strong>
+            {titleLayout.subtitle && <span style={{ ...titlePosition, color: card.subtitleColor, top: titleLayout.subtitleY / 10.8 + '%',
+              fontSize: card.subtitleSize / 19.2 + 'cqw' }}>{titleLayout.subtitle}</span>}
+            {titleLayout.footer && <span className="presentation-title-footer" style={{ color: card.footerColor,
+              left: titleLayout.footerX / 19.2 + '%', top: titleLayout.footerY / 10.8 + '%', fontFamily: `"${footerFont}", sans-serif`,
+              fontSize: card.footerSize / 19.2 + 'cqw' }}>{titleLayout.footer}</span>}
+          </div>;
+        }
+        const url = assets[kind];
+        return url && <AnimationPreview key={key + url} url={url} settings={value[kind]} {...scene} playing={moving} report={setError} />;
+      })}
       <PreviewLogo url={assets.logo} value={value.logo} />
     </div>
     <div className="row presentation-transport">

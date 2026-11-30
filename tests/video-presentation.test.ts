@@ -9,8 +9,9 @@ import { defaultLyricStyle } from '../src/domain/lyric-style';
 import { toAss } from '../src/domain/lyrics-formats';
 import { toPortableKitProject, type LyricLine, type StudioProject } from '../src/domain/project';
 import {
-  normalizeVideoPresentation, videoCountdownBar, videoPresentationAt, videoTimeline,
+  normalizeVideoPresentation, videoCountdownBar, videoTimeline,
 } from '../src/domain/video-presentation';
+import { videoScenesAt } from '../src/domain/video-scene-transitions';
 import kit from '../src/main/kit-import.cjs';
 import ops from '../src/main/studio-operations.cjs';
 
@@ -29,7 +30,7 @@ test('opening assets fit under existing lead-in before pushing song audio', () =
   assert.deepEqual(generous.openingTitle, { start: 2, end: 7 });
   assert.deepEqual(generous.closingTitle, { start: 25.18, end: 30.18 });
   assert.deepEqual(generous.closingAnimation, { start: 30.18, end: 34.18 });
-  assert.deepEqual(videoPresentationAt(generous, presentation, 39), { kind: 'black' });
+  assert.deepEqual(videoScenesAt(generous, presentation, 39).map(scene => scene.kind), ['black']);
   assert.equal(generous.duration, 43);
   assert.deepEqual([videoCountdownBar(generous, style)?.start, videoCountdownBar(generous, style)?.end], [7, 18.75]);
   const short = videoTimeline([line(1, 2)], 3, presentation, style);
@@ -37,7 +38,7 @@ test('opening assets fit under existing lead-in before pushing song audio', () =
   assert.equal(short.audioEnd, 13);
   assert.equal(short.lyricStart, 10);
   assert.equal(short.duration, 21.18);
-  assert.equal(videoPresentationAt(short, presentation, 7.5).kind, 'song');
+  assert.equal(videoScenesAt(short, presentation, 7.5).at(-1)?.kind, 'song');
   const countdown = videoCountdownBar(short, style);
   assert.equal(countdown?.start, 7);
   assert.equal(countdown?.end, 10);
@@ -51,12 +52,15 @@ test('presentation transitions use bounded in/out intervals and can be previewed
     titleCard: { enabled: true, placement: 'opening', duration: 2, enter: 'slide-right', exit: 'fade', transitionDuration: 5 },
   });
   const timeline = videoTimeline([line(5, 8)], 9, presentation);
-  assert.deepEqual(videoPresentationAt(timeline, presentation, .25), {
-    kind: 'openingTitle', elapsed: .25, opacity: 1, translateX: 75,
-  });
-  assert.deepEqual(videoPresentationAt(timeline, presentation, 1.5), {
-    kind: 'openingTitle', elapsed: 1.5, opacity: .5, translateX: 0,
-  });
+  const entering = videoScenesAt(timeline, presentation, .25);
+  assert.deepEqual(entering.map(({ kind, elapsed, opacity, translateX }) => ({ kind, elapsed, opacity, translateX })), [
+    { kind: 'openingTitle', elapsed: .25, opacity: 1, translateX: 75 },
+  ]);
+  const exiting = videoScenesAt(timeline, presentation, 1.5);
+  assert.deepEqual(exiting.map(({ kind, elapsed, opacity, translateX }) => ({ kind, elapsed, opacity, translateX })), [
+    { kind: 'openingTitle', elapsed: 1.5, opacity: 1, translateX: 0 },
+    { kind: 'song', elapsed: 0, opacity: .5, translateX: 0 },
+  ]);
   assert.equal(timeline.closingTitle, null);
 });
 

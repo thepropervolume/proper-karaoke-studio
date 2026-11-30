@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 
-export function usePresentationUrl(path: string | null, kind: 'logo' | 'animation') {
-  const [asset, setAsset] = useState<{ path: string; url?: string; missing?: boolean }>();
+export function usePresentationUrl(path: string | null, kind: 'logo' | 'animation' | 'titleBackground') {
+  const [asset, setAsset] = useState<{ path: string; url?: string; motion?: boolean; missing?: boolean }>();
   useEffect(() => {
     if (!path) return;
     let current = true;
-    void window.studio.registerPresentationMedia(path, kind).then(
-      url => { if (current) setAsset({ path, url }); },
+    const registered = kind === 'titleBackground' ? window.studio.registerTitleBackdrop(path)
+      : window.studio.registerPresentationMedia(path, kind).then(url => ({ url }));
+    void registered.then(
+      media => { if (current) setAsset({ path, ...media }); },
       () => { if (current) setAsset({ path, missing: true }); },
     );
     return () => { current = false; };

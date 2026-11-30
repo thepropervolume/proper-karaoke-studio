@@ -1,5 +1,6 @@
 import type { LyricLine, StudioProject, StudioRole } from '../domain/project';
 import type { VideoPresentation } from '../domain/video-presentation';
+import type { VideoExportOptions } from '../domain/video-export-options';
 import type { CustomLyricFont, LyricStyle } from '../domain/lyric-style';
 import type { AppearanceKind, AppearanceLibrary, AppearancePreset, AppearanceStyles } from '../domain/appearance-presets';
 import type { LyricFormatOptions } from '../domain/lyric-format';
@@ -86,7 +87,8 @@ declare global {
     getPathForFile(file: File): string; registerMedia(filePath: string): Promise<string>;
     registerBackground(filePath: string): Promise<{ url: string; motion: boolean }>;
     registerPresentationMedia(file: string, kind: 'logo' | 'animation'): Promise<string>;
-    choosePresentationMedia(kind: 'logo' | 'animation'): Promise<string | null>;
+    registerTitleBackdrop(file: string): Promise<{ url: string; motion: boolean }>;
+    choosePresentationMedia(kind: 'logo' | 'animation' | 'titleBackground'): Promise<string | null>;
     listLyricFonts(): Promise<CustomLyricFont[]>;
     listAppearancePresets<K extends AppearanceKind>(kind: K): Promise<AppearanceLibrary<K>>;
     saveAppearanceDefault<K extends AppearanceKind>(input: { kind: K; style: AppearanceStyles[K] }): Promise<AppearanceLibrary<K>>;
@@ -108,7 +110,7 @@ declare global {
     saveText(input: { name: string; extension: string; content: string }): Promise<string | null>;
     timingContextMenu(context: 'field' | 'field-with-split' | 'line'): Promise<'playhead' | 'split-words' | null>;
     exportKit(input: { name: string; manifest: string; lyrics: Record<string, string>; stems: ExportStem[]; cdgPath?: string | null; backgroundPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation }): Promise<string | null>;
-    exportVideo(input: { name: string; duration: number; artist: string; title: string; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; ass: string; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle }): Promise<string | null>;
+    exportVideo(input: VideoExportOptions & { name: string; duration: number; artist: string; title: string; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle }): Promise<string | null>;
     separate(input: { job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;
     onSeparationProgress(listener: (value: StudioSeparationProgress) => void): () => void;
     alignLyrics(input: { audioPath: string; language: string; lyrics: string[] }): Promise<{ duration: number; words: { word: string; start: number; end: number; confidence?: number }[]; reviewLineIndexes?: number[] } | null>;

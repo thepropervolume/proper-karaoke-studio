@@ -30,7 +30,7 @@ const { createAppearancePresets } = require('./appearance-presets.cjs');
 const { cloudSeparators } = require('./cloud-separators.cjs');
 const { createDesktopUpdater } = require('@thepropervolume/karaoke-core/desktop-updates');
 const { createStudioUpdates } = require('./studio-updates.cjs');
-const { VIDEO_LOGO_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS } = require('../domain/video-presentation.ts');
+const { VIDEO_LOGO_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS, TITLE_BACKGROUND_EXTENSIONS } = require('../domain/video-presentation.ts');
 const { projectStemDirectory } = require('./stem-separation.cjs');
 
 // Files are served to the renderer through random one-session URLs, never file:// URLs.
@@ -96,10 +96,10 @@ function mediaUrl(file) {
   return 'studio-media://' + token + '/' + encodeURIComponent(path.basename(file));
 }
 
-async function registerBackdrop(value, ffmpegPath) {
-  const file = await localFile(value, BACKGROUND_EXTENSIONS);
+async function registerBackdrop(value, ffmpegPath, extensions = BACKGROUND_EXTENSIONS) {
+  const file = await localFile(value, extensions);
   const extension = path.extname(file).toLowerCase();
-  if (extension !== '.gif') return { url: mediaUrl(file), motion: extension === '.mp4' };
+  if (extension !== '.gif') return { url: mediaUrl(file), motion: extension === '.mp4' || extension === '.webm' };
   const { size, mtimeMs } = await fs.stat(file);
   const fingerprint = file + '\0' + size + '\0' + mtimeMs;
   let preview = gifPreviews.get(fingerprint);
@@ -455,18 +455,23 @@ app.whenReady().then(() => {
     return mediaUrl(await localFile(value, new Set([...AUDIO_EXTENSIONS, ...BACKGROUND_EXTENSIONS])));
   });
   handleEditor('studio:register-backdrop', (_event, file) => registerBackdrop(file, preferences.get().ffmpegPath));
+  handleEditor('studio:register-title-backdrop', (_event, file) =>
+    registerBackdrop(file, preferences.get().ffmpegPath, new Set(TITLE_BACKGROUND_EXTENSIONS)));
   handleEditor('studio:register-presentation-media', async (_event, input) => {
     if (input?.kind !== 'logo' && input?.kind !== 'animation') throw new Error('Choose a logo or animation.');
     const extensions = input.kind === 'logo' ? VIDEO_LOGO_EXTENSIONS : VIDEO_ANIMATION_EXTENSIONS;
     return mediaUrl(await localFile(input.file, new Set(extensions)));
   });
   handleEditor('studio:choose-presentation-media', async (_event, kind) => {
-    if (kind !== 'logo' && kind !== 'animation') throw new Error('Choose a logo or animation.');
-    const logo = kind === 'logo';
-    const extensions = logo ? VIDEO_LOGO_EXTENSIONS : VIDEO_ANIMATION_EXTENSIONS;
+    const pickers = {
+      logo: { title: 'Choose Overlay Logo', name: 'Logo Images', extensions: VIDEO_LOGO_EXTENSIONS },
+      animation: { title: 'Choose Animation Video', name: 'Animation Video', extensions: VIDEO_ANIMATION_EXTENSIONS },
+      titleBackground: { title: 'Choose Title Screen Background', name: 'Images and Videos', extensions: TITLE_BACKGROUND_EXTENSIONS },
+    };
+    if (!Object.hasOwn(pickers, kind)) throw new Error('Choose a logo, animation, or title screen background.');
+    const { title, name, extensions } = pickers[kind];
     const result = await dialog.showOpenDialog(mainWindow, {
-      title: logo ? 'Choose Overlay Logo' : 'Choose Animation Video', properties: ['openFile'],
-      filters: [{ name: logo ? 'Logo Images' : 'Animation Video', extensions: extensions.map(ext => ext.slice(1)) }],
+      title, properties: ['openFile'], filters: [{ name, extensions: extensions.map(ext => ext.slice(1)) }],
     });
     return result.canceled ? null : result.filePaths[0];
   });

@@ -1,13 +1,18 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
-const { normalizeVideoPresentation, videoTimeline, videoTransitionLength } = require('../domain/video-presentation.ts');
+const path = require('node:path');
+const { normalizeVideoPresentation, videoTimeline } = require('../domain/video-presentation.ts');
+const { videoScenes } = require('../domain/video-scene-transitions.ts');
 
 const decimal = value => Number(value.toFixed(6)).toString();
 const colorValue = color => '0x' + color.slice(1);
-const fullFrame = 'fps=30:start_time=0,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1';
+const frameFilters = ({ width, height }) => `fps=30:start_time=0,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1`;
 
 async function readVideoPresentation(input, duration, openAsset, probe) {
   const presentation = normalizeVideoPresentation(input.videoPresentation);
   if (presentation.logo.path) presentation.logo.path = await openAsset('logo', presentation.logo.path);
+  if (presentation.titleCard.enabled && presentation.titleCard.backgroundSource === 'custom' && presentation.titleCard.backgroundPath) {
+    presentation.titleCard.backgroundPath = await openAsset('titleBackground', presentation.titleCard.backgroundPath);
+  }
   for (const kind of ['openingAnimation', 'closingAnimation']) {
     const animation = presentation[kind];
     if (!animation.path) continue;
@@ -20,12 +25,9 @@ async function readVideoPresentation(input, duration, openAsset, probe) {
   return { presentation, timeline: videoTimeline(lines, duration, presentation, input.lyricStyle) };
 }
 
-function motionX(style, clip, length) {
-  const direction = transition => transition === 'slide-left' ? -1 : transition === 'slide-right' ? 1 : 0;
-  const signedIn = direction(style.enter), signedOut = direction(style.exit);
-  if (!length || (!signedIn && !signedOut)) return '0';
-  const startFade = decimal(clip.start + length), endFade = decimal(clip.end - length);
-  return `'W*(${signedIn}*max(0,(${startFade}-t)/${decimal(length)})+${signedOut}*max(0,(t-${endFade})/${decimal(length)}))'`;
+function motionX(transition) {
+  const direction = transition?.kind === 'slide-left' ? -1 : transition?.kind === 'slide-right' ? 1 : 0;
+  return direction ? `'W*${direction}*min(1,max(0,(${decimal(transition.end)}-t)/${decimal(transition.end - transition.start)}))'` : '0';
 }
 
 function atempo(speed) {
@@ -33,47 +35,91 @@ function atempo(speed) {
     : speed < .5 ? `atempo=0.5,atempo=${decimal(speed * 2)}` : `atempo=${decimal(speed)}`;
 }
 
-/** Append the output-clock overlays, with the logo composited last. */
-function appendVideoPresentation({ args, filters, presentation, timeline, titleFonts, firstInput }) {
-  const audio = [];
-  let video = 'song', nextInput = firstInput;
-  for (const kind of ['openingAnimation', 'openingTitle', 'closingTitle', 'closingAnimation']) {
-    const clip = timeline[kind];
-    if (!clip) continue;
-    const title = kind.endsWith('Title');
-    const media = title ? presentation.titleCard : presentation[kind];
-    const length = clip.end - clip.start, seconds = decimal(length);
-    const transition = videoTransitionLength(media, clip);
-    const index = nextInput++;
-    if (title) args.push('-f', 'lavfi', '-i', 'color=c=' + colorValue(media.backgroundColor) + ':s=1920x1080:r=30:d=' + seconds);
-    else args.push('-i', media.path);
-    const visual = title ? 'subtitles=filename=title.ass:fontsdir=' + titleFonts : 'setpts=(PTS-STARTPTS)/' + decimal(media.speed) + ',' + fullFrame;
-    const pad = title ? '' : ',tpad=stop_mode=clone:stop_duration=' + seconds;
-    const fadeIn = transition && media.enter === 'fade' ? ',fade=t=in:st=0:d=' + decimal(transition) + ':alpha=1' : '';
-    const fadeOut = transition && media.exit === 'fade'
-      ? ',fade=t=out:st=' + decimal(length - transition) + ':d=' + decimal(transition) + ':alpha=1' : '';
-    filters.push(`[${index}:v:0]${visual}${pad},trim=duration=${seconds},format=rgba${fadeIn}${fadeOut},setpts=PTS-STARTPTS+${decimal(clip.start)}/TB[${kind}]`);
-    const active = `enable='gte(t,${decimal(clip.start)})*lt(t,${decimal(clip.end)})'`;
-    const next = kind + 'Mix';
-    filters.push(`[${video}][${kind}]overlay=x=${motionX(media, clip, transition)}:y=0:eof_action=pass:repeatlast=0:${active}[${next}]`);
-    video = next;
-    if (!title && !media.muted && media.hasAudio) {
-      const label = kind + 'Audio';
-      filters.push(`[${index}:a:0]asetpts=PTS-STARTPTS,${atempo(media.speed)},atrim=duration=${seconds},adelay=${Math.round(clip.start * 1000)}:all=1[${label}]`);
-      audio.push(label);
-    }
+/** Append an independent, silent copy of a backdrop input and normalize its clock. */
+function backdropInput(args, frame, { source, loop, color, length, offset = 0, wait = 0 }) {
+  const size = `${frame.width}x${frame.height}`;
+  if (!source) {
+    args.push('-f', 'lavfi', '-i', `color=c=${color}:s=${size}:r=30:d=${decimal(length)}`);
+    return 'setsar=1';
   }
-  const closingEnd = timeline.closingAnimation?.end ?? timeline.closingTitle?.end;
-  if (closingEnd !== undefined && closingEnd < timeline.duration) {
-    filters.push(`[${video}]drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='gte(t,${decimal(closingEnd)})'[afterClosing]`);
-    video = 'afterClosing';
+  const extension = path.extname(source).toLowerCase();
+  const moving = ['.gif', '.mp4', '.webm'].includes(extension);
+  if (!moving) args.push('-loop', '1', '-framerate', '30');
+  else if (loop) args.push('-stream_loop', '-1');
+  if (extension === '.gif') args.push('-ignore_loop', '1');
+  args.push('-an', '-i', source);
+  const normalize = frameFilters(frame);
+  const tail = moving && !loop ? `,tpad=stop_mode=add:stop_duration=${decimal(offset + length)}:color=${color}` : '';
+  const seek = offset ? `,trim=start=${decimal(offset)},setpts=PTS-STARTPTS` : '';
+  const lead = wait ? `,tpad=start_mode=clone:start_duration=${decimal(wait)}` : '';
+  return normalize + tail + seek + lead;
+}
+
+/** Layer adjacent output-clock scenes over black, with the logo composited last. */
+function appendVideoPresentation({ args, filters, presentation, timeline, titleFonts, footerFonts, backdrop, frame, firstInput }) {
+  const audio = [];
+  let video = 'songVideo', nextInput = firstInput;
+  const scenes = videoScenes(timeline, presentation);
+  const size = `${frame.width}x${frame.height}`;
+  if (scenes.length !== 1 || scenes[0].kind !== 'song') {
+    video = 'canvas';
+    if (!scenes.some(scene => scene.kind === 'song')) filters.push('[songVideo]nullsink');
+    filters.push(`color=c=black:s=${size}:r=30:d=${decimal(timeline.duration)}[${video}]`);
+    for (const scene of scenes) {
+      const { kind, start, end, visibleStart, visibleEnd, mediaStart, entrance } = scene;
+      const length = end - start, span = visibleEnd - visibleStart;
+      if (span <= 0) continue;
+      const animation = kind === 'openingAnimation' || kind === 'closingAnimation' ? presentation[kind] : null;
+      const title = kind === 'openingTitle' || kind === 'closingTitle' ? presentation.titleCard : null;
+      let visual;
+      if (animation) {
+        const index = nextInput++;
+        args.push('-i', animation.path);
+        visual = `[${index}:v:0]setpts=(PTS-STARTPTS)/${decimal(animation.speed)},${frameFilters(frame)},tpad=stop_mode=clone:stop_duration=1`;
+        if (!animation.muted && animation.hasAudio) {
+          const label = kind + 'Audio';
+          filters.push(`[${index}:a:0]asetpts=PTS-STARTPTS,${atempo(animation.speed)},atrim=duration=${decimal(length)},adelay=${Math.round(mediaStart * 1000)}:all=1[${label}]`);
+          audio.push(label);
+        }
+      } else if (title) {
+        const inherited = title.backgroundSource === 'song';
+        const source = inherited ? backdrop.source : title.backgroundSource === 'custom' ? title.backgroundPath : null;
+        const songTime = inherited ? mediaStart - timeline.audioStart : 0;
+        const media = backdropInput(args, frame, { source, loop: inherited ? backdrop.loop : title.backgroundLoop,
+          color: inherited ? backdrop.color : 'black', length, offset: Math.max(0, songTime), wait: Math.max(0, -songTime) });
+        // Blend each chroma sample once. In 4:2:0 drawbox blends the shared
+        // chroma of neighboring pixels repeatedly and exaggerates the tint.
+        const tint = title.backgroundOpacity > 0
+          ? `,format=yuv444p,drawbox=x=0:y=0:w=iw:h=ih:t=fill:color=${colorValue(title.backgroundColor)}@${decimal(title.backgroundOpacity)}` : '';
+        const footer = footerFonts ? `,subtitles=filename=footer.ass:fontsdir=${footerFonts}` : '';
+        visual = `[${nextInput++}:v:0]${media}${tint},subtitles=filename=title.ass:fontsdir=${titleFonts}${footer}`;
+      } else if (kind === 'song') {
+        visual = `[songVideo]trim=start=${decimal(mediaStart)},setpts=PTS-STARTPTS`;
+      } else {
+        visual = `color=c=black:s=${size}:r=30:d=${decimal(span)}`;
+      }
+      // The sole incoming layer fades/slides in over the preceding scene. Hold an
+      // edge frame during a non-dissolve overlap, rather than revealing the song.
+      if (kind !== 'black') {
+        const before = decimal(mediaStart - visibleStart);
+        const after = decimal(Math.max(0, span - length - Number(before)));
+        visual += `,trim=duration=${decimal(length)},tpad=start_mode=clone:start_duration=${before}:stop_mode=clone:stop_duration=${after}`;
+      }
+      const duration = entrance && (entrance.kind === 'fade' || entrance.kind === 'cross-dissolve') ? entrance.end - entrance.start : 0;
+      const fade = duration ? `,fade=t=in:st=0:d=${decimal(duration)}:alpha=1` : '';
+      filters.push(`${visual},format=yuva420p${fade},setpts=PTS-STARTPTS+${decimal(visibleStart)}/TB[${kind}Layer]`);
+      const active = `enable='gte(t,${decimal(visibleStart)})*lt(t,${decimal(visibleEnd)})'`;
+      const next = kind + 'Mix';
+      filters.push(`[${video}][${kind}Layer]overlay=x=${motionX(entrance)}:y=0:eof_action=pass:repeatlast=0:${active}[${next}]`);
+      video = next;
+    }
   }
   const logo = presentation.logo;
   if (logo.path && logo.opacity > 0) {
     args.push('-i', logo.path);
-    const width = Math.round(1920 * Math.min(logo.width, 100 - logo.offsetX) / 100);
-    const height = Math.round(1080 * (100 - logo.offsetY) / 100);
-    const offsetX = Math.round(1920 * logo.offsetX / 100), offsetY = Math.round(1080 * logo.offsetY / 100);
+    const width = Math.round(frame.width * Math.min(logo.width, 100 - logo.offsetX) / 100);
+    const height = Math.round(frame.height * (100 - logo.offsetY) / 100);
+    const offsetX = Math.round(frame.width * logo.offsetX / 100), offsetY = Math.round(frame.height * logo.offsetY / 100);
     const x = logo.corner.endsWith('right') ? 'W-w-' + offsetX : String(offsetX);
     const y = logo.corner.startsWith('bottom') ? 'H-h-' + offsetY : String(offsetY);
     filters.push(`[${nextInput}:v:0]scale=${width}:${height}:force_original_aspect_ratio=decrease,setsar=1,format=rgba,colorchannelmixer=aa=${decimal(logo.opacity)}[logo]`);
@@ -83,4 +129,4 @@ function appendVideoPresentation({ args, filters, presentation, timeline, titleF
   return { video, audio };
 }
 
-module.exports = { appendVideoPresentation, readVideoPresentation, decimal };
+module.exports = { appendVideoPresentation, backdropInput, readVideoPresentation, decimal };

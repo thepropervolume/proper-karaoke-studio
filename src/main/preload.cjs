@@ -64,6 +64,7 @@ contextBridge.exposeInMainWorld('studio', {
   getPathForFile: file => webUtils.getPathForFile(file),
   registerMedia: filePath => ipcRenderer.invoke('studio:register-media', filePath),
   registerBackground: filePath => ipcRenderer.invoke('studio:register-backdrop', filePath),
+  registerTitleBackdrop: filePath => ipcRenderer.invoke('studio:register-title-backdrop', filePath),
   registerPresentationMedia: (file, kind) => ipcRenderer.invoke('studio:register-presentation-media', { file, kind }),
   choosePresentationMedia: kind => ipcRenderer.invoke('studio:choose-presentation-media', kind),
   listLyricFonts: () => ipcRenderer.invoke('studio:list-lyric-fonts'),

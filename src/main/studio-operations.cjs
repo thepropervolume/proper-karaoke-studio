@@ -10,9 +10,10 @@ const yazl = require('yazl');
 const { CdgPlayer, cdgByteLimit, cdgHeight, cdgPacketBytes, cdgWidth } = require('../domain/cdg.ts');
 const { CdgEncoder, cdgExportFrameRate, cdgRgbFrameBytes } = require('../domain/cdg-encode.ts');
 const { portableBackgroundPath } = require('../domain/project.ts');
-const { toAss, toTitleAss } = require('../domain/lyrics-formats.ts');
-const { normalizeVideoPresentation, portableVideoPath, VIDEO_ANIMATION_EXTENSIONS, VIDEO_LOGO_EXTENSIONS, videoCountdownBar, videoPresentationAssets } = require('../domain/video-presentation.ts');
-const { appendVideoPresentation, readVideoPresentation, decimal } = require('./video-export.cjs');
+const { toAss, toTitleAss, toTitleFooterAss } = require('../domain/lyrics-formats.ts');
+const { normalizeVideoPresentation, portableVideoPath, TITLE_BACKGROUND_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS, VIDEO_LOGO_EXTENSIONS, videoCountdownBar, videoPresentationAssets } = require('../domain/video-presentation.ts');
+const { appendVideoPresentation, backdropInput, readVideoPresentation, decimal } = require('./video-export.cjs');
+const { normalizeVideoExportOptions, offsetExportLyrics, videoResolutions, videoQualities } = require('../domain/video-export-options.ts');
 const { lyricFonts, normalizeLyricStyle, portableLyricFontPath } = require('../domain/lyric-style.ts');
 const { describeLyricFont, fontFile } = require('./lyric-fonts.cjs');
 const { separatorModels } = require('../domain/studio-options.json');
@@ -303,6 +304,15 @@ async function exportKit(input, destination, overwrite = true) {
     const source = presentation[kind].path;
     if (source) presentationFiles.push({ path: await localFile(source, kind === 'logo' ? LOGO_EXTENSIONS : ANIMATION_EXTENSIONS), entry: portableVideoPath(kind, source) });
   }
+  const card = presentation.titleCard;
+  if (card.backgroundSource === 'custom' && card.backgroundPath) {
+    const source = await localFile(card.backgroundPath, new Set(TITLE_BACKGROUND_EXTENSIONS));
+    presentationFiles.push({ path: source, entry: portableVideoPath('titleBackground', source) });
+  }
+  if (card.footerFont === 'custom' && card.footerCustomFont) {
+    const footer = await describeLyricFont(card.footerCustomFont.path);
+    presentationFiles.push({ path: footer.path, entry: portableVideoPath('titleFooterFont', footer.path) });
+  }
   const font = input.customFontPath ? await describeLyricFont(input.customFontPath) : null;
   const lyricEntries = Object.entries(input.lyrics);
   if (lyricEntries.some(([name]) => !['lyrics.json', 'lyrics.enhanced.lrc', 'lyrics.srt'].includes(name))) throw new Error('Unexpected kit lyrics file.');
@@ -331,10 +341,17 @@ async function exportVideo(input, destination, overwrite = true) {
   const ffmpeg = text(input.ffmpegPath, 'FFmpeg executable', 4096).trim() || 'ffmpeg';
   const executable = /[\\/]/.test(ffmpeg) ? path.resolve(ffmpeg) : ffmpeg;
   const title = text(input.title, 'song title', 300), artist = text(input.artist, 'song artist', 300);
+  const { resolution, quality, lyricOffsetMs } = normalizeVideoExportOptions(input);
+  const frame = videoResolutions[resolution];
+  const { crf, preset } = videoQualities[quality];
+  const lyrics = Array.isArray(input.lyrics) ? offsetExportLyrics(input.lyrics, lyricOffsetMs) : undefined;
+  if (lyricOffsetMs && (input.cdgPath || !lyrics)) throw new Error('A lyric offset needs editable lyrics.');
   const style = normalizeLyricStyle(input.lyricStyle);
   const customFontPath = (style.font === 'custom' ? style.customFont.path : undefined) ?? input.customFontPath;
-  const { presentation, timeline } = await readVideoPresentation(input, duration,
-    (kind, source) => localFile(source, kind === 'logo' ? LOGO_EXTENSIONS : ANIMATION_EXTENSIONS),
+  const presentationExtensions = { logo: LOGO_EXTENSIONS, titleBackground: new Set(TITLE_BACKGROUND_EXTENSIONS),
+    openingAnimation: ANIMATION_EXTENSIONS, closingAnimation: ANIMATION_EXTENSIONS };
+  const { presentation, timeline } = await readVideoPresentation({ ...input, lyrics }, duration,
+    (kind, source) => localFile(source, presentationExtensions[kind]),
     source => probeVideoAnimation(source, executable));
   const sources = [input.backgroundPath, input.cdgPath, customFontPath, ...input.stems.map(stem => stem.path),
     ...videoPresentationAssets(presentation)].filter(Boolean);
@@ -348,9 +365,11 @@ async function exportVideo(input, destination, overwrite = true) {
   const assPath = path.join(tempDir, 'lyrics.ass');
   try {
     const args = ['-y', '-nostdin'];
-    let movingBackdrop = false;
     const color = exportBackground(input.backgroundColor, '0x171226');
     const hasTitles = Boolean(timeline.openingTitle || timeline.closingTitle);
+    const useBackdrop = !input.cdgPath || hasTitles && presentation.titleCard.backgroundSource === 'song';
+    const source = useBackdrop && input.backgroundPath ? await localFile(input.backgroundPath, BACKGROUND_EXTENSIONS) : null;
+    const backdrop = { source, color, loop: input.backgroundLoop !== false };
     if (hasTitles || timeline.openingAnimation || timeline.closingAnimation || presentation.logo.path) args.push('-filter_complex_threads', '1');
     // A similarly named bundled face should not compete with the selected project file.
     const lyricFontDirectory = style.font === 'custom' ? 'project-font' : 'fonts';
@@ -360,11 +379,23 @@ async function exportVideo(input, destination, overwrite = true) {
     // Resolve names from the staged face. Older projects can contain an export name that libass won't match.
     const renderedStyle = style.font === 'custom' && font ? { ...style, customFont: font } : style;
     const fontSizeScale = style.font === 'custom' ? font?.videoSizeScale : lyricFonts[style.font].videoSizeScale;
+    let footerFonts;
     if (hasTitles) {
       const titleSizeScale = titleFont === 'lyrics' ? fontSizeScale : lyricFonts[titleFont].videoSizeScale;
-      const ass = toTitleAss(title, artist, presentation.titleCard, renderedStyle, titleSizeScale);
+      const card = presentation.titleCard;
+      const ass = toTitleAss(title, artist, card, renderedStyle, titleSizeScale);
       await fs.writeFile(path.join(tempDir, 'title.ass'), ass, 'utf8');
+      if (card.footer.trim()) {
+        const footerFont = card.footerFont;
+        footerFonts = footerFont === 'custom' ? 'footer-font' : footerFont === 'lyrics' ? lyricFontDirectory : 'fonts';
+        const customFooter = footerFont === 'custom' ? await stageLyricFonts(tempDir, card.footerCustomFont.path, footerFonts) : undefined;
+        const footerSizeScale = footerFont === 'lyrics' ? fontSizeScale
+          : footerFont === 'custom' ? customFooter?.videoSizeScale : lyricFonts[footerFont].videoSizeScale;
+        const footer = toTitleFooterAss(customFooter ? { ...card, footerCustomFont: customFooter } : card, renderedStyle, footerSizeScale);
+        await fs.writeFile(path.join(tempDir, 'footer.ass'), footer, 'utf8');
+      }
     }
+    let base;
     if (input.cdgPath) {
       const graphics = path.join(tempDir, 'lyrics.cdg');
       const bytes = await readCdg(input.cdgPath);
@@ -376,20 +407,15 @@ async function exportVideo(input, destination, overwrite = true) {
       }
       await fs.writeFile(graphics, bytes);
       args.push('-protocol_whitelist', 'file,pipe', '-f', 'cdg', '-i', graphics);
+      const graphicWidth = Math.round(frame.height * cdgWidth / cdgHeight);
+      const margin = Math.floor((frame.width - graphicWidth) / 2);
+      base = `fps=30:start_time=0,format=yuv420p,scale=${graphicWidth}:${frame.height}:flags=neighbor,pad=${frame.width}:${frame.height}:${margin}:0,setsar=1,tpad=stop_mode=clone:stop_duration=${duration}`;
     } else {
-      const ass = Array.isArray(input.lyrics) ? toAss(title, artist, duration, input.lyrics, 'video', renderedStyle, {
+      const ass = lyrics ? toAss(title, artist, duration, lyrics, 'video', renderedStyle, {
         offset: timeline.audioStart, openingCountdown: videoCountdownBar(timeline, renderedStyle), fontSizeScale,
       }) : input.ass;
       await fs.writeFile(assPath, text(ass, 'subtitle data', 8 * 1024 * 1024), 'utf8');
-      if (input.backgroundPath) {
-        const source = await localFile(input.backgroundPath, BACKGROUND_EXTENSIONS);
-        const extension = path.extname(source).toLowerCase();
-        movingBackdrop = extension === '.gif' || extension === '.mp4';
-        if (!movingBackdrop) args.push('-loop', '1', '-framerate', '30');
-        else if (input.backgroundLoop !== false) args.push('-stream_loop', '-1');
-        if (extension === '.gif') args.push('-ignore_loop', '1');
-        args.push('-an', '-i', source);
-      } else args.push('-f', 'lavfi', '-i', 'color=c=' + color + ':s=1920x1080:r=30:d=' + duration);
+      base = backdropInput(args, frame, { ...backdrop, length: duration });
     }
     const stems = [];
     for (const stem of input.stems) {
@@ -397,24 +423,20 @@ async function exportVideo(input, destination, overwrite = true) {
       args.push('-i', file);
       stems.push({ volume: Math.max(0, Math.min(2, Number(stem.volume) || 0)) });
     }
-    const base = input.cdgPath
-      ? 'fps=30:start_time=0,format=yuv420p,scale=1500:1080:flags=neighbor,pad=1920:1080:210:0,setsar=1,tpad=stop_mode=clone:stop_duration=' + duration + ','
-      : (input.backgroundPath ? 'fps=30:start_time=0,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,' : '')
-        + (movingBackdrop && input.backgroundLoop === false ? 'tpad=stop_mode=add:stop_duration=' + duration + ':color=' + color + ',' : '');
     const afterSong = Math.max(0, timeline.duration - timeline.audioEnd);
     const pauseFrames = timeline.audioStart || afterSong
       ? 'tpad=start_mode=add:start_duration=' + decimal(timeline.audioStart) + ':stop_mode=add:stop_duration=' + decimal(afterSong) + ':color=' + color + ','
       : '';
-    const filters = ['[0:v]' + base + 'trim=duration=' + duration + ',setpts=PTS-STARTPTS,' + pauseFrames
-      + (input.cdgPath ? 'null' : 'subtitles=filename=lyrics.ass:fontsdir=' + lyricFontDirectory) + '[song]'];
+    const filters = ['[0:v]' + base + ',trim=duration=' + duration + ',setpts=PTS-STARTPTS,' + pauseFrames
+      + (input.cdgPath ? 'null' : 'subtitles=filename=lyrics.ass:fontsdir=' + lyricFontDirectory) + '[songVideo]'];
     stems.forEach((stem, index) => filters.push('[' + (index + 1) + ':a]volume=' + stem.volume + '[a' + index + ']'));
-    const render = appendVideoPresentation({ args, filters, presentation, timeline, titleFonts, firstInput: stems.length + 1 });
+    const render = appendVideoPresentation({ args, filters, presentation, timeline, titleFonts, footerFonts, backdrop, frame, firstInput: stems.length + 1 });
     const stemMix = stems.map((_stem, index) => '[a' + index + ']').join('') + 'amix=inputs=' + stems.length + ':normalize=0:duration=longest';
     const songDelay = Math.round(timeline.audioStart * 1000);
     filters.push(stemMix + (songDelay ? ',adelay=' + songDelay + ':all=1' : '') + ',apad=whole_dur=' + decimal(timeline.duration) + '[songAudio]');
     filters.push('[songAudio]' + render.audio.map(label => '[' + label + ']').join('') + 'amix=inputs=' + (render.audio.length + 1) + ':normalize=0:duration=longest,alimiter=limit=0.95:latency=1[mix]');
     args.push('-filter_complex', filters.join(';'), '-map', '[' + render.video + ']', '-map', '[mix]', '-t', decimal(timeline.duration),
-      '-c:v', 'libx264', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k',
+      '-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k',
       '-movflags', '+faststart', '-metadata', 'title=' + title,
       '-metadata', 'artist=' + artist, '-f', 'mp4');
     return await writeOutput(destination, overwrite, temporaryFile => spawnTool(executable, [...args, temporaryFile], 'FFmpeg', { cwd: tempDir }));

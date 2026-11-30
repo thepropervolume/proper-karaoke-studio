@@ -20,6 +20,7 @@ import { alignLyricsFromFiles, formatLyricsFile } from './standalone-lyrics.mjs'
 import { normalizeLyricFormatOptions, validateLyricFormatOptions } from '../domain/lyric-format.ts';
 import { version } from '../../package.json';
 import { videoPresentationAssets } from '../domain/video-presentation.ts';
+import { normalizeVideoExportOptions, offsetExportLyrics } from '../domain/video-export-options.ts';
 
 const commands = {
   'project init': ' [--title <title>] [--artist <artist>] [--duration <seconds>] [--force]',
@@ -46,8 +47,8 @@ const commands = {
   'lyrics align': ' [--audio <file>] [--lyrics <file>] [--output <file.lrc|file.srt|file.json>] [--engine <whisperx|qwen|vultr|audioshake>] [--language <code>] [--python <exe>] [--approve-cloud] [--force]',
   'lyrics setup': ' [--engine <whisperx|qwen>] [--status]',
   'lyrics languages': ' [--engine <whisperx|qwen|vultr|audioshake>]',
-  'export lyrics': ' <json|lrc|srt|cdg> --output <file> [--force] [--original] [--ffmpeg <exe>]',
-  'export video': ' --output <file> [--ffmpeg <exe>] [--force]',
+  'export lyrics': ' <json|lrc|srt|cdg> --output <file> [--lyric-offset-ms <ms>] [--force] [--original] [--ffmpeg <exe>]',
+  'export video': ' --output <file> [--resolution <720p|1080p|4k>] [--quality <standard|high|maximum>] [--lyric-offset-ms <ms>] [--ffmpeg <exe>] [--force]',
   'export kit': ' --output <file> [--force]',
   'settings show': '',
   'settings set': ' <key> <value>',
@@ -97,8 +98,8 @@ function settingsFile(options) {
   return path.join(directory, 'tpv-karaoke-studio-cli', 'settings.json');
 }
 
-function lyricContents(project) {
-  const { title, artist, durationSeconds, lyrics } = project;
+function lyricContents(project, lyrics = project.lyrics) {
+  const { title, artist, durationSeconds } = project;
   return {
     json: toLyricsJson(title, artist, durationSeconds, lyrics),
     lrc: toLrc(title, artist, lyrics),
@@ -108,6 +109,14 @@ function lyricContents(project) {
 
 async function exportProject(action, args, settings) {
   positionals(args, action === 'lyrics' ? 1 : 0);
+  const rawOffset = args.options['lyric-offset-ms'];
+  if (rawOffset !== undefined && !/^[+-]?\d+$/.test(rawOffset)) usage('Provide a whole number of milliseconds for --lyric-offset-ms.');
+  let videoOptions;
+  try {
+    videoOptions = normalizeVideoExportOptions({
+      resolution: args.options.resolution, quality: args.options.quality, lyricOffsetMs: rawOffset === undefined ? 0 : Number(rawOffset),
+    });
+  } catch (error) { usage(error.message); }
   const destination = path.resolve(requiredOption(args.options, 'output'));
   const file = projectFile(args);
   const project = await loadProject(file);
@@ -127,15 +136,17 @@ async function exportProject(action, args, settings) {
   })) throw new Error('Output already exists. Pass --force to replace it.');
   if (action === 'lyrics') {
     const format = args.positional[0] === 'elrc' ? 'lrc' : args.positional[0];
+    const shifted = offsetExportLyrics(project.lyrics, videoOptions.lyricOffsetMs);
     if (format === 'cdg') {
       if (args.options.original || !project.lyrics.length) {
         if (!project.importedCdg) throw new Error('Attach an original CD+G file or add timed lyric cues first.');
+        if (videoOptions.lyricOffsetMs) usage('A lyric offset requires editable cues. The original CD+G is an exact copy.');
         await operations.exportCdg({ cdgPath: project.importedCdg }, destination, overwrite);
       } else {
-        const duration = project.durationSeconds || project.lyrics.reduce((end, line) => Math.max(end, line.endSeconds), 0);
+        const duration = project.durationSeconds || shifted.reduce((end, line) => Math.max(end, line.endSeconds), 0);
         await operations.exportCdg({
           duration,
-          ass: toAss(project.title, project.artist, duration, project.lyrics, 'cdg', project.lyricStyle),
+          ass: toAss(project.title, project.artist, duration, shifted, 'cdg', project.lyricStyle),
           customFontPath,
           ffmpegPath: args.options.ffmpeg || settings.ffmpegPath,
         }, destination, overwrite);
@@ -143,10 +154,11 @@ async function exportProject(action, args, settings) {
     } else {
       if (!['json', 'lrc', 'srt'].includes(format)) usage('Choose json, lrc, srt, or cdg.');
       if (args.options.original || args.options.ffmpeg) usage('--original and --ffmpeg apply to CD+G export.');
-      await operations.writeOutput(destination, overwrite, file => writeFile(file, lyricContents(project)[format], 'utf8'));
+      await operations.writeOutput(destination, overwrite, file => writeFile(file, lyricContents(project, shifted)[format], 'utf8'));
     }
   } else if (action === 'video') {
     await operations.exportVideo({
+      ...videoOptions,
       title: project.title,
       artist: project.artist,
       duration: project.durationSeconds,
