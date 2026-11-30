@@ -38,6 +38,7 @@ export function AppearancePresetControls<K extends AppearanceKind>({ kind, value
   }
 
   const selected = library?.presets.find(preset => preset.id === id);
+  const hasCustomFont = selected && (selected.style.font === 'custom' || ('footerFont' in selected.style && selected.style.footerFont === 'custom'));
   const disabled = working || !library;
   async function save(updateId?: string) {
     const result = await window.studio.saveAppearancePreset({ kind, id: updateId, name, style: value });
@@ -78,12 +79,12 @@ export function AppearancePresetControls<K extends AppearanceKind>({ kind, value
         setId(result.preset.id);
         setName(result.preset.name);
         onChange(result.preset.style);
-        setNotice(result.fontMissing ? 'Imported ' + result.preset.name + '. Its font was unavailable, so KaraStudio used Sans Serif.' : 'Imported ' + result.preset.name + '.');
+        setNotice(result.fontMissing ? 'Imported ' + result.preset.name + ' with a bundled font because the custom font was unavailable.' : 'Imported ' + result.preset.name + '.');
       })}>Import…</button>
       <button type="button" disabled={disabled || !selected} onClick={() => void run(async () => {
         if (selected && await window.studio.exportAppearancePreset({ kind, id, includeFont })) setNotice('Exported ' + selected.name + '.');
       })}>Export…</button>
-      {selected?.style.font === 'custom' && <label className="row lyric-caps"><input type="checkbox" checked={includeFont}
+      {hasCustomFont && <label className="row lyric-caps"><input type="checkbox" checked={includeFont}
         disabled={working} onChange={event => setIncludeFont(event.target.checked)} />Include Font</label>}
     </div>
     <div className="row">

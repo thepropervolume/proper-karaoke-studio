@@ -9,7 +9,7 @@ const yauzl = require('yauzl');
 const { saveProject, validateProject } = require('../domain/project-file.mjs');
 const { AUDIO_EXTENSIONS, BACKGROUND_EXTENSIONS, localFile } = require('./studio-operations.cjs');
 const { FONT_EXTENSIONS, describeLyricFont, fontLimit } = require('./lyric-fonts.cjs');
-const { VIDEO_ANIMATION_EXTENSIONS, VIDEO_LOGO_EXTENSIONS } = require('../domain/video-presentation.ts');
+const { TITLE_BACKGROUND_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS, VIDEO_LOGO_EXTENSIONS } = require('../domain/video-presentation.ts');
 
 const MIB = 1024 * 1024;
 const entryLimit = 128;
@@ -114,7 +114,13 @@ function buildAssetPlan(entries, data) {
     const reference = data.videoPresentation?.[kind]?.path;
     presentationAssets[kind] = reference == null ? null : add(reference, 'presentation', name, new Set(extensions));
   }
-  return { plan, stems, cdg, background, font, presentationAssets };
+  const card = data.videoPresentation?.titleCard;
+  const titleBackground = card?.backgroundPath == null ? null
+    : add(card.backgroundPath, 'presentation', 'title-background', new Set(TITLE_BACKGROUND_EXTENSIONS));
+  const titleFooterFont = card?.footerCustomFont?.path == null ? null
+    : add(card.footerCustomFont.path, 'presentation', 'title-footer-font', FONT_EXTENSIONS);
+  if (titleFooterFont && plan.at(-1).entry.uncompressedSize > fontLimit) throw new Error('The kit contains an oversized title footer font.');
+  return { plan, stems, cdg, background, font, presentationAssets, titleBackground, titleFooterFont };
 }
 
 /** Reopen a portable kit into a new project and a sibling directory of its local media. */
@@ -133,7 +139,7 @@ async function importKit(kitPath, destination) {
     if (zip.entryCount > entryLimit) throw new Error('The kit contains too many archive entries.');
     const entries = await indexEntries(zip);
     const { data, project } = await readManifest(zip, entries.get('manifest.json'), file);
-    const { plan, stems, cdg, background, font, presentationAssets } = buildAssetPlan(entries, data);
+    const { plan, stems, cdg, background, font, presentationAssets, titleBackground, titleFooterFont } = buildAssetPlan(entries, data);
     if (plan.length) {
       const prefix = path.basename(file).replace(/(?:\.tpv)?\.json$/i, '').slice(0, 50) || 'KaraStudio';
       mediaDirectory = await mkdtemp(path.join(path.dirname(file), prefix + '.media-'));
@@ -149,6 +155,8 @@ async function importKit(kitPath, destination) {
     for (const [kind, filename] of Object.entries(presentationAssets)) {
       videoPresentation[kind] = { ...videoPresentation[kind], path: assetPath(filename) };
     }
+    videoPresentation.titleCard = { ...videoPresentation.titleCard, backgroundPath: assetPath(titleBackground) };
+    if (titleFooterFont) videoPresentation.titleCard.footerCustomFont = await describeLyricFont(assetPath(titleFooterFont));
     const saved = await saveProject(file, {
       ...project,
       stems: project.stems.map((stem, index) => ({ ...stem, path: assetPath(stems[index]) })),

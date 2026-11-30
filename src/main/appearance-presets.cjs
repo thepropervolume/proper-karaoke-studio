@@ -15,6 +15,7 @@ const maxName = 80;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const nameKey = name => name.toLowerCase();
+const fontFields = kind => kind === 'title' ? ['footerFont', 'footerCustomFont'] : ['font', 'customFont'];
 
 function normalizeKind(kind) {
   if (!Object.hasOwn(normalizers, kind)) throw new Error('Choose lyric or title appearance.');
@@ -101,11 +102,12 @@ function createAppearancePresets(directory, fonts) {
 
   async function pinStyle(kind, value) {
     const style = readStyle(kind, value);
-    if (kind === 'lyrics' && style.customFont) {
+    const [selection, asset] = fontFields(kind);
+    if (style[asset]) {
       // Keep the selected font in the user's Studio library if the source
       // project or its extracted kit media is later moved or removed.
-      if (style.font === 'custom') style.customFont = await fonts.add(style.customFont.path);
-      else delete style.customFont;
+      if (style[selection] === 'custom') style[asset] = await fonts.add(style[asset].path);
+      else delete style[asset];
     }
     return style;
   }
@@ -144,9 +146,14 @@ function createAppearancePresets(directory, fonts) {
     },
     async export(kind, id, destination, includeFont) {
       const preset = selected(await load(normalizeKind(kind)), id);
-      const { customFont, ...style } = preset.style;
+      const [selection, asset] = fontFields(kind);
+      const { [asset]: customFont, ...style } = preset.style;
+      if (kind === 'title') {
+        delete style.backgroundPath;
+        if (style.backgroundSource === 'custom') style.backgroundSource = 'song';
+      }
       const portable = { schema: portableSchema, version: 1, kind, name: preset.name, style };
-      if (kind === 'lyrics' && style.font === 'custom' && customFont) {
+      if (style[selection] === 'custom' && customFont) {
         const { bytes } = await fontFile(customFont.path);
         portable.font = {
           extension: path.extname(customFont.path).toLowerCase(), sha256: hash(bytes),
@@ -165,11 +172,14 @@ function createAppearancePresets(directory, fonts) {
       }
       const name = presetName(value.name);
       const style = readStyle(kind, value.style);
-      if (kind === 'lyrics') {
-        delete style.customFont;
-        if (style.font === 'custom') style.font = 'sans';
+      const [selection, asset] = fontFields(kind);
+      delete style[asset];
+      if (style[selection] === 'custom') style[selection] = kind === 'title' ? 'lyrics' : 'sans';
+      if (kind === 'title') {
+        style.backgroundPath = null;
+        if (style.backgroundSource === 'custom') style.backgroundSource = 'song';
       }
-      const requestedFont = kind === 'lyrics' && value.style.font === 'custom';
+      const requestedFont = value.style[selection] === 'custom';
       return mutate(kind, async library => {
         let fontMissing = requestedFont;
         if (requestedFont && value.font) {
@@ -186,8 +196,8 @@ function createAppearancePresets(directory, fonts) {
             customFont = await fonts.importBytes(bytes, extension);
           }
           if (customFont) {
-            style.font = 'custom';
-            style.customFont = customFont;
+            style[selection] = 'custom';
+            style[asset] = customFont;
             fontMissing = false;
           }
         }

@@ -128,6 +128,12 @@ export function toPortableKitProject(project: StudioProject): StudioProject {
     const asset = videoPresentation[kind];
     if (asset.path) asset.path = portableVideoPath(kind, asset.path);
   }
+  const titleCard = videoPresentation.titleCard;
+  titleCard.backgroundPath = titleCard.backgroundSource === 'custom' && titleCard.backgroundPath
+    ? portableVideoPath('titleBackground', titleCard.backgroundPath) : null;
+  if (titleCard.footerFont === 'custom' && titleCard.footerCustomFont) {
+    titleCard.footerCustomFont.path = portableVideoPath('titleFooterFont', titleCard.footerCustomFont.path);
+  } else delete titleCard.footerCustomFont;
   return {
     ...portable,
     stems: project.stems.map((stem, index) => ({

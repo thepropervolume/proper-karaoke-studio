@@ -100,6 +100,9 @@ export function validateProject(input, projectPath) {
     const asset = videoPresentation[kind];
     if (asset.path) asset.path = mediaPath(asset.path, 'Presentation media');
   }
+  const titleCard = videoPresentation.titleCard;
+  if (titleCard.backgroundPath) titleCard.backgroundPath = mediaPath(titleCard.backgroundPath, 'Title screen background');
+  if (titleCard.footerCustomFont) titleCard.footerCustomFont.path = mediaPath(titleCard.footerCustomFont.path, 'Title screen footer font');
   return {
     schema: projectSchema,
     version: 1,
