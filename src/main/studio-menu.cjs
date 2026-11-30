@@ -1,4 +1,4 @@
-const { app, dialog, Menu } = require('electron');
+const { app, dialog, Menu, shell } = require('electron');
 const path = require('node:path');
 const { openDocumentationWindow } = require('./documentation-window.cjs');
 
@@ -20,6 +20,15 @@ function createStudioMenu(window, icon, recentProjects) {
       detail: 'Version ' + app.getVersion() + '\n\n© The Proper Volume',
       icon, buttons: ['OK'], defaultId: 0, cancelId: 0, noLink: true,
     });
+  };
+  const showPublisher = async () => {
+    if (window.isDestroyed()) return;
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'none', title: 'About The Proper Volume', message: 'The Proper Volume',
+      detail: 'The Proper Volume creates KaraStudio for making karaoke tracks and KaraBooth for hosting karaoke shows.',
+      buttons: ['Visit Website', 'Close'], defaultId: 1, cancelId: 1, noLink: true,
+    });
+    if (response === 0) await shell.openExternal('https://thepropervolume.com/');
   };
   const buildMenu = recentItems => Menu.buildFromTemplate([
     // Electron's internal name also identifies its profile and saved credentials.
@@ -79,6 +88,9 @@ function createStudioMenu(window, icon, recentProjects) {
       { type: 'separator' },
       action('check-for-updates', 'Check for Updates'),
       { id: 'about', label: 'About', click: showAbout },
+      { id: 'about-publisher', label: 'About The Proper Volume', click: () => {
+        void showPublisher().catch(() => dialog.showErrorBox('The Proper Volume', 'KaraStudio could not open the website.'));
+      } },
     ] },
   ]);
   let menu;
