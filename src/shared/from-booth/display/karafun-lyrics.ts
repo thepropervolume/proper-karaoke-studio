@@ -56,6 +56,12 @@ function paintLine(context: CanvasRenderingContext2D, line: KaraFunLine, page: K
   context.strokeText(text, x, y);
   context.fillStyle = page.inactiveColor || options.inactiveColor || '#FFFFF3'; context.fillText(text, x, y);
   context.fillStyle = activeColor;
+  if (line.leadInCue && position >= line.leadInCue.startSeconds && position < line.leadInCue.endSeconds) {
+    const width = Math.max(3, size * .1), height = size * .68, gap = size * .16;
+    context.beginPath();
+    context.roundRect(rtl ? x + gap : x - gap - width, y - height / 2, width, height, width / 2);
+    context.fill();
+  }
   let before = '';
   for (const syllable of line.syllables) {
     const priorWidth = context.measureText(before).width;

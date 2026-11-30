@@ -4,7 +4,11 @@ import { SaxesParser } from 'saxes';
 export type KaraFunBox = { x: number; y: number; width: number; height: number };
 export type KaraFunSyllable = { startSeconds: number; endSeconds: number; text: string };
 export type KaraFunWord = { id: number; syllables: KaraFunSyllable[] };
-export type KaraFunLine = { id: number; box: KaraFunBox | null; leadIn: { x: number; startSeconds: number } | null; words: KaraFunWord[]; syllables: KaraFunSyllable[] };
+export type KaraFunLine = {
+  id: number; box: KaraFunBox | null; leadIn: { x: number; startSeconds: number } | null;
+  leadInCue?: { startSeconds: number; endSeconds: number };
+  words: KaraFunWord[]; syllables: KaraFunSyllable[];
+};
 export type KaraFunPage = {
   id: number; startSeconds: number; endSeconds: number;
   fadeIn: { startSeconds: number; durationSeconds: number }; fadeOut: { startSeconds: number; durationSeconds: number };

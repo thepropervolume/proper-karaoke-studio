@@ -24,6 +24,7 @@ export type LyricStyle = {
   highlightColor: string;
   outlineColor: string;
   backgroundColor: string;
+  leadInCue: { enabled: boolean; minimumGap: number };
   progressBar: LyricBarStyle;
   countdownBar: LyricBarStyle & { minimumBreak: number };
 };
@@ -34,6 +35,7 @@ export const defaultLyricStyle: LyricStyle = {
   font: 'sans', allCaps: false, linesPerScreen: 4,
   fontSize: 87, leading: 160,
   textColor: '#ffffff', highlightColor: '#d5167a', outlineColor: '#101020', backgroundColor: '#171226',
+  leadInCue: { enabled: true, minimumGap: 4 },
   progressBar: { enabled: false, x: 50, y: 1, width: 100, height: .6, fillColor: '#601ce9', trackColor: '#2b2b2b', borderColor: '#000000' },
   countdownBar: { enabled: false, x: 50, y: 50, width: 56, height: 6, fillColor: '#0eb7ff', trackColor: '#fffff3', borderColor: '#101020', minimumBreak: 6 },
 };
@@ -73,6 +75,10 @@ export function normalizeLyricStyle(value?: Partial<LyricStyle> | null): LyricSt
     allCaps: value?.allCaps === true,
     linesPerScreen: lyricLineCounts.includes(rows) ? rows : defaultLyricStyle.linesPerScreen,
     textColor: color('textColor'), highlightColor: color('highlightColor'), outlineColor: color('outlineColor'), backgroundColor: color('backgroundColor'),
+    leadInCue: {
+      enabled: typeof value?.leadInCue?.enabled === 'boolean' ? value.leadInCue.enabled : defaultLyricStyle.leadInCue.enabled,
+      minimumGap: numeric(value?.leadInCue?.minimumGap, defaultLyricStyle.leadInCue.minimumGap, .5, 120),
+    },
     progressBar: barStyle(value?.progressBar, defaultLyricStyle.progressBar),
     countdownBar: { ...barStyle(value?.countdownBar, defaultLyricStyle.countdownBar),
       minimumBreak: numeric(value?.countdownBar?.minimumBreak, defaultLyricStyle.countdownBar.minimumBreak, 2, 120) },
@@ -89,6 +95,7 @@ export function portableLyricFontPath(source: string) {
 
 export const lyricFrames = { video: { width: 1920, height: 1080 }, cdg: { width: 300, height: 216 } } as const;
 export type LyricBar = { start: number; end: number; x: number; y: number; width: number; height: number; border: number; style: LyricBarStyle };
+const lyricLeadInSeconds = 1.25;
 
 // Bundled Liberation Bold ASCII advances rounded up to tenths of an em.
 const cdgAsciiWidths = {
@@ -125,20 +132,33 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
     : lines.reduce((last, line) => Number.isFinite(line.endSeconds) ? Math.max(last, line.endSeconds) : last, 1);
   const cues = lines
     .filter(line => line.text.trim() && Number.isFinite(line.startSeconds) && Number.isFinite(line.endSeconds) && line.startSeconds < endOfVideo)
-    .map(line => ({
-      line, start: Math.max(0, line.startSeconds),
-      end: Math.min(endOfVideo, Math.max(line.startSeconds + 0.1, line.endSeconds)),
-    }))
+    .map(line => {
+      const start = Math.max(0, line.startSeconds);
+      const end = Math.min(endOfVideo, Math.max(line.startSeconds + 0.1, line.endSeconds));
+      const rawWords = line.words.length && line.words.every(word => Number.isFinite(word.startSeconds) && Number.isFinite(word.endSeconds))
+        && line.words.map(word => word.text).join('') === line.text
+        ? line.words : [{ text: line.text, startSeconds: start, endSeconds: end }];
+      let cursor = start;
+      const words = rawWords.map(word => {
+        const startSeconds = Math.min(end, Math.max(cursor, word.startSeconds));
+        cursor = Math.min(end, Math.max(startSeconds, word.endSeconds));
+        return { text: style.allCaps ? word.text.toUpperCase() : word.text, startSeconds, endSeconds: cursor };
+      });
+      return { start, end, words };
+    })
     .sort((first, second) => first.start - second.start);
-  const phrases: typeof cues[] = [];
-  let phrase: typeof cues = [], phraseEnd = 0;
+  type Phrase = (typeof cues[number] & { cueAfterGap: boolean })[];
+  const phrases: Phrase[] = [];
+  let phrase: Phrase = [], phraseEnd = 0, lastSungEnd = 0;
   for (const cue of cues) {
     if (phrase.length && cue.start - phraseEnd >= style.countdownBar.minimumBreak) {
       phrases.push(phrase);
       phrase = [];
       phraseEnd = 0;
     }
-    phrase.push(cue);
+    const cueAfterGap = !cdg && style.leadInCue.enabled && cue.words[0].startSeconds - lastSungEnd >= style.leadInCue.minimumGap;
+    lastSungEnd = Math.max(lastSungEnd, cue.words.at(-1)!.endSeconds);
+    phrase.push({ ...cue, cueAfterGap });
     phraseEnd = Math.max(phraseEnd, cue.end);
   }
   if (phrase.length) phrases.push(phrase);
@@ -152,7 +172,7 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
   const transition = cdg ? 0 : .18;
   const fontHeight = style.fontSize * height / (cdg ? 760 : 1080);
   for (const group of phrases) {
-    const phraseStart = Math.max(lastPhraseEnd, group[0].start - 1.25);
+    const phraseStart = Math.max(lastPhraseEnd, group[0].start - lyricLeadInSeconds);
     const slotCount = Math.min(rows, group.length);
     const rowHeight = Math.min(Math.round(fontHeight * style.leading / 100), Math.floor((cdg ? height - 36 : height * .90) / slotCount));
     const slotEnds: number[] = [];
@@ -162,7 +182,7 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
     }
     // Keep each on-screen line in its row. A completed row is reused for the
     // next unsung cue, including when the current lyric wraps to the top.
-    for (const [index, { line, start, end }] of group.entries()) {
+    for (const [index, { end, words: timedWords, cueAfterGap }] of group.entries()) {
       const row = index % slotCount;
       const showAt = slotEnds[row] ?? phraseStart;
       const next = group[index + 1];
@@ -175,22 +195,19 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
       const shortFade = Math.min(transition, (hideAt - showAt) / 3);
       const fadeOut = hideAt > fadeAt ? Math.min(transition, hideAt - fadeAt) : shortFade;
       const fadeIn = Math.min(shortFade, hideAt - showAt - fadeOut);
-      const rawWords = line.words.length && line.words.every(word => Number.isFinite(word.startSeconds) && Number.isFinite(word.endSeconds))
-        && line.words.map(word => word.text).join('') === line.text
-        ? line.words : [{ text: line.text, startSeconds: start, endSeconds: end }];
-      let wordCursor = start;
       const highlightEnd = Math.min(end, hideAt);
-      const words: TimedWord[] = rawWords.map(word => {
-        const startSeconds = Math.min(highlightEnd, Math.max(wordCursor, word.startSeconds));
-        wordCursor = Math.min(highlightEnd, Math.max(startSeconds, word.endSeconds));
-        return { text: style.allCaps ? word.text.toUpperCase() : word.text, startSeconds, endSeconds: wordCursor };
-      });
+      const words: TimedWord[] = timedWords.map(word => ({ ...word,
+        startSeconds: Math.min(highlightEnd, word.startSeconds), endSeconds: Math.min(highlightEnd, word.endSeconds),
+      }));
+      const cueEnd = timedWords[0].startSeconds;
+      const cueStart = Math.max(showAt, cueEnd - lyricLeadInSeconds);
+      const leadInCue = cueAfterGap && cueEnd < hideAt && cueEnd > cueStart ? { startSeconds: cueStart, endSeconds: cueEnd } : null;
       const text = words.map(word => word.text).join('');
       const ems = cdg ? cdgTextWidth(text, style.font) : [...text].reduce((total, char) =>
         total + (/\p{Mark}/u.test(char) ? 0 : /[^\u0000-\u024f]/u.test(char) ? 1.08 : /[MW@%]/.test(char) ? .95 : .68), 0);
       const fit = Math.min(fontHeight, rowHeight * .94, (width - side * 2) / Math.max(1, ems));
       const fontSize = Math.max(1, cdg ? Math.floor(fit) : Math.round(fit));
-      entries.push({ showAt, hideAt, fadeIn, fadeOut, words, centerY: height / 2 + (row - (slotCount - 1) / 2) * rowHeight, fontSize });
+      entries.push({ showAt, hideAt, fadeIn, fadeOut, words, leadInCue, centerY: height / 2 + (row - (slotCount - 1) / 2) * rowHeight, fontSize });
     }
     lastPhraseEnd = group.reduce((latest, cue) => Math.max(latest, cue.end), lastPhraseEnd);
   }
