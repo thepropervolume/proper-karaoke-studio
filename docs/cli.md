@@ -38,13 +38,14 @@ The project references the original media files. Use a TPV kit to package the st
     tpv-karaoke-studio export lyrics lrc --output "Song.enhanced.lrc"
     tpv-karaoke-studio export lyrics cdg --output "Song.cdg"
     tpv-karaoke-studio export video --output "Song.mp4"
+    tpv-karaoke-studio export video --output "Song UHD.mp4" --resolution 4k --quality high --lyric-offset-ms=-250
     tpv-karaoke-studio export kit --output "Song.tpvkit"
 
 Reopen a portable kit into a new editable project. KaraStudio extracts its media into a sibling folder and references those copies in the new project.
 
     tpv-karaoke-studio project import-kit "Song.tpvkit" --project "Restored Song.tpv.json"
 
-Save the logo, title cards, and opening and closing animations in KaraStudio before running `export video`. The CLI uses that project's presentation settings. A TPV kit includes the logo and animation files alongside the stems and other project media.
+Save the logo, title cards, and opening and closing animations in KaraStudio before running `export video`. The CLI uses that project's presentation settings. Resolution defaults to `1080p` and quality defaults to `standard`. `--lyric-offset-ms` also works with `export lyrics` and leaves the editable project timings intact. A TPV kit includes the logo, animations, custom title backdrop, and title footer font alongside the stems and other project media.
 
 Stem and line selectors accept IDs or one-based indexes. Word selectors use one-based indexes within a line. Numeric times are in seconds and manual cue inputs also accept `mm:ss.mmm`. FFmpeg measures imported audio unless you give `--duration`. Stem separation can optionally add its results to the project with `--add`. See the [lyric alignment guide](lyric-synchronization.md) and [stem separation guide](audio-separation.md) for their local runtime requirements.
 

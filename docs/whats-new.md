@@ -1,5 +1,12 @@
 # What’s New in KaraStudio
 
+## 0.13.0
+
+- Fade or cross dissolve directly between title screens, songs, and animations. Closing scenes finish without flashing back to the song backdrop.
+- Use a title backdrop and color tint, and add a footer with its own font. Title assets travel with TPV kits.
+- Cue singers after lyric gaps with the default four-second lead-in marker. Export up to 4K UHD with a quality preset and a signed lyric offset.
+- Open **Help → About The Proper Volume** to learn who makes KaraStudio and visit the website.
+
 ## 0.12.7
 
 - MP4 lyrics and title cards use the selected font face and match the preview's text size more closely. Existing projects keep their font selection.

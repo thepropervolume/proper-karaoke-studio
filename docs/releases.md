@@ -20,7 +20,7 @@ Open **Preferences → Updates**. Studio saves the selection immediately. **Noti
 
 ### Find KaraStudio in desktop search
 
-After installation, search for **KaraStudio** by name. Studio also supplies TPV, Proper Volume, Karaoke Studio, Lyrics, Synchronize, LRC, CDG, SRT, and related terms to platform launchers. Search matches depend on the platform’s index and launcher. AppImage launchers need desktop integration to register the entry.
+After installation, search for **KaraStudio** by name. The app also supplies TPV, Proper Volume, Karaoke Studio, Lyrics, Synchronize, LRC, CDG, SRT, and related terms to platform launchers. Search matches depend on the platform’s index and launcher. AppImage launchers need desktop integration to register the entry.
 
 Karaoke Core verifies the signed release manifest and the selected download. Studio checks the file again before handing it to the operating system. A prepared update waits for a normal quit after Studio saves its recovery draft. Closing the editor window on macOS can leave Studio running. Use **Quit KaraStudio** to exit the application.
 

@@ -4,7 +4,7 @@
 
 KaraStudio is a desktop authoring tool for creating karaoke tracks from audio stems and timed lyrics. It previews the result with the same lyric renderer used in KaraBooth, then exports a video or a portable TPV kit.
 
-## Prototype 0.12.7
+## Prototype 0.13.0
 
 ### Implemented
 
@@ -27,6 +27,8 @@ KaraStudio is a desktop authoring tool for creating karaoke tracks from audio st
 - Export a ZIP-based TPV kit containing relative-path project metadata, lyrics, audio stems, and optional backdrop media and original CD+G graphics.
 - Reopen a TPV kit from **Open Project** or the CLI. Studio creates an editable project with its own adjacent media folder and preserves its cue and stem settings.
 - Reopen the last 10 projects from **File → Open Recent**. History is saved in the local application profile and can be cleared from the menu.
+- Preview and export adjacent video scenes with cuts, fades, slides, or cross dissolves. Title screens support inherited or custom backdrops, a color tint, and independently styled footer text. TPV kits carry the title media and footer font.
+- Export 720p, 1080p, or 4K MP4s with selectable quality. Apply a signed millisecond offset to rendered or exported lyrics. Lead-in cues are on by default for gaps of at least four seconds.
 - Download verified model weights or reuse local Ultimate Vocal Remover models. Audio Separator ensembles can combine models and split the result into lead, backing, and instrumental tracks. [Model library](models.md)
 - Save the project before separating stems. Continue editing lyrics while separation runs. Outputs go to the project’s stem folder, and the transport reports progress and time remaining when available. [Stem separation](audio-separation.md)
 - Manage encrypted credentials for Dango AI, MVSEP, and GAUDIO. Review and approve each cloud stem-separation request. Custom entries store credentials for other services.
