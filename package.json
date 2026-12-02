@@ -1,6 +1,6 @@
 {
   "name": "proper-karaoke-studio",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "private": true,
   "license": "MPL-2.0",
   "type": "module",
@@ -12,6 +12,7 @@
   "description": "KaraStudio — create karaoke videos and TPV kits from audio stems and timed lyrics.",
   "main": "dist-electron/main.cjs",
   "bin": {
+    "tpv-karastudio": "dist-electron/cli.cjs",
     "tpv-karaoke-studio": "dist-electron/cli.cjs",
     "tpv-studio": "dist-electron/cli.cjs"
   },
@@ -68,6 +69,10 @@
       "icon": "assets/branding/app.ico",
       "extraFiles": [
         {
+          "from": "dist-electron/windows-cli/tpv-karastudio.exe",
+          "to": "cli/tpv-karastudio.exe"
+        },
+        {
           "from": "dist-electron/windows-cli/tpv-karaoke-studio.exe",
           "to": "cli/tpv-karaoke-studio.exe"
         }
@@ -101,7 +106,8 @@
     },
     "deb": {
       "fpm": [
-        "scripts/linux/tpv-karaoke-studio=/usr/bin/tpv-karaoke-studio"
+        "scripts/linux/tpv-karastudio=/usr/bin/tpv-karastudio",
+        "scripts/linux/tpv-karastudio=/usr/bin/tpv-karaoke-studio"
       ]
     },
     "mac": {

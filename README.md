@@ -4,7 +4,7 @@ KaraStudio is a desktop authoring app from The Proper Volume for turning audio s
 
 ## Authoring workflow
 
-KaraStudio imports and mixes local stems, previews and styles lyrics, synchronizes supplied lyrics to audio, and exports MP4 videos, lyric files, and TPV kits. The desktop editor and CLI share editable project files. The `tpv-karaoke-studio` CLI can also format lyrics, separate stems, and align lyrics without an existing project.
+KaraStudio imports and mixes local stems, previews and styles lyrics, synchronizes supplied lyrics to audio, and exports MP4 videos, lyric files, and TPV kits. The desktop editor and CLI share editable project files. The `tpv-karastudio` CLI can also format lyrics, separate stems, and align lyrics without an existing project.
 
 Get the latest published preview from [KaraStudio downloads](https://release.thepropervolume.com/studio/).
 

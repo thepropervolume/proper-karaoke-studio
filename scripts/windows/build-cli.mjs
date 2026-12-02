@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { access, mkdir } from 'node:fs/promises';
+import { access, copyFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,7 +16,7 @@ if (!compiler) throw new Error('The Windows .NET Framework 4 C# compiler is requ
 await mkdir(output, { recursive: true });
 
 for (const [file, executable] of [
-  ['cli-launcher.cs', 'tpv-karaoke-studio.exe'],
+  ['cli-launcher.cs', 'tpv-karastudio.exe'],
   ['cli-path.cs', 'studio-path.exe'],
 ]) {
   const result = spawnSync(compiler, ['/nologo', '/optimize+', '/warnaserror', '/target:exe',
@@ -25,3 +25,6 @@ for (const [file, executable] of [
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
+
+// Keep the former command available to existing scripts without a second launcher implementation.
+await copyFile(path.join(output, 'tpv-karastudio.exe'), path.join(output, 'tpv-karaoke-studio.exe'));

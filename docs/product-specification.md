@@ -4,7 +4,7 @@
 
 KaraStudio is a desktop authoring tool for creating karaoke tracks from audio stems and timed lyrics. It previews the result with the same lyric renderer used in KaraBooth, then exports a video or a portable TPV kit.
 
-## Prototype 0.14.0
+## Prototype 0.14.1
 
 ### Implemented
 
@@ -41,7 +41,7 @@ KaraStudio is a desktop authoring tool for creating karaoke tracks from audio st
 - Open and save editable Studio projects in one shared file format for the desktop editor and CLI.
 - Keep local snapshots of unsaved desktop edits and pending lyric text. [Project recovery](project-recovery.md) restores these snapshots after reopening Studio.
 - Operate projects, stems, model downloads, lyric download and timing, backdrop, preferences and exports from the [CLI](cli.md). Set title cards, animations, and lyric cue bars with project commands or apply exported appearance presets. Shift selected cue and word timings by a signed millisecond offset. Lyric downloads use the existing TPV ktools installation and report its version warnings.
-- Format lyrics and separate stems without a project. Align supplied lyrics into a new project, a timed lyric file, or JSON on stdout. The Windows installer adds the bundled `tpv-karaoke-studio` executable to the appropriate PATH.
+- Format lyrics and separate stems without a project. Align supplied lyrics into a new project, a timed lyric file, or JSON on stdout. The Windows installer adds the bundled `tpv-karastudio` executable to the appropriate PATH.
 - Download one song from a yt-dlp-supported HTTP(S) URL to WAV. With one CLI command, take a URL or audio file and supplied lyrics, separate stems, align the lyrics or use their existing timestamps, and save an editable project and a rendered karaoke MP4. Cloud processing requires explicit approval.
 - Build preview installers for Windows, Linux and macOS and publish them directly to the [Studio release server](releases.md).
 

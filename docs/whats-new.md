@@ -1,5 +1,9 @@
 # What’s New in KaraStudio
 
+## 0.14.1
+
+- Run the CLI as `tpv-karastudio`. Existing scripts can continue using `tpv-karaoke-studio`.
+
 ## 0.14.0
 
 - Use `song create` to download one recording, separate stems, align supplied lyrics, and render karaoke video from a single CLI command.

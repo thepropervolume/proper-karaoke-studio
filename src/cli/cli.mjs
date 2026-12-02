@@ -76,7 +76,7 @@ const booleanOptions = new Set(['help', 'json', 'force', 'add', 'import', 'no-fo
 const standaloneCommands = new Set(['audio download', 'audio process', 'lyrics format', 'models list', 'models download', 'song create']);
 const settingsKeys = Object.keys(operations.defaultSettings);
 const productName = 'KaraStudio';
-const commandName = 'tpv-karaoke-studio';
+const commandName = 'tpv-karastudio';
 const help = productName + ' ' + version + '\n\n' +
   'Usage: ' + commandName + ' [--project <file>] [--settings <file>] [--json] <command>\n\n' +
   Object.entries(commands).map(([command, syntax]) => '  ' + command + syntax).join('\n') + '\n\n' +
@@ -116,6 +116,7 @@ function settingsFile(options) {
     ? process.env.APPDATA || path.join(homedir(), 'AppData', 'Roaming')
     : process.platform === 'darwin' ? path.join(homedir(), 'Library', 'Application Support')
       : process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config');
+  // Keep the same profile directory when the command name changes.
   return path.join(directory, 'tpv-karaoke-studio-cli', 'settings.json');
 }
 

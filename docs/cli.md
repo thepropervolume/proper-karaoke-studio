@@ -4,7 +4,9 @@ The KaraStudio CLI creates and edits projects, downloads source audio and lyrics
 
 ### Run the CLI
 
-After running the Windows setup EXE, open a new terminal and run `tpv-karaoke-studio --help`. The installer adds the command to the matching user or system PATH. The Debian package installs the command under `/usr/bin`. Both launchers use the runtime included with KaraStudio. For the Windows portable ZIP, run `cli\tpv-karaoke-studio.exe` from the extracted folder.
+After running the Windows setup EXE, open a new terminal and run `tpv-karastudio --help`. The installer adds the command to the matching user or system PATH. The Debian package installs the command under `/usr/bin`. Both launchers use the runtime included with KaraStudio. For the Windows portable ZIP, run `cli\tpv-karastudio.exe` from the extracted folder.
+
+Existing scripts can continue using `tpv-karaoke-studio`. Both commands use the same CLI settings and project files.
 
 From a source checkout with Node.js 24 or newer, run `npm run build` once, then use `npm run cli --` or `node dist-electron/cli.cjs`. Use `npm link` after building to register the command through npm. Desktop packages also include `studio-cli.cjs` in their application resources folder for use with Node.js 24 or newer. Add `--help` to any command to view its arguments.
 
@@ -12,7 +14,7 @@ From a source checkout with Node.js 24 or newer, run `npm run build` once, then 
 
 Give `song create` a song URL or local audio file, a lyrics file, and the song details. Use a new output directory. This example uses Demucs for stem separation and the configured AI Sync engine for lyric timing.
 
-    tpv-karaoke-studio song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --lyrics "Song.txt" --artist "Artist Name" --title "Song Title" --output-dir "./Song-karaoke" --adapter demucs --model htdemucs --model-options "two-stems=vocals"
+    tpv-karastudio song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --lyrics "Song.txt" --artist "Artist Name" --title "Song Title" --output-dir "./Song-karaoke" --adapter demucs --model htdemucs --model-options "two-stems=vocals"
 
 - The result includes `song.tpv.json`, `karaoke.mp4`, and the separated audio under `stems/`. URL jobs also save the downloaded audio as `source.wav`. If rendering fails after the project saves, open the project or retry with `export video`.
 - AI Sync uses the separated lead vocal when available and uses the original recording when there is no lead stem. Use `--align-source original` to align the original audio deliberately. Select an engine and language with `--engine` and `--language`.
@@ -26,8 +28,8 @@ The workflow uses FFmpeg and the selected separation tool. Set `--ffmpeg <execut
 
 Use a current yt-dlp release for supported HTTP(S) song links. A URL pointing to a video within a playlist uses that video. A playlist-only URL uses the first item. Quote a URL containing shell characters such as `&`.
 
-    tpv-karaoke-studio audio download --url "https://example.com/song.mp4" --output "Song.wav"
-    tpv-karaoke-studio audio process --url "https://example.com/song.mp4" --output "./stems" --adapter demucs --model htdemucs
+    tpv-karastudio audio download --url "https://example.com/song.mp4" --output "Song.wav"
+    tpv-karastudio audio process --url "https://example.com/song.mp4" --output "./stems" --adapter demucs --model htdemucs
 
 `audio download` saves a WAV. `audio process --url` uses a temporary download and saves the separated stems. Use `--audio <file>` with `audio process` or `song create` to start from a local recording.
 
@@ -35,10 +37,10 @@ For YouTube, install yt-dlp's JavaScript challenge solver and a supported JS run
 
 ## Work without a project
 
-    tpv-karaoke-studio lyrics format --lyrics "Perfect.raw.txt" --output "Perfect.txt"
-    tpv-karaoke-studio audio models --adapter demucs
-    tpv-karaoke-studio audio process --adapter demucs --model htdemucs --model-options "two-stems=vocals,shifts=0" --audio "Perfect.wav" --output "./stems"
-    tpv-karaoke-studio lyrics align --audio "Perfect.wav" --lyrics "Perfect.txt" --project "Perfect.tpv.json"
+    tpv-karastudio lyrics format --lyrics "Perfect.raw.txt" --output "Perfect.txt"
+    tpv-karastudio audio models --adapter demucs
+    tpv-karastudio audio process --adapter demucs --model htdemucs --model-options "two-stems=vocals,shifts=0" --audio "Perfect.wav" --output "./stems"
+    tpv-karastudio lyrics align --audio "Perfect.wav" --lyrics "Perfect.txt" --project "Perfect.tpv.json"
 
 Formatting preserves lyric words and stanza breaks while wrapping lines. The defaults are 10 minimum, 19 target, and 26 maximum characters per line. Change them with `--min-length`, `--target-length`, and `--max-length`. The formatter keeps an indivisible word intact even when it exceeds the maximum. It reads TXT, LRC, Enhanced LRC, SRT, KaraStudio lyric JSON, and JSON lyric search results. Use `--candidate 2` to pick the second usable version from a search result with multiple versions. Timed inputs produce a separate plain-text file so the original timing stays available. Plain-text files support using the same input and output filename.
 
@@ -48,28 +50,28 @@ With `--lyrics`, alignment can create the named project after it succeeds. For a
 
 ## Projects
 
-Project commands use `studio.tpv.json` in the current directory unless you supply `--project <file>`. The file contains track metadata, cue and word timings, media paths, per-stem gain and roles, and visual settings. Select **Open Project** in KaraStudio to edit it visually. You can also run `tpv-karaoke-studio project open --project <file>` to launch the editor. If KaraStudio is installed separately, pass `--app <desktop-executable>`.
+Project commands use `studio.tpv.json` in the current directory unless you supply `--project <file>`. The file contains track metadata, cue and word timings, media paths, per-stem gain and roles, and visual settings. Select **Open Project** in KaraStudio to edit it visually. You can also run `tpv-karastudio project open --project <file>` to launch the editor. If KaraStudio is installed separately, pass `--app <desktop-executable>`.
 
 The project references the original media files. Use a TPV kit to package the stems and lyrics. Desktop saves and CLI edits check whether someone else changed the project since it was read. If a save reports a newer revision, reopen the project or use **Save As** to keep a separate copy.
 
-    tpv-karaoke-studio project init --title "Song Title" --artist "Artist Name"
-    tpv-karaoke-studio stems add "Original Song.mp3" --role lead
-    tpv-karaoke-studio project backdrop "Cover.png"
-    tpv-karaoke-studio project backdrop "Stage Loop.mp4" --no-loop
-    tpv-karaoke-studio lyrics import "Lyrics.txt"
-    tpv-karaoke-studio lyrics align
-    tpv-karaoke-studio lyrics line 1 --start 00:05.250 --end 9
-    tpv-karaoke-studio lyrics word 1 2 --start 6.1 --end 6.6
-    tpv-karaoke-studio lyrics shift 2 3 --offset-ms=-250
-    tpv-karaoke-studio export lyrics lrc --output "Song.enhanced.lrc"
-    tpv-karaoke-studio export lyrics cdg --output "Song.cdg"
-    tpv-karaoke-studio export video --output "Song.mp4"
-    tpv-karaoke-studio export video --output "Song UHD.mp4" --resolution 4k --quality high --lyric-offset-ms=-250
-    tpv-karaoke-studio export kit --output "Song.tpvkit"
+    tpv-karastudio project init --title "Song Title" --artist "Artist Name"
+    tpv-karastudio stems add "Original Song.mp3" --role lead
+    tpv-karastudio project backdrop "Cover.png"
+    tpv-karastudio project backdrop "Stage Loop.mp4" --no-loop
+    tpv-karastudio lyrics import "Lyrics.txt"
+    tpv-karastudio lyrics align
+    tpv-karastudio lyrics line 1 --start 00:05.250 --end 9
+    tpv-karastudio lyrics word 1 2 --start 6.1 --end 6.6
+    tpv-karastudio lyrics shift 2 3 --offset-ms=-250
+    tpv-karastudio export lyrics lrc --output "Song.enhanced.lrc"
+    tpv-karastudio export lyrics cdg --output "Song.cdg"
+    tpv-karastudio export video --output "Song.mp4"
+    tpv-karastudio export video --output "Song UHD.mp4" --resolution 4k --quality high --lyric-offset-ms=-250
+    tpv-karastudio export kit --output "Song.tpvkit"
 
 Reopen a portable kit into a new editable project. KaraStudio extracts its media into a sibling folder and references those copies in the new project.
 
-    tpv-karaoke-studio project import-kit "Song.tpvkit" --project "Restored Song.tpv.json"
+    tpv-karastudio project import-kit "Song.tpvkit" --project "Restored Song.tpv.json"
 
 Video export uses the project's saved presentation settings. Resolution defaults to `1080p` and quality defaults to `standard`. Use `--lyric-offset-ms` with `export video` or `export lyrics` for a one-off timing adjustment. A TPV kit includes the logo, animations, custom title backdrop, and title footer font alongside the stems and other project media.
 
@@ -87,8 +89,8 @@ To import a timed lyric JSON file from another application, supply a [field mapp
 
 Run `project style` or `project presentation` by itself to see the effective settings and their field names. Add one or more `--set "field=value"` arguments to save edits. The renderer uses those values when exporting from the CLI or from the editor.
 
-    tpv-karaoke-studio project presentation --set "titleCard.enabled=true" --set "titleCard.placement=opening" --set "titleCard.duration=4" --set "titleCard.exit=cross-dissolve"
-    tpv-karaoke-studio project style --set "countdownBar.enabled=true" --set "countdownBar.minimumBreak=6" --set "progressBar.enabled=true" --set "leadInCue.minimumGap=4"
+    tpv-karastudio project presentation --set "titleCard.enabled=true" --set "titleCard.placement=opening" --set "titleCard.duration=4" --set "titleCard.exit=cross-dissolve"
+    tpv-karastudio project style --set "countdownBar.enabled=true" --set "countdownBar.minimumBreak=6" --set "progressBar.enabled=true" --set "leadInCue.minimumGap=4"
 
 `project presentation` groups the title card, logo, and opening and closing animations. Use fields such as `titleCard.backgroundPath`, `titleCard.footer`, and `logo.path` to add media or text. The title tint accepts `#RRGGBB` or `#RRGGBBAA`. `--ffmpeg <executable>` selects the tool used to measure added animation media.
 
@@ -109,8 +111,8 @@ Use `--file` with either command to apply a partial JSON object, or use a lyric 
 }
 ```
 
-    tpv-karaoke-studio project presentation --file "presentation.json"
-    tpv-karaoke-studio project style --file "lyrics-appearance.json" --set "linesPerScreen=4"
+    tpv-karastudio project presentation --file "presentation.json"
+    tpv-karastudio project style --file "lyrics-appearance.json" --set "linesPerScreen=4"
 
 Relative asset paths in a partial JSON file are relative to that file. Paths supplied with `--set` are relative to the current directory. Direct assignments take precedence over file values. Export a desktop preset with **Include Font** to carry its custom font into a new CLI profile.
 
@@ -118,30 +120,30 @@ Relative asset paths in a partial JSON file are relative to that file. Paths sup
 
 The desktop app and CLI share the managed local runtimes. `lyrics align` uses the saved `alignmentEngine` setting by default. Pass `--engine` to override it for one run. Local setup starts on demand, or set it up in advance:
 
-    tpv-karaoke-studio lyrics setup
-    tpv-karaoke-studio lyrics setup --status
-    tpv-karaoke-studio lyrics setup --engine qwen
-    tpv-karaoke-studio lyrics languages
-    tpv-karaoke-studio lyrics languages --engine qwen
+    tpv-karastudio lyrics setup
+    tpv-karastudio lyrics setup --status
+    tpv-karastudio lyrics setup --engine qwen
+    tpv-karastudio lyrics languages
+    tpv-karastudio lyrics languages --engine qwen
 
 For cloud synchronization, set `VULTR_INFERENCE_API_KEY` or `AUDIOSHAKE_API_KEY` in the environment. `--approve-cloud` authorizes the CLI to upload the selected audio and lyrics and incur processing charges.
 
-    tpv-karaoke-studio lyrics align --engine vultr --approve-cloud --project "Perfect.tpv.json"
-    tpv-karaoke-studio lyrics align --engine audioshake --approve-cloud --audio "Perfect.wav" --lyrics "Perfect.txt" --output "Perfect.enhanced.lrc"
+    tpv-karastudio lyrics align --engine vultr --approve-cloud --project "Perfect.tpv.json"
+    tpv-karastudio lyrics align --engine audioshake --approve-cloud --audio "Perfect.wav" --lyrics "Perfect.txt" --output "Perfect.enhanced.lrc"
 
 Use `--language en` to select a language for one run. AudioShake detects it automatically. WhisperX downloads its acoustic model the first time you use a language. Qwen downloads one model for its supported languages. Pass `--python <executable>` to use a compatible external environment with either local engine. The `lyricAlignerExecutable` setting selects the external interpreter for WhisperX. Managed CPU runtimes support Windows x64, Linux x64, and Apple silicon Mac.
 
 ## List separation models and use cloud separation
 
-    tpv-karaoke-studio models list
-    tpv-karaoke-studio models download "UVR-MDX-NET-Inst_HQ_3.onnx"
-    tpv-karaoke-studio stems models --adapter audio-separator
-    tpv-karaoke-studio stems models --adapter dango
-    tpv-karaoke-studio stems separate "Original Song.wav" --adapter dango --output-dir "./stems" --approve-cloud
-    tpv-karaoke-studio audio models --adapter mvsep
-    tpv-karaoke-studio audio process --adapter mvsep --model 49 --audio "Original Song.wav" --output "./stems" --approve-cloud
-    tpv-karaoke-studio audio models --adapter gaudio
-    tpv-karaoke-studio audio process --adapter gaudio --audio "Original Song.wav" --output "./stems" --approve-cloud
+    tpv-karastudio models list
+    tpv-karastudio models download "UVR-MDX-NET-Inst_HQ_3.onnx"
+    tpv-karastudio stems models --adapter audio-separator
+    tpv-karastudio stems models --adapter dango
+    tpv-karastudio stems separate "Original Song.wav" --adapter dango --output-dir "./stems" --approve-cloud
+    tpv-karastudio audio models --adapter mvsep
+    tpv-karastudio audio process --adapter mvsep --model 49 --audio "Original Song.wav" --output "./stems" --approve-cloud
+    tpv-karastudio audio models --adapter gaudio
+    tpv-karastudio audio process --adapter gaudio --audio "Original Song.wav" --output "./stems" --approve-cloud
 
 `models list` shows downloadable models, cache status, and detected Ultimate Vocal Remover weights. `models download` takes a catalog ID and verifies the model files before saving them. `audio models --adapter <name>` and `stems models --adapter <name>` show the selected backend's available models and options.
 
@@ -153,8 +155,8 @@ By default KaraStudio checks `~/Dropbox/Audio/Karaoke/Tools/ktools` and, on macO
 
 Download using explicit song details or the current project's artist, title and duration.
 
-    tpv-karaoke-studio lyrics download --artist "Artist Name" --title "Song Title" --source lrclib --output-dir "./lyrics"
-    tpv-karaoke-studio lyrics download --project "./studio.tpv.json" --source lrclib --import --use plain
+    tpv-karastudio lyrics download --artist "Artist Name" --title "Song Title" --source lrclib --output-dir "./lyrics"
+    tpv-karastudio lyrics download --project "./studio.tpv.json" --source lrclib --import --use plain
 
 Supply `--album` or `--duration` to help distinguish versions. ktools chooses the best candidate and returns the generated file paths, its manifest, and any version warnings. Downloads use your selected ktools provider and send song lookup metadata. Review warnings before using provider timestamps. Automatic import prefers verified synchronized lyrics when available and otherwise uses plain text. Choose `--use synced` to use provider timing explicitly. Choose `--use plain` to align the supplied text to your own recording. An import replaces the project's current cues.
 
@@ -162,7 +164,7 @@ Supply `--album` or `--duration` to help distinguish versions. ktools chooses th
 
 Commands return structured JSON. Use `--json` for compact output and JSON errors on stderr. Exit code `0` means success, `2` means a command or option syntax error, and `1` means the operation failed. Exports preserve existing files unless you pass `--force`.
 
-    tpv-karaoke-studio settings show
-    tpv-karaoke-studio settings set alignmentLanguage en
+    tpv-karastudio settings show
+    tpv-karastudio settings set alignmentLanguage en
 
 `settings show` displays the file used by the CLI. Its default profile is separate from the desktop editor. To use a specific settings file, pass `--settings <file>`. Command-specific options override the stored tool settings for a single run.
