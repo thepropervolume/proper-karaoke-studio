@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { access, mkdir, realpath, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { access, copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import operations from '../main/studio-operations.cjs';
@@ -12,6 +12,7 @@ import separatorModels from '../main/separator-models.cjs';
 import dango from '../main/dango-separator.cjs';
 import cloud from '../main/cloud-separators.cjs';
 import modelLibrary from '../main/model-library.cjs';
+import songSource from '../main/song-source.cjs';
 import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isCloudAlignmentEngine } from '../domain/alignment-engines.ts';
 import { toAss, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats.ts';
 import { toPortableKitProject } from '../domain/project.ts';
@@ -21,6 +22,14 @@ import { normalizeLyricFormatOptions, validateLyricFormatOptions } from '../doma
 import { version } from '../../package.json';
 import { videoPresentationAssets } from '../domain/video-presentation.ts';
 import { normalizeVideoExportOptions, offsetExportLyrics } from '../domain/video-export-options.ts';
+import { applyProjectVisuals, projectVisuals } from './project-visuals.mjs';
+import { createSong, renderProjectVideo } from './song-create.mjs';
+import { separatedStemRole } from '../domain/separated-stem-role.ts';
+
+const separationFlags = ' [--adapter <audio-separator|demucs|dango|mvsep|gaudio>] [--executable <exe>] [--model <model>] [--model-options <key=value,...>]';
+const alignmentFlags = ' [--engine <whisperx|qwen|vultr|audioshake>] [--language <code>] [--python <exe>]';
+const videoFlags = ' [--resolution <720p|1080p|4k>] [--quality <standard|high|maximum>] [--lyric-offset-ms <ms>]';
+const audioSourceFlags = ' (--audio <file> | --url <url>) [--yt-dlp <exe>] [--ffmpeg <exe>]';
 
 const commands = {
   'project init': ' [--title <title>] [--artist <artist>] [--duration <seconds>] [--force]',
@@ -29,32 +38,42 @@ const commands = {
   'project import-kit': ' <kit.tpvkit>',
   'project metadata': ' [--title <title>] [--artist <artist>] [--duration <seconds>]',
   'project backdrop': ' <image-or-video> [--no-loop] | --clear',
+  'project presentation': ' [--file <preset.json>] [--set <field=value>]... [--ffmpeg <exe>]',
+  'project style': ' [--file <preset.json>] [--set <field=value>]...',
   'stems add': ' <audio...> [--role <role>] [--voice <name>] [--name <name>] [--volume <gain>] [--duration <seconds>] [--ffmpeg <exe>]',
   'stems list': '',
   'stems edit': ' <stem> [--path <audio>] [--role <role>] [--voice <name>] [--name <name>] [--volume <gain>] [--duration <seconds>] [--ffmpeg <exe>]',
   'stems remove': ' <stem...>',
-  'stems separate': ' <audio> --output-dir <directory> [--add] [--adapter <audio-separator|demucs|dango|mvsep|gaudio>] [--executable <exe>] [--model <model>] [--model-options <key=value,...>] [--ffmpeg <exe>] [--approve-cloud]',
+  'stems separate': ' <audio> --output-dir <directory> [--add]' + separationFlags + ' [--ffmpeg <exe>] [--approve-cloud]',
   'stems models': ' [--adapter <audio-separator|demucs|dango|mvsep|gaudio>] [--executable <exe>]',
   'audio models': ' [--adapter <audio-separator|demucs|dango|mvsep|gaudio>] [--executable <exe>]',
-  'audio process': ' --audio <file> --output <directory> [--adapter <audio-separator|demucs|dango|mvsep|gaudio>] [--model <model>] [--model-options <key=value,...>] [--executable <exe>] [--approve-cloud]',
+  'models list': '',
+  'models download': ' <model>',
+  'audio process': audioSourceFlags + ' --output <directory>' + separationFlags + ' [--approve-cloud]',
+  'audio download': ' --url <url> --output <file.wav> [--yt-dlp <exe>] [--ffmpeg <exe>] [--force]',
+  'song create': audioSourceFlags + ' --lyrics <file> --artist <artist> --title <title> --output-dir <new-directory>' +
+    separationFlags + alignmentFlags + ' [--timing <align|keep>] [--align-source <lead|original>] [--backing-volume <0–1>]' +
+    ' [--style <preset.json>] [--presentation <preset.json>] [--backdrop <file>] [--no-loop]' + videoFlags + ' [--approve-cloud]',
   'lyrics import': ' <file> [--mapping <mapping.json>]',
   'lyrics show': ' [<line>]',
   'lyrics set': ' <text-file> | --text <lyrics>',
   'lyrics line': ' <line> [--text <text>] [--start <seconds>] [--end <seconds>]',
   'lyrics word': ' <line> <word> [--start <seconds>] [--end <seconds>]',
+  'lyrics shift': ' [<line> ...] --offset-ms <milliseconds>',
   'lyrics download': ' [--artist <artist>] [--title <title>] [--album <album>] [--duration <seconds>] [--source <source>] [--output-dir <directory>] [--ktools-home <directory>] [--python <exe>] [--input-lyrics <file>] [--no-format] [--force] [--import] [--use <plain|formatted|synced>]',
   'lyrics format': ' --lyrics <file> --output <file> [--min-length <characters>] [--target-length <characters>] [--max-length <characters>] [--candidate <number>] [--force]',
-  'lyrics align': ' [--audio <file>] [--lyrics <file>] [--output <file.lrc|file.srt|file.json>] [--engine <whisperx|qwen|vultr|audioshake>] [--language <code>] [--python <exe>] [--approve-cloud] [--force]',
+  'lyrics align': ' [--audio <file>] [--lyrics <file>] [--output <file.lrc|file.srt|file.json>]' + alignmentFlags + ' [--approve-cloud] [--force]',
   'lyrics setup': ' [--engine <whisperx|qwen>] [--status]',
   'lyrics languages': ' [--engine <whisperx|qwen|vultr|audioshake>]',
   'export lyrics': ' <json|lrc|srt|cdg> --output <file> [--lyric-offset-ms <ms>] [--force] [--original] [--ffmpeg <exe>]',
-  'export video': ' --output <file> [--resolution <720p|1080p|4k>] [--quality <standard|high|maximum>] [--lyric-offset-ms <ms>] [--ffmpeg <exe>] [--force]',
+  'export video': ' --output <file>' + videoFlags + ' [--ffmpeg <exe>] [--force]',
   'export kit': ' --output <file> [--force]',
   'settings show': '',
   'settings set': ' <key> <value>',
 };
 
 const booleanOptions = new Set(['help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'clear', 'original', 'status', 'approve-cloud']);
+const standaloneCommands = new Set(['audio download', 'audio process', 'lyrics format', 'models list', 'models download', 'song create']);
 const settingsKeys = Object.keys(operations.defaultSettings);
 const productName = 'KaraStudio';
 const commandName = 'tpv-karaoke-studio';
@@ -73,7 +92,9 @@ function parse(argv, options) {
 }
 
 function optionDefinitions(names) {
-  return Object.fromEntries(names.map(name => [name, { type: booleanOptions.has(name) ? 'boolean' : 'string' }]));
+  return Object.fromEntries(names.map(name => [name, {
+    type: booleanOptions.has(name) ? 'boolean' : 'string', ...(name === 'set' ? { multiple: true } : {}),
+  }]));
 }
 
 function usage(message) {
@@ -107,16 +128,19 @@ function lyricContents(project, lyrics = project.lyrics) {
   };
 }
 
-async function exportProject(action, args, settings) {
-  positionals(args, action === 'lyrics' ? 1 : 0);
-  const rawOffset = args.options['lyric-offset-ms'];
+function getVideoOptions(options) {
+  const rawOffset = options['lyric-offset-ms'];
   if (rawOffset !== undefined && !/^[+-]?\d+$/.test(rawOffset)) usage('Provide a whole number of milliseconds for --lyric-offset-ms.');
-  let videoOptions;
   try {
-    videoOptions = normalizeVideoExportOptions({
-      resolution: args.options.resolution, quality: args.options.quality, lyricOffsetMs: rawOffset === undefined ? 0 : Number(rawOffset),
+    return normalizeVideoExportOptions({
+      resolution: options.resolution, quality: options.quality, lyricOffsetMs: rawOffset === undefined ? 0 : Number(rawOffset),
     });
   } catch (error) { usage(error.message); }
+}
+
+async function exportProject(action, args, settings) {
+  positionals(args, action === 'lyrics' ? 1 : 0);
+  const videoOptions = getVideoOptions(args.options);
   const destination = path.resolve(requiredOption(args.options, 'output'));
   const file = projectFile(args);
   const project = await loadProject(file);
@@ -157,22 +181,7 @@ async function exportProject(action, args, settings) {
       await operations.writeOutput(destination, overwrite, file => writeFile(file, lyricContents(project, shifted)[format], 'utf8'));
     }
   } else if (action === 'video') {
-    await operations.exportVideo({
-      ...videoOptions,
-      title: project.title,
-      artist: project.artist,
-      duration: project.durationSeconds,
-      stems: project.stems,
-      backgroundPath: project.backgroundPath,
-      backgroundLoop: project.backgroundLoop,
-      backgroundColor: project.lyricStyle?.backgroundColor,
-      customFontPath,
-      cdgPath: project.lyrics.length ? null : project.importedCdg,
-      ffmpegPath: args.options.ffmpeg || settings.ffmpegPath,
-      lyrics: project.lyrics,
-      lyricStyle: project.lyricStyle,
-      videoPresentation: project.videoPresentation,
-    }, destination, overwrite);
+    await renderProjectVideo(project, videoOptions, args.options.ffmpeg || settings.ffmpegPath, destination, overwrite);
   } else {
     const { json, lrc, srt } = lyricContents(project);
     await operations.exportKit({
@@ -241,15 +250,20 @@ async function align(args, settings) {
   }
   if (options.project !== undefined) requiredOption(options, 'project');
   if (options.force && !options.output) usage('--force requires --output.');
+  const { language, run } = await prepareAlignment(args, settings);
+  return alignLyricsFromFiles({
+    file: !supplied || options.project ? projectFile(args) : null,
+    lyricsFile: options.lyrics, audio: options.audio, output: options.output, force: options.force,
+    language, preferences: settingsFile(options),
+  }, run);
+}
+
+async function prepareAlignment(args, settings) {
+  const { options } = args;
   const engine = selectedAlignmentEngine(options, settings);
   const language = options.language === undefined ? alignmentLanguageFor(engine, settings.alignmentLanguage) || 'en'
     : alignmentLanguageFor(engine, options.language);
   if (!language) usage('Choose a supported lyric language with ' + commandName + ' lyrics languages --engine ' + engine + '.');
-  const request = {
-    file: !supplied || options.project ? projectFile(args) : null,
-    lyricsFile: options.lyrics, audio: options.audio, output: options.output, force: options.force,
-    language, preferences: settingsFile(options),
-  };
   if (isCloudAlignmentEngine(engine)) {
     const service = alignmentEngines[engine].label;
     if (options.python !== undefined) usage('--python applies only to local AI Sync engines.');
@@ -257,7 +271,8 @@ async function align(args, settings) {
     const variable = engine === 'vultr' ? 'VULTR_INFERENCE_API_KEY' : 'AUDIOSHAKE_API_KEY';
     const key = process.env[variable];
     if (!key?.trim()) usage('Set ' + variable + ' in the environment to connect to ' + service + '.');
-    return alignLyricsFromFiles(request, async input => operations.runCloudAlignment(await operations.prepareAlignmentInput(input, engine), key, settings.ffmpegPath));
+    return { language, run: async input => operations.runCloudAlignment(
+      await operations.prepareAlignmentInput(input, engine), key, options.ffmpeg || settings.ffmpegPath) };
   }
   const configured = settings.lyricAlignerExecutable;
   const legacyDefault = /^python3?(?:\.exe)?$/i.test(configured);
@@ -265,7 +280,7 @@ async function align(args, settings) {
   const script = await access(packagedScript).then(() => packagedScript, () => path.join(__dirname, '..', 'scripts', 'align_lyrics.py'));
   const prepare = () => options.python || (engine === 'whisperx' && !legacyDefault && configured)
     || alignmentRuntime.ensureAlignmentRuntime(alignmentRuntime.alignmentRuntimeRoot(), alignmentProgress(args), engine);
-  return alignLyricsFromFiles(request, input => operations.alignLyrics(input, script, prepare, engine));
+  return { language, run: input => operations.alignLyrics(input, script, prepare, engine) };
 }
 
 function selectedAlignmentEngine(options, settings) {
@@ -308,9 +323,12 @@ function separationOptions(args, settings) {
   };
 }
 
-async function separate(args, settings, dependencies, standalone = false) {
-  positionals(args, standalone ? 0 : 1);
-  if (standalone && args.options.project !== undefined) usage('--project does not apply to audio process.');
+function studioModels() {
+  const root = path.join(path.dirname(path.dirname(settingsFile({}))), 'proper-karaoke-studio', 'models');
+  return modelLibrary.createModelLibrary(root);
+}
+
+function prepareSeparation(args, settings, karaoke = false) {
   const options = separationOptions(args, settings);
   const provider = cloud.cloudSeparators[options.adapter];
   const useDango = options.adapter === 'dango';
@@ -321,37 +339,135 @@ async function separate(args, settings, dependencies, standalone = false) {
     const requested = modelOptions.parseModelOptions(args.options['model-options']);
     model = modelOptions.validatedModelOptions(options.adapter, requested);
   } catch (error) { usage(error.message); }
-  const credentials = provider
-    ? provider.normalizeKey(process.env[options.adapter === 'mvsep' ? 'MVSEP_API_KEY' : 'GAUDIO_API_KEY'])
-    : useDango ? dango.normalizeDangoCredentials({ appKey: process.env.DANGO_APP_KEY, appSecret: process.env.DANGO_APP_SECRET }) : null;
+  if (karaoke && options.adapter === 'gaudio' && options.model === 'gsep_music_hq_v1')
+    usage('Gaudio HQ returns vocals only. Choose --model gsep_music_shq_v1 to make a karaoke video.');
+  if (karaoke && options.adapter === 'demucs' && model['two-stems'] && model['two-stems'] !== 'vocals')
+    usage('For a karaoke video, use Demucs full separation or two-stems=vocals.');
+  let credentials;
+  if (provider) {
+    const variable = options.adapter === 'mvsep' ? 'MVSEP_API_KEY' : 'GAUDIO_API_KEY';
+    if (!process.env[variable]?.trim()) usage('Set ' + variable + ' in the environment before running ' + serviceName + '.');
+    credentials = provider.normalizeKey(process.env[variable]);
+  } else if (useDango) {
+    if (!process.env.DANGO_APP_KEY?.trim() || !process.env.DANGO_APP_SECRET?.trim())
+      usage('Set DANGO_APP_KEY and DANGO_APP_SECRET in the environment before running Dango.');
+    credentials = dango.normalizeDangoCredentials({ appKey: process.env.DANGO_APP_KEY, appSecret: process.env.DANGO_APP_SECRET });
+  }
+  const ensembleModels = options.adapter === 'audio-separator' ? settings.ensembleModels : [];
+  const backingModel = options.adapter === 'audio-separator' ? settings.backingModel : '';
+  const run = async (sourcePath, directory) => {
+    await operations.localFile(sourcePath, operations.AUDIO_EXTENSIONS);
+    await mkdir(directory, { recursive: true });
+    const cloudJob = { credentials, sourcePath, outputDirectory: directory, model: options.model };
+    if (provider) return provider.separate(cloudJob);
+    if (useDango) return dango.separateWithDango({ ...cloudJob, modelOptions: model });
+    const library = studioModels();
+    const selectedModels = [options.model, ...ensembleModels, ...(backingModel ? [backingModel] : [])];
+    const modelDirectory = await library.prepare(selectedModels, settings.uvrModelsPath, options.adapter);
+    return operations.separate({ ...options, sourcePath, modelOptions: model, modelDirectory, ensembleModels, backingModel }, directory);
+  };
+  return { adapter: options.adapter, run };
+}
+
+function audioSource(options, settings, urlOnly = false) {
+  if (!urlOnly && (options.audio === undefined) === (options.url === undefined)) usage('Choose exactly one of --audio or --url.');
+  if (options.audio !== undefined) {
+    if (options['yt-dlp'] !== undefined) usage('--yt-dlp requires --url.');
+    return { audio: path.resolve(requiredOption(options, 'audio')) };
+  }
+  let url;
+  try { url = songSource.validateSongUrl(requiredOption(options, 'url')); }
+  catch (error) { usage(error.message); }
+  const ytDlpPath = options['yt-dlp'] === undefined ? undefined : requiredOption(options, 'yt-dlp');
+  return { acquire: directory => songSource.downloadSongAudio({ url, directory, ytDlpPath, ffmpegPath: options.ffmpeg || settings.ffmpegPath }) };
+}
+
+async function separate(args, settings, dependencies, standalone = false) {
+  positionals(args, standalone ? 0 : 1);
+  if (standalone && args.options.project !== undefined) usage('--project does not apply to audio process.');
+  const separator = prepareSeparation(args, settings);
   const file = projectFile(args);
   const project = args.options.add ? await loadProject(file) : null;
   const directory = path.resolve(requiredOption(args.options, standalone ? 'output' : 'output-dir'));
-  const sourcePath = path.resolve(standalone ? requiredOption(args.options, 'audio') : args.positional[0]);
-  await operations.localFile(sourcePath, operations.AUDIO_EXTENSIONS);
-  await mkdir(directory, { recursive: true });
-  const cloudJob = { credentials, sourcePath, outputDirectory: directory, model: options.model };
+  const { audio, acquire } = standalone ? audioSource(args.options, settings) : { audio: path.resolve(args.positional[0]) };
   let result;
-  if (provider) result = await provider.separate(cloudJob);
-  else if (useDango) result = await dango.separateWithDango({ ...cloudJob, modelOptions: model });
-  else {
-    const root = path.join(path.dirname(path.dirname(settingsFile({}))), 'proper-karaoke-studio', 'models');
-    const library = modelLibrary.createModelLibrary(root);
-    const ensembleModels = options.adapter === 'audio-separator' ? settings.ensembleModels : [];
-    const backingModel = options.adapter === 'audio-separator' ? settings.backingModel : '';
-    const selectedModels = [options.model, ...ensembleModels, ...(backingModel ? [backingModel] : [])];
-    const modelDirectory = await library.prepare(selectedModels, settings.uvrModelsPath, options.adapter);
-    result = await operations.separate({ ...options, sourcePath, modelOptions: model, modelDirectory, ensembleModels, backingModel }, directory);
+  if (acquire) {
+    const scratch = await mkdtemp(path.join(tmpdir(), 'tpv-song-source-'));
+    try { result = await separator.run(await acquire(scratch), directory); }
+    finally { await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {}); }
+  } else {
+    result = await separator.run(audio, directory);
   }
   if (project) {
     try {
-      const updated = await addProjectStems(project, result.files, { ...dependencies, ffmpegPath: args.options.ffmpeg || settings.ffmpegPath });
+      const roles = Object.fromEntries(result.files.map(file => [file, result.roles?.[file] ?? separatedStemRole(file, separator.adapter)]));
+      const updated = await addProjectStems(project, result.files, { ...dependencies, roles, ffmpegPath: args.options.ffmpeg || settings.ffmpegPath });
       await saveProject(file, updated, { expectedRevision: projectRevision(project) });
     } catch (error) {
       throw new Error('Stems were saved in ' + result.outputDirectory + ', but were not added to the project. ' + error.message);
     }
   }
   return { ...result, project: project ? file : null };
+}
+
+async function downloadAudio(args, settings) {
+  positionals(args, 0);
+  if (args.options.project !== undefined) usage('--project does not apply to audio download.');
+  const { options } = args;
+  const { acquire } = audioSource(options, settings, true);
+  const output = path.resolve(requiredOption(options, 'output'));
+  if (path.extname(output).toLowerCase() !== '.wav') usage('Choose a .wav output filename.');
+  const existing = await realpath(output).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (existing && !options.force) throw new Error('Output already exists. Pass --force to replace it.');
+  const preferences = settingsFile(options);
+  const settingsPath = await realpath(preferences).catch(() => preferences);
+  if ([output, existing].some(file => file && path.relative(settingsPath, file) === ''))
+    throw new Error('Choose an output different from the KaraStudio settings file.');
+  await mkdir(path.dirname(output), { recursive: true });
+  await operations.writeOutput(output, Boolean(options.force), async target => {
+    const source = await acquire(path.join(path.dirname(target), 'download'));
+    await copyFile(source, target);
+  });
+  return { output };
+}
+
+async function produceSong(args, settings) {
+  positionals(args, 0);
+  const { options } = args;
+  if (options.project !== undefined) usage('song create makes a new project inside --output-dir.');
+  const { audio, acquire } = audioSource(options, settings);
+  const directory = path.resolve(requiredOption(options, 'output-dir'));
+  const lyricFile = path.resolve(requiredOption(options, 'lyrics'));
+  const title = requiredOption(options, 'title').trim(), artist = requiredOption(options, 'artist').trim();
+  if (title.length > 300 || artist.length > 300) usage('Song title and artist may each contain up to 300 characters.');
+  const timing = options.timing ?? 'align', alignSource = options['align-source'] ?? 'lead';
+  if (!['align', 'keep'].includes(timing)) usage('Choose --timing align or keep.');
+  if (!['lead', 'original'].includes(alignSource)) usage('Choose --align-source lead or original.');
+  if (timing === 'keep' && [options.engine, options.language, options.python, options['align-source']].some(value => value !== undefined))
+    usage('AI Sync options require --timing align.');
+  const backingVolume = options['backing-volume'] === undefined ? 1 : Number(requiredOption(options, 'backing-volume'));
+  if (!Number.isFinite(backingVolume) || backingVolume < 0 || backingVolume > 1) usage('--backing-volume must be between 0 and 1.');
+  const videoOptions = getVideoOptions(options);
+  if (options['no-loop'] && !options.backdrop) usage('--no-loop requires --backdrop.');
+  const backgroundPath = options.backdrop === undefined ? null
+    : await operations.localFile(path.resolve(requiredOption(options, 'backdrop')), operations.BACKGROUND_EXTENSIONS);
+  const ffmpegPath = options.ffmpeg || settings.ffmpegPath;
+  const separate = prepareSeparation(args, settings, true);
+  const align = timing === 'align' ? await prepareAlignment(args, settings) : null;
+  const presentationFile = options.presentation === undefined ? undefined : requiredOption(options, 'presentation');
+  const styleFile = options.style === undefined ? undefined : requiredOption(options, 'style');
+  return createSong({
+    directory, title, artist, audio, lyricFile, timing, alignSource, backingVolume, videoOptions, ffmpegPath,
+    backgroundPath, backgroundLoop: !options['no-loop'],
+  }, {
+    acquire, separate, align, progress: options.json ? undefined : message => console.error(message),
+    styleProject: project => applyProjectVisuals(project, {
+      presentationFile, styleFile, ffmpegPath, fontDirectory: path.join(path.dirname(settingsFile(options)), 'preset-fonts'),
+    }),
+  });
 }
 
 async function openDesktop(args) {
@@ -418,6 +534,9 @@ async function dispatch(command, args) {
   }
   if (group === 'export') return exportProject(action, args, settings);
   if (command === 'project open') return openDesktop(args);
+  if (command === 'project style' || command === 'project presentation') {
+    return projectVisuals(action, args, args.options.ffmpeg || settings.ffmpegPath, path.join(path.dirname(preferences), 'preset-fonts'));
+  }
   if (command === 'project import-kit') {
     positionals(args, 1);
     const { file, project, mediaDirectory } = await kitImport.importKit(args.positional[0], projectFile(args));
@@ -425,6 +544,15 @@ async function dispatch(command, args) {
   }
   if (command === 'stems separate') return separate(args, settings, dependencies);
   if (command === 'audio process') return separate(args, settings, dependencies, true);
+  if (command === 'audio download') return downloadAudio(args, settings);
+  if (command === 'song create') return produceSong(args, settings);
+  if (group === 'models') {
+    positionals(args, action === 'download' ? 1 : 0);
+    if (args.options.project !== undefined) usage('--project does not apply to model management.');
+    const library = studioModels();
+    if (action === 'download') await library.download(args.positional[0]);
+    return library.inventory(settings.uvrModelsPath);
+  }
   if (command === 'stems models' || command === 'audio models') {
     positionals(args, 0);
     const options = separationOptions(args, settings);
@@ -466,7 +594,11 @@ async function main(argv) {
   if (!Object.hasOwn(commands, command)) usage('Unknown command. Run ' + commandName + ' --help.');
   const names = [...commands[command].matchAll(/--([a-z-]+)/g)].map(match => match[1]);
   const parsed = parse(argv, optionDefinitions(['project', 'settings', 'json', 'help', ...names]));
-  if (parsed.values.help) { console.log('Usage: ' + commandName + ' ' + command + commands[command] + ' [--project <file>] [--settings <file>] [--json]'); return; }
+  if (parsed.values.help) {
+    const project = standaloneCommands.has(command) ? '' : ' [--project <file>]';
+    console.log('Usage: ' + commandName + ' ' + command + commands[command] + project + ' [--settings <file>] [--json]');
+    return;
+  }
   const result = await dispatch(command, { positional: parsed.positionals.slice(2), options: parsed.values });
   console.log(JSON.stringify(result, null, parsed.values.json ? undefined : 2));
 }

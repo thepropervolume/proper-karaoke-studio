@@ -1,12 +1,37 @@
 # KaraStudio CLI
 
-The KaraStudio CLI can create and edit projects, download lyrics, align supplied lyrics to audio, separate stems, and export deliverables.
+The KaraStudio CLI creates and edits projects, downloads source audio and lyrics, aligns supplied lyrics, separates stems, and renders karaoke videos. You can configure title screens, lyric appearance, and cue bars in the CLI.
 
 ### Run the CLI
 
 After running the Windows setup EXE, open a new terminal and run `tpv-karaoke-studio --help`. The installer adds the command to the matching user or system PATH. The Debian package installs the command under `/usr/bin`. Both launchers use the runtime included with KaraStudio. For the Windows portable ZIP, run `cli\tpv-karaoke-studio.exe` from the extracted folder.
 
 From a source checkout with Node.js 24 or newer, run `npm run build` once, then use `npm run cli --` or `node dist-electron/cli.cjs`. Use `npm link` after building to register the command through npm. Desktop packages also include `studio-cli.cjs` in their application resources folder for use with Node.js 24 or newer. Add `--help` to any command to view its arguments.
+
+## Create a karaoke video in one command
+
+Give `song create` a song URL or local audio file, a lyrics file, and the song details. Use a new output directory. This example uses Demucs for stem separation and the configured AI Sync engine for lyric timing.
+
+    tpv-karaoke-studio song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --lyrics "Song.txt" --artist "Artist Name" --title "Song Title" --output-dir "./Song-karaoke" --adapter demucs --model htdemucs --model-options "two-stems=vocals"
+
+- The result includes `song.tpv.json`, `karaoke.mp4`, and the separated audio under `stems/`. URL jobs also save the downloaded audio as `source.wav`. If rendering fails after the project saves, open the project or retry with `export video`.
+- AI Sync uses the separated lead vocal when available and uses the original recording when there is no lead stem. Use `--align-source original` to align the original audio deliberately. Select an engine and language with `--engine` and `--language`.
+- Use `--timing keep` with LRC, Enhanced LRC, SRT, or KaraStudio lyrics JSON to use the file's existing timestamps. Supply the lyrics for the same recording and version.
+- The mix plays the instrumental and any backing vocals. The project retains the other stems with their gains set to zero. Set backing gain from 0 to 1 with `--backing-volume`. Use `stems edit` to adjust the saved mix for another export.
+- Add reusable `--style "style.json"` and `--presentation "presentation.json"` files, or choose a local `--backdrop "Stage Loop.mp4"`. Use `--resolution`, `--quality`, and `--lyric-offset-ms` for the video export.
+
+The workflow uses FFmpeg and the selected separation tool. Set `--ffmpeg <executable>`, `--executable <separator>`, or `--yt-dlp <executable>` for tools outside PATH. Local AI Sync sets up its managed runtime as needed. For cloud separation or alignment, supply the corresponding environment credentials and `--approve-cloud`. That flag approves each selected provider's upload and potential charges for the run.
+
+### Download a source recording
+
+Use a current yt-dlp release for supported HTTP(S) song links. A URL pointing to a video within a playlist uses that video. A playlist-only URL uses the first item. Quote a URL containing shell characters such as `&`.
+
+    tpv-karaoke-studio audio download --url "https://example.com/song.mp4" --output "Song.wav"
+    tpv-karaoke-studio audio process --url "https://example.com/song.mp4" --output "./stems" --adapter demucs --model htdemucs
+
+`audio download` saves a WAV. `audio process --url` uses a temporary download and saves the separated stems. Use `--audio <file>` with `audio process` or `song create` to start from a local recording.
+
+For YouTube, install yt-dlp's JavaScript challenge solver and a supported JS runtime. The official yt-dlp binaries bundle the solver. A pip installation can include it with `pip install -U "yt-dlp[default]"`. KaraStudio enables Node.js 22 or later on PATH, and yt-dlp enables Deno by default when installed. [yt-dlp's YouTube setup guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS)
 
 ## Work without a project
 
@@ -35,6 +60,7 @@ The project references the original media files. Use a TPV kit to package the st
     tpv-karaoke-studio lyrics align
     tpv-karaoke-studio lyrics line 1 --start 00:05.250 --end 9
     tpv-karaoke-studio lyrics word 1 2 --start 6.1 --end 6.6
+    tpv-karaoke-studio lyrics shift 2 3 --offset-ms=-250
     tpv-karaoke-studio export lyrics lrc --output "Song.enhanced.lrc"
     tpv-karaoke-studio export lyrics cdg --output "Song.cdg"
     tpv-karaoke-studio export video --output "Song.mp4"
@@ -45,15 +71,48 @@ Reopen a portable kit into a new editable project. KaraStudio extracts its media
 
     tpv-karaoke-studio project import-kit "Song.tpvkit" --project "Restored Song.tpv.json"
 
-Save the logo, title cards, and opening and closing animations in KaraStudio before running `export video`. The CLI uses that project's presentation settings. Resolution defaults to `1080p` and quality defaults to `standard`. `--lyric-offset-ms` also works with `export lyrics` and leaves the editable project timings intact. A TPV kit includes the logo, animations, custom title backdrop, and title footer font alongside the stems and other project media.
+Video export uses the project's saved presentation settings. Resolution defaults to `1080p` and quality defaults to `standard`. Use `--lyric-offset-ms` with `export video` or `export lyrics` for a one-off timing adjustment. A TPV kit includes the logo, animations, custom title backdrop, and title footer font alongside the stems and other project media.
 
 Stem and line selectors accept IDs or one-based indexes. Word selectors use one-based indexes within a line. Numeric times are in seconds and manual cue inputs also accept `mm:ss.mmm`. FFmpeg measures imported audio unless you give `--duration`. Stem separation can optionally add its results to the project with `--add`. See the [lyric alignment guide](lyric-synchronization.md) and [stem separation guide](audio-separation.md) for their local runtime requirements.
+
+`lyrics shift` saves an offset to the selected lines and their word timings. Pass line IDs or indexes, or omit the selectors to shift the whole song. Negative milliseconds move the lyrics earlier. The result reports the actual applied offset, which may be limited by the song boundaries.
 
 In plain-text lyrics and `lyrics line --text`, use `per/fect` to create two independently timed parts of `perfect`. Use `\/` for a visible slash. `lyrics word` addresses each timed part by its one-based index.
 
 Import a CD+G source with `lyrics import <file.cdg>`. Add its matching audio with `stems add` and use `export video` to render the graphics with audio. With editable lyric cues, `export lyrics cdg` draws a new graphics track. Add `--original` to copy the attached source byte for byte. The [CD+G guide](cdg.md) describes supported exports and playback.
 
 To import a timed lyric JSON file from another application, supply a [field mapping](json-lyric-import.md) with `lyrics import <file.json> --mapping <mapping.json>`. KaraStudio lyrics JSON exports can be imported directly.
+
+## Edit titles, appearance, and cue bars
+
+Run `project style` or `project presentation` by itself to see the effective settings and their field names. Add one or more `--set "field=value"` arguments to save edits. The renderer uses those values when exporting from the CLI or from the editor.
+
+    tpv-karaoke-studio project presentation --set "titleCard.enabled=true" --set "titleCard.placement=opening" --set "titleCard.duration=4" --set "titleCard.exit=cross-dissolve"
+    tpv-karaoke-studio project style --set "countdownBar.enabled=true" --set "countdownBar.minimumBreak=6" --set "progressBar.enabled=true" --set "leadInCue.minimumGap=4"
+
+`project presentation` groups the title card, logo, and opening and closing animations. Use fields such as `titleCard.backgroundPath`, `titleCard.footer`, and `logo.path` to add media or text. The title tint accepts `#RRGGBB` or `#RRGGBBAA`. `--ffmpeg <executable>` selects the tool used to measure added animation media.
+
+`project style` controls the lyric font, colors, rows, and cues. Both bars have `x`, `y`, `width`, and `height` as percentages of the video frame, plus fill, track, and border colors. The progress bar tracks the song and the countdown bar fills during longer breaks. `leadInCue.minimumGap` sets the minimum break for the moving cursor. Use `leadInCue.enabled=false` to turn off repeats while keeping the opening count-in.
+
+Use `--file` with either command to apply a partial JSON object, or use a lyric or title preset exported from the corresponding KaraStudio appearance panel. For example, save the following as `presentation.json`.
+
+```json
+{
+  "titleCard": {
+    "enabled": true,
+    "placement": "opening",
+    "duration": 4,
+    "backgroundColor": "#00000066",
+    "footer": "Live karaoke"
+  },
+  "logo": { "path": "./logo.png", "corner": "bottom-right" }
+}
+```
+
+    tpv-karaoke-studio project presentation --file "presentation.json"
+    tpv-karaoke-studio project style --file "lyrics-appearance.json" --set "linesPerScreen=4"
+
+Relative asset paths in a partial JSON file are relative to that file. Paths supplied with `--set` are relative to the current directory. Direct assignments take precedence over file values. Export a desktop preset with **Include Font** to carry its custom font into a new CLI profile.
 
 ## Set up lyric sync
 
@@ -74,6 +133,8 @@ Use `--language en` to select a language for one run. AudioShake detects it auto
 
 ## List separation models and use cloud separation
 
+    tpv-karaoke-studio models list
+    tpv-karaoke-studio models download "UVR-MDX-NET-Inst_HQ_3.onnx"
     tpv-karaoke-studio stems models --adapter audio-separator
     tpv-karaoke-studio stems models --adapter dango
     tpv-karaoke-studio stems separate "Original Song.wav" --adapter dango --output-dir "./stems" --approve-cloud
@@ -81,6 +142,8 @@ Use `--language en` to select a language for one run. AudioShake detects it auto
     tpv-karaoke-studio audio process --adapter mvsep --model 49 --audio "Original Song.wav" --output "./stems" --approve-cloud
     tpv-karaoke-studio audio models --adapter gaudio
     tpv-karaoke-studio audio process --adapter gaudio --audio "Original Song.wav" --output "./stems" --approve-cloud
+
+`models list` shows downloadable models, cache status, and detected Ultimate Vocal Remover weights. `models download` takes a catalog ID and verifies the model files before saving them. `audio models --adapter <name>` and `stems models --adapter <name>` show the selected backend's available models and options.
 
 Supply `DANGO_APP_KEY` and `DANGO_APP_SECRET` for Dango, `MVSEP_API_KEY` for MVSEP, or `GAUDIO_API_KEY` for Gaudio through the environment. `--approve-cloud` authorizes uploading the named file and any provider charges for that job. The desktop editor manages its credentials separately.
 

@@ -477,7 +477,14 @@ async function separate(input, directory, onProgress) {
         outputDirectory, run);
     }
     const repo = input.modelDirectory ? ['--repo', input.modelDirectory] : [];
-    await run(executable, ['--name', model, '--out', outputDirectory, ...repo, ...modelArgs, source], 'Demucs');
+    const demucsArgs = ['--name', model, '--out', outputDirectory, ...modelArgs, source];
+    try {
+      await run(executable, [...repo, ...demucsArgs], 'Demucs');
+    } catch (error) {
+      if (!repo.length || !/Weights only load failed|WeightsUnpickler error/.test(error.message)) throw error;
+      // Newer PyTorch can reject Demucs's local checkpoint loader. The built-in catalog verifies model downloads.
+      await run(executable, demucsArgs, 'Demucs', 'Loading the model through the Demucs catalog…');
+    }
     const stemDirectory = path.join(outputDirectory, model, path.parse(source).name);
     const entries = await fs.readdir(stemDirectory, { withFileTypes: true }).catch(error => {
       if (error.code === 'ENOENT') return [];

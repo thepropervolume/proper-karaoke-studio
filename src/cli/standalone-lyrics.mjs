@@ -77,11 +77,12 @@ function getLyricOutput(output, project) {
   return toLrc(title, artist, lyrics);
 }
 
-async function suppliedLyrics(input) {
+export async function suppliedLyrics(input, requireTiming = false) {
   const file = path.resolve(input);
   const contents = await readLyricText(file);
   const extension = path.extname(file).toLowerCase();
   if (['.lrc', '.elrc', '.srt', '.json'].includes(extension)) return parseLyricsFile(file, contents);
+  if (requireTiming) throw new Error('Use Enhanced LRC, SRT, or KaraStudio JSON with --timing keep.');
   if (extension === '.cdg') throw new Error('CD+G contains graphics. Supply plain text, Enhanced LRC, SRT, or KaraStudio lyrics JSON.');
   return { lines: newLyricLines(contents.replace(/\r\n?/g, '\n'), 0), title: '', artist: '' };
 }
