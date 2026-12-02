@@ -1,6 +1,6 @@
 import { lstat, mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { applyForcedAlignment } from '../domain/forced-alignment.ts';
+import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-alignment.ts';
 import { newLyricLines } from '../domain/project.ts';
 import { parseLyricsFile, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats.ts';
 import { formatLyricText, MAXIMUM_LYRIC_TEXT_BYTES, readTextForLyricFormat } from '../domain/lyric-format.ts';
@@ -88,7 +88,7 @@ export async function suppliedLyrics(input, requireTiming = false) {
 }
 
 export async function alignLyricsFromFiles({
-  file, lyricsFile, audio, output, force, language, preferences,
+  file, lyricsFile, audio, output, force, language, preferences, section,
 }, align) {
   const projectFile = file ? path.resolve(file) : null;
   if (projectFile && await sameFile(projectFile, preferences)) throw new Error('Choose a project path different from the KaraStudio settings file.');
@@ -99,6 +99,10 @@ export async function alignLyricsFromFiles({
   const input = lyricsFile ? await suppliedLyrics(lyricsFile) : null;
   const lines = input?.lines ?? prior?.lyrics ?? [];
   if (!lines.length) throw new Error('Import or set the lyrics before aligning.');
+  if (section && (!prior || section.last > lines.length)) throw new Error('Choose a section within the project’s existing cues.');
+  const first = section ? section.first - 1 : 0;
+  const last = section?.last ?? lines.length;
+  const selected = lines.slice(first, last);
   const candidate = prior?.stems.find(stem => stem.role === 'lead') ?? prior?.stems.find(stem => stem.role !== 'instrumental');
   const source = audio ? path.resolve(audio) : candidate?.path;
   if (!source) throw new Error('Select a vocal or original audio file with --audio.');
@@ -111,16 +115,22 @@ export async function alignLyricsFromFiles({
     if (error.code !== 'ENOENT') throw error;
     return false;
   })) throw new Error('Output already exists. Pass --force to replace it.');
-  const result = await align({ audioPath, language, lyrics: lines.map(line => line.text) });
-  const lyrics = applyForcedAlignment(lines, result.words, result.duration);
+  const result = await align({ audioPath, language, lyrics: selected.map(line => line.text) });
+  const synced = applyForcedAlignment(selected, result.words, result.duration);
+  const lyrics = section ? [...lines.slice(0, first), ...synced, ...lines.slice(last)] : synced;
   const durationSeconds = Math.max(prior?.durationSeconds ?? 0, result.duration);
   let updated = {
     ...prior, schema: projectSchema, version: 1, durationSeconds, lyrics, stems: prior?.stems ?? [],
     title: prior?.title ?? (input?.title || path.parse(audioPath).name),
     artist: prior?.artist ?? (input?.artist || ''),
   };
+  if (section && updated.wordTimingDrafts) {
+    const syncedIds = new Set(selected.map(line => line.id));
+    updated.wordTimingDrafts = Object.fromEntries(Object.entries(updated.wordTimingDrafts).filter(([id]) => !syncedIds.has(id)));
+  }
+  const reviewLines = alignmentLinesToReview(synced, result.reviewLineIndexes).map(index => first + index + 1);
   const summary = { project: projectFile, audio: audioPath, alignedWords: result.words.length,
-    ...(result.reviewLineIndexes?.length ? { reviewLines: result.reviewLineIndexes.map(index => index + 1) } : {}) };
+    ...(reviewLines.length ? { reviewLines } : {}) };
   if (projectFile) {
     if (lyricsFile && !updated.stems.length) {
       updated = await addProjectStems(updated, [audioPath], { durationSeconds: result.duration });

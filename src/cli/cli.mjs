@@ -62,7 +62,9 @@ const commands = {
   'lyrics shift': ' [<line> ...] --offset-ms <milliseconds>',
   'lyrics download': ' [--artist <artist>] [--title <title>] [--album <album>] [--duration <seconds>] [--source <source>] [--output-dir <directory>] [--ktools-home <directory>] [--python <exe>] [--input-lyrics <file>] [--no-format] [--force] [--import] [--use <plain|formatted|synced>]',
   'lyrics format': ' --lyrics <file> --output <file> [--min-length <characters>] [--target-length <characters>] [--max-length <characters>] [--candidate <number>] [--force]',
-  'lyrics align': ' [--audio <file>] [--lyrics <file>] [--output <file.lrc|file.srt|file.json>]' + alignmentFlags + ' [--approve-cloud] [--force]',
+  'lyrics align': ' [--audio <file>] [--lyrics <file>] [--output <file.lrc|file.srt|file.json>]' +
+    ' [--first-cue <number> --last-cue <number> --audio-start <seconds> --audio-end <seconds>]' +
+    alignmentFlags + ' [--ffmpeg <exe>] [--approve-cloud] [--force]',
   'lyrics setup': ' [--engine <whisperx|qwen>] [--status]',
   'lyrics languages': ' [--engine <whisperx|qwen|vultr|audioshake>]',
   'export lyrics': ' <json|lrc|srt|cdg> --output <file> [--lyric-offset-ms <ms>] [--force] [--original] [--ffmpeg <exe>]',
@@ -251,12 +253,23 @@ async function align(args, settings) {
   }
   if (options.project !== undefined) requiredOption(options, 'project');
   if (options.force && !options.output) usage('--force requires --output.');
-  const { language, run } = await prepareAlignment(args, settings);
+  let section;
+  if (['first-cue', 'last-cue', 'audio-start', 'audio-end'].some(name => options[name] !== undefined)) {
+    if (supplied || options.output) usage('Section synchronization applies to the existing cues of a project.');
+    const first = Number(requiredOption(options, 'first-cue')), last = Number(requiredOption(options, 'last-cue'));
+    const startSeconds = Number(requiredOption(options, 'audio-start')), endSeconds = Number(requiredOption(options, 'audio-end'));
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 1 || last < first)
+      usage('Supply one-based first and last cue numbers in order.');
+    section = { first, last, range: { startSeconds, endSeconds } };
+  }
+  const { engine, language, run } = await prepareAlignment(args, settings);
   return alignLyricsFromFiles({
     file: !supplied || options.project ? projectFile(args) : null,
     lyricsFile: options.lyrics, audio: options.audio, output: options.output, force: options.force,
-    language, preferences: settingsFile(options),
-  }, run);
+    language, preferences: settingsFile(options), section,
+  }, section ? async input => operations.runAlignmentRange(
+    await operations.prepareAlignmentInput({ ...input, range: section.range }, engine), options.ffmpeg || settings.ffmpegPath, run,
+  ) : run);
 }
 
 async function prepareAlignment(args, settings) {
@@ -272,8 +285,8 @@ async function prepareAlignment(args, settings) {
     const variable = engine === 'vultr' ? 'VULTR_INFERENCE_API_KEY' : 'AUDIOSHAKE_API_KEY';
     const key = process.env[variable];
     if (!key?.trim()) usage('Set ' + variable + ' in the environment to connect to ' + service + '.');
-    return { language, run: async input => operations.runCloudAlignment(
-      await operations.prepareAlignmentInput(input, engine), key, options.ffmpeg || settings.ffmpegPath) };
+    return { engine, language, run: async input => operations.runCloudAlignment(
+      { ...await operations.prepareAlignmentInput(input, engine), duration: input.duration }, key, options.ffmpeg || settings.ffmpegPath) };
   }
   const configured = settings.lyricAlignerExecutable;
   const legacyDefault = /^python3?(?:\.exe)?$/i.test(configured);
@@ -281,7 +294,7 @@ async function prepareAlignment(args, settings) {
   const script = await access(packagedScript).then(() => packagedScript, () => path.join(__dirname, '..', 'scripts', 'align_lyrics.py'));
   const prepare = () => options.python || (engine === 'whisperx' && !legacyDefault && configured)
     || alignmentRuntime.ensureAlignmentRuntime(alignmentRuntime.alignmentRuntimeRoot(), alignmentProgress(args), engine);
-  return { language, run: input => operations.alignLyrics(input, script, prepare, engine) };
+  return { engine, language, run: input => operations.alignLyrics(input, script, prepare, engine) };
 }
 
 function selectedAlignmentEngine(options, settings) {

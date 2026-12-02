@@ -1,0 +1,88 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import operations from '../src/main/studio-operations.cjs';
+
+const ffmpegAvailable = spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0;
+const sampleRate = 16_000;
+
+async function track(t: TestContext) {
+  const folder = await mkdtemp(join(tmpdir(), 'tpv-range-test-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const audioPath = join(folder, 'track.wav');
+  const bytes = Buffer.alloc(44 + 2 * sampleRate * 2);
+  bytes.write('RIFF', 0);
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  bytes.write('WAVEfmt ', 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(sampleRate, 24);
+  bytes.writeUInt32LE(2 * sampleRate, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36);
+  bytes.writeUInt32LE(bytes.length - 44, 40);
+  for (let index = 0; index < 2 * sampleRate; index++) {
+    const sample = index >= sampleRate * 0.5 && index < sampleRate ? 2000 : -1000;
+    bytes.writeInt16LE(sample, 44 + index * 2);
+  }
+  await writeFile(audioPath, bytes);
+  return { audioPath, language: 'en', lyrics: ['One line'] };
+}
+
+test('full-song alignment still uses the original input and needs no FFmpeg crop', async t => {
+  const source = await track(t);
+  const request = await operations.prepareAlignmentInput(source, 'whisperx');
+  const expected = { duration: 2, words: [{ word: 'One', start: 0.1, end: 0.4 }] };
+  const result = await operations.runAlignmentRange(request, 'not-a-real-ffmpeg', clip => {
+    assert.deepEqual(clip, { ...source, engine: 'whisperx' });
+    return expected;
+  });
+  assert.equal(result, expected);
+});
+
+test('range alignment crops PCM precisely and shifts timestamps to the original track', { skip: !ffmpegAvailable }, async t => {
+  const source = await track(t);
+  const request = await operations.prepareAlignmentInput({ ...source, range: { startSeconds: 0.5, endSeconds: 1 } }, 'whisperx');
+  let scratch = '';
+  const result = await operations.runAlignmentRange(request, 'ffmpeg', async clip => {
+    scratch = dirname(clip.audioPath);
+    assert.notEqual(clip.audioPath, source.audioPath);
+    assert.equal(clip.duration, 0.5);
+    assert.deepEqual(clip.lyrics, ['One line']);
+    const wav = await readFile(clip.audioPath);
+    let chunk = 12;
+    while (chunk + 8 <= wav.length && wav.toString('ascii', chunk, chunk + 4) !== 'data') {
+      const size = wav.readUInt32LE(chunk + 4);
+      chunk += 8 + size + (size % 2);
+    }
+    assert.equal(wav.readUInt32LE(chunk + 4), sampleRate);
+    for (let index = chunk + 8; index < wav.length; index += 2) assert.equal(wav.readInt16LE(index), 2000);
+    return { duration: 0.5, words: [{ word: 'One', start: 0.1, end: 0.4 }], reviewLineIndexes: [0] };
+  });
+  assert.deepEqual(result, { duration: 2, words: [{ word: 'One', start: 0.6, end: 0.9 }], reviewLineIndexes: [0] });
+  await assert.rejects(stat(scratch), { code: 'ENOENT' });
+});
+
+test('invalid audio ranges and out-of-clip results preserve the source and remove scratch files', { skip: !ffmpegAvailable }, async t => {
+  const source = await track(t);
+  const input = await readFile(source.audioPath);
+  const prepared = (startSeconds: number, endSeconds: number, engine = 'whisperx') =>
+    operations.prepareAlignmentInput({ ...source, range: { startSeconds, endSeconds } }, engine);
+  await assert.rejects(prepared(1, 0), /start and end in order/);
+  await assert.rejects(prepared(0, 0.05), /at least 0.1 seconds/);
+  await assert.rejects(prepared(0, 301, 'qwen'), /five minutes/);
+  await assert.rejects(operations.runAlignmentRange(await prepared(1, 3), 'ffmpeg', () => assert.fail('must not align')), /past the selected track/);
+  let scratch = '';
+  await assert.rejects(operations.runAlignmentRange(await prepared(0, 0.5), 'ffmpeg', clip => {
+    scratch = dirname(clip.audioPath);
+    return { duration: 0.5, words: [{ word: 'One', start: 0.1, end: 0.8 }] };
+  }), /outside the selected audio section/);
+  await assert.rejects(stat(scratch), { code: 'ENOENT' });
+  assert.deepEqual(await readFile(source.audioPath), input);
+});

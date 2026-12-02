@@ -67,3 +67,23 @@ test('model options use each backend’s supported flags and reject unknown or m
   assert.throws(() => localSeparatorArgs('demucs', parseModelOptions('two-stems=--help')), /Choose vocals/);
   assert.throws(() => parseModelOptions('format=wav,format=mp3'), /more than once/);
 });
+
+test('aligning a section keeps earlier and later cues and reports absolute review line numbers', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tpv-align-section-cli-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, 'Song.tpv.json'), source = join(directory, 'song.wav'), lyricFile = join(directory, 'Song.txt');
+  await Promise.all([writeFile(source, 'synthetic audio path'), writeFile(lyricFile, 'One\nTwo\nThree\n')]);
+  await alignLyricsFromFiles({ file, lyricsFile: lyricFile, audio: source, language: 'en' }, async () => ({
+    duration: 8, words: ['One', 'Two', 'Three'].map((word, index) => ({ word, start: index * 2, end: index * 2 + 1 })),
+  }));
+  const before = await loadProject(file);
+  const summary = await alignLyricsFromFiles({ file, audio: source, language: 'en', section: { first: 2, last: 2 } }, async request => {
+    assert.deepEqual(request.lyrics, ['Two']);
+    return { duration: 8, words: [{ word: 'Two', start: 2.25, end: 3.15 }], reviewLineIndexes: [0] };
+  });
+  const after = await loadProject(file);
+  assert.deepEqual(after.lyrics[0], before.lyrics[0]);
+  assert.deepEqual(after.lyrics[2], before.lyrics[2]);
+  assert.equal(after.lyrics[1].startSeconds, 2.25);
+  assert.deepEqual(summary.reviewLines, [2]);
+});

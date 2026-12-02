@@ -1,12 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyForcedAlignment, matchProviderWords } from '../src/domain/forced-alignment';
+import { alignmentLinesToReview, applyForcedAlignment, matchProviderWords } from '../src/domain/forced-alignment';
 import type { LyricLine } from '../src/domain/project';
 
 const lines: LyricLine[] = [
   { id: 'a', text: "Don't stop", startSeconds: 0, endSeconds: 0, words: [] },
   { id: 'b', text: 'believin!', startSeconds: 0, endSeconds: 0, words: [] },
 ];
+
+test('flags long intra-line pauses and stretched words alongside provider hints', () => {
+  const passing = { ...lines[0], words: [{ text: "Don't ", startSeconds: .5, endSeconds: .8 }, { text: 'stop', startSeconds: .9, endSeconds: 1.2 }] };
+  assert.deepEqual(alignmentLinesToReview([passing, { ...passing, words: [
+    passing.words[0], { text: 'stop', startSeconds: 3, endSeconds: 3.5 },
+  ] }, { ...passing, words: [{ text: "Don't stop", startSeconds: 6, endSeconds: 9.25 }] }], [0, 1, -1, 3]), [0, 1, 2]);
+  assert.deepEqual(alignmentLinesToReview([passing]), []);
+});
 
 test('applies aligned word times while preserving supplied text and lyric lines', () => {
   const result = applyForcedAlignment(lines, [

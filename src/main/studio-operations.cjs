@@ -507,7 +507,51 @@ async function prepareAlignmentInput(input, engine) {
   const lyrics = input?.lyrics;
   if (!language) throw new Error('Choose a language supported by ' + alignmentEngines[engine].label + '.');
   if (!Array.isArray(lyrics) || !lyrics.length || lyrics.length > 500 || lyrics.some(line => typeof line !== 'string' || !line.trim() || line.length > 2000) || Buffer.byteLength(JSON.stringify(lyrics)) > 256 * 1024) throw new Error('Provide up to 500 nonempty lyric lines (maximum 256 KB total).');
-  return { engine, language, lyrics, audioPath: await localFile(input?.audioPath, AUDIO_EXTENSIONS) };
+  const range = input?.range;
+  if (range !== undefined) {
+    if (!range || typeof range !== 'object' || Array.isArray(range) || !Number.isFinite(range.startSeconds) || !Number.isFinite(range.endSeconds)
+      || range.startSeconds < 0 || range.endSeconds <= range.startSeconds || range.endSeconds > 3600) {
+      throw new Error('Choose an audio start and end in order, within the first hour of the track.');
+    }
+    const length = Math.round((range.endSeconds - range.startSeconds) * 1_000_000) / 1_000_000;
+    if (length < 0.1) throw new Error('Choose an audio section at least 0.1 seconds long.');
+    if (engine === 'qwen' && length > 300) {
+      throw new Error('Qwen3 supports up to five minutes of audio. Choose a shorter section.');
+    }
+  }
+  return { engine, language, lyrics, audioPath: await localFile(input?.audioPath, AUDIO_EXTENSIONS),
+    ...(range ? { range: { startSeconds: range.startSeconds, endSeconds: range.endSeconds } } : {}) };
+}
+
+async function runAlignmentRange({ range, ...request }, ffmpegPath, align) {
+  if (!range) return align(request);
+  const duration = await probeAudio(request.audioPath, ffmpegPath);
+  const { startSeconds, endSeconds } = range;
+  // FFmpeg reports source duration to centisecond precision.
+  if (endSeconds > duration + 0.02 || startSeconds >= duration) {
+    throw new Error('The audio section extends past the selected track. Choose an earlier end time.');
+  }
+  const length = endSeconds - startSeconds;
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'tpv-align-section-'));
+  const audioPath = path.join(folder, 'section.wav');
+  try {
+    // Output-side seeking discards decoded samples before the requested start.
+    await spawnTool(ffmpegPath, ['-v', 'error', '-nostdin', '-i', request.audioPath, '-ss', decimal(startSeconds),
+      '-t', decimal(length), '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1',
+      '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', audioPath], 'FFmpeg audio section preparation');
+    const clipDuration = Math.min(length, await probeAudio(audioPath, ffmpegPath));
+    const result = await align({ ...request, audioPath, duration: clipDuration });
+    const words = result.words.map(word => {
+      // Allow only the provider's small timestamp rounding error at the cut.
+      const end = Math.min(clipDuration, word.end);
+      if (!Number.isFinite(word.start) || !Number.isFinite(word.end) || word.start < 0
+        || end <= word.start || word.end > clipDuration + 0.08) {
+        throw new Error('The aligner returned timings outside the selected audio section. Existing lyric timing was kept.');
+      }
+      return { ...word, start: startSeconds + word.start, end: startSeconds + end };
+    });
+    return { ...result, duration, words };
+  } finally { await removeExportScratch(folder); }
 }
 
 async function runCloudAlignment(request, key, ffmpegPath = defaultSettings.ffmpegPath, options) {
@@ -592,4 +636,4 @@ async function alignLyrics(input, scriptPath, prepareExecutable, engine = 'whisp
   } finally { await fs.rm(tempDir, { recursive: true, force: true }); }
 }
 
-module.exports = { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, BACKGROUND_EXTENSIONS, ANIMATION_EXTENSIONS, LOGO_EXTENSIONS, cloudAdapter, defaultSettings, separationDefaults, text, localFile, readCdg, loadSettings, validateSettings, saveSettings, exportKit, exportVideo, exportCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runCloudAlignment, probeAudio, probeVideoAnimation, writeOutput };
+module.exports = { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, BACKGROUND_EXTENSIONS, ANIMATION_EXTENSIONS, LOGO_EXTENSIONS, cloudAdapter, defaultSettings, separationDefaults, text, localFile, readCdg, loadSettings, validateSettings, saveSettings, exportKit, exportVideo, exportCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runAlignmentRange, runCloudAlignment, probeAudio, probeVideoAnimation, writeOutput };

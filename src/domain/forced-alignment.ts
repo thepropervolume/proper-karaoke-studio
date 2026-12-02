@@ -64,3 +64,14 @@ export function applyForcedAlignment(lines: readonly LyricLine[], aligned: reado
     };
   });
 }
+
+/** A timing stretched over a long pause can indicate a match to another repetition. */
+export function alignmentLinesToReview(lines: readonly LyricLine[], reported: readonly number[] = []): number[] {
+  const review = new Set(reported.filter(index => Number.isInteger(index) && index >= 0 && index < lines.length));
+  for (const [index, line] of lines.entries()) {
+    const longPause = line.words.some((word, position) => word.endSeconds - word.startSeconds >= 3
+      || position > 0 && word.startSeconds - line.words[position - 1].endSeconds >= 1.5);
+    if (longPause) review.add(index);
+  }
+  return [...review].sort((first, second) => first - second);
+}
