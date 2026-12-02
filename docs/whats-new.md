@@ -1,5 +1,10 @@
 # What’s New in KaraStudio
 
+## 0.15.0
+
+- Fetch and format lyrics by artist and title in the Lyrics workspace using your installed ktools. Review the new draft before building cues.
+- Resync just the cues that have drifted. Choose a cue range and audio bounds in **Sync Section** or use the CLI. KaraStudio also flags suspicious word timings for review.
+
 ## 0.14.1
 
 - Run the CLI as `tpv-karastudio`. Existing scripts can continue using `tpv-karaoke-studio`.
