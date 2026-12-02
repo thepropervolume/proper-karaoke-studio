@@ -13,14 +13,21 @@ function key(code: string, fields: Partial<KeyboardEvent> = {}): KeyboardEvent {
   return { code, defaultPrevented: false, repeat: false, isComposing: false, ...fields } as KeyboardEvent;
 }
 
-test('loads partial files, supports empty bindings, and separates timing from editor actions', () => {
+test('loads partial files, supports empty bindings, and scopes keyboard-only timing and playback', () => {
   const value = parseStudioShortcuts({ open: ['Shift+Control+KeyP', 'F11'], save: [] });
   assert.deepEqual(value.open, ['Control+Shift+KeyP', 'F11']);
   assert.deepEqual(value.save, []);
   assert.equal(studioShortcutForEvent(value, key('F11'), false), 'open');
   assert.ok(!value['toggle-fullscreen'].includes('F11'));
   assert.equal(studioShortcutForEvent(value, key('Space'), false), 'play-pause');
-  assert.equal(studioShortcutForEvent(value, key('Space'), true), 'tap-timing');
+  assert.equal(studioShortcutForEvent(value, key('Space'), true), 'play-pause');
+  assert.equal(studioShortcutForEvent(value, key('Space', { shiftKey: true }), true), 'tap-timing');
+  assert.equal(studioShortcutForEvent(value, key('Space', { shiftKey: true }), false), null);
+  assert.equal(studioShortcutForEvent(value, key('F11'), true), null);
+  const custom = parseStudioShortcuts({ 'tap-timing': ['Space'], 'play-pause': ['Space', 'KeyP'] });
+  assert.equal(studioShortcutForEvent(custom, key('Space'), true), 'tap-timing');
+  assert.equal(studioShortcutForEvent(custom, key('Space'), false), 'play-pause');
+  assert.equal(studioShortcutForEvent(custom, key('KeyP'), true), 'play-pause');
   assert.equal(studioShortcutHint(value, 'open'), 'Ctrl+Shift+P / F11');
   assert.throws(() => parseStudioShortcuts({ open: ['Control+Shift+KeyP'], save: ['Shift+Control+KeyP'] }), /Conflicting shortcut Ctrl\+Shift\+P for Open Project and Save Project/);
   assert.throws(() => parseStudioShortcuts({ open: ['Control+Control+KeyA'] }), /Invalid shortcut/);
@@ -35,10 +42,35 @@ test('keeps text editing, focused controls, IME, and shortcut recording intact',
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { ctrlKey: true }), true), 'undo-timing');
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('ArrowLeft', { target: field }), false), null);
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('Enter', { target: button }), true), null);
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('Space', { target: button }), true), null);
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('Space', { shiftKey: true, target: button }), true), 'tap-timing');
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('Space', { shiftKey: true, target: field }), true), null);
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('Space', { shiftKey: true, repeat: true }), true), null);
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyS', { ctrlKey: true, target: field }), false), 'save');
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('F1', { target: recorder }), false), null);
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('F1', { repeat: true }), false), null);
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyO', { ctrlKey: true, isComposing: true }), false), null);
+});
+
+test('upgrades the old factory tap binding and preserves an explicitly assigned Space tap across reloads', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-keybindings-migration-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, 'keybindings.json');
+  const previousDefaults = { ...DEFAULT_STUDIO_SHORTCUTS, 'tap-timing': ['Space'] };
+  await writeFile(file, JSON.stringify(previousDefaults, null, 2) + '\n', 'utf8');
+  const shortcuts = createStudioShortcuts(file);
+  assert.deepEqual(shortcuts.get().value['tap-timing'], ['Shift+Space']);
+  assert.deepEqual(parseStudioShortcuts(JSON.parse(await readFile(file, 'utf8'))), DEFAULT_STUDIO_SHORTCUTS);
+
+  shortcuts.save(previousDefaults);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { 'tap-timing': ['Space'] });
+  assert.deepEqual(createStudioShortcuts(file).get().value['tap-timing'], ['Space']);
+
+  const customized = JSON.stringify({ ...previousDefaults, open: ['F8'] }, null, 2) + '\n';
+  await writeFile(file, customized, 'utf8');
+  assert.deepEqual(shortcuts.reload().value['tap-timing'], ['Space']);
+  assert.deepEqual(shortcuts.get().value.open, ['F8']);
+  assert.equal(await readFile(file, 'utf8'), customized);
 });
 
 test('seeds and atomically saves keybindings JSON and preserves malformed files on reload', async t => {

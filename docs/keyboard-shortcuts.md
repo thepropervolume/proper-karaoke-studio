@@ -17,14 +17,14 @@ Open **Preferences → Keyboard Shortcuts** or press **Ctrl+/**, **Cmd+/**, or *
 | Time Lines / Time Words | Alt+L / Alt+W |
 | Toggle Full Screen | F11 or Ctrl+Cmd+F |
 | Export MP4 | Ctrl+Shift+E or Cmd+Shift+E |
-| Mark Line or Word during timing | Space |
+| Mark Line or Word during timing | Shift+Space |
 | Undo / Redo Timing Mark | Ctrl+Z or Cmd+Z / Ctrl+Y or Ctrl+Shift+Z or Cmd+Shift+Z |
 | Cancel / Finish Timing | Escape / Enter |
 
-While a field or control has focus, its usual typing, clipboard, and navigation keys take precedence. Timing and editing can assign the same chord to different actions, such as Space for marking a cue during timing and playing or pausing during editing. Conflicts within one mode show both action names. Escape cancels shortcut recording and Tab moves the focus to the Cancel Recording button.
+During **Time Lines** or **Time Words**, press **Shift+Space** to mark the next lyric and **Space** to play or pause. Typing and editing keys still work in text fields. Focused controls keep their normal navigation and activation keys, and the timing mark works from a focused button. If you assign the same chord to playback and a timing action, the timing action takes priority during capture. Escape cancels shortcut recording and Tab moves the focus to the Cancel Recording button.
 
 ## JSON configuration
 
 The file buttons in **Keyboard Shortcuts** show the app's `settings.json` and `keybindings.json` in the file manager. **Edit Custom Shortcuts** opens the keybindings file in the default editor. Choose **Reload Shortcuts** after editing it, or restart KaraStudio. Close KaraStudio before editing `settings.json`.
 
-Use physical key codes with `Control`, `Alt`, `Shift`, or `Meta`. For example, `{"open":["Control+KeyO","Meta+KeyO"],"export-mp4":[]}`. An empty array disables that action's shortcut. Omitted actions receive their defaults where those bindings are free. KaraStudio keeps the last working bindings if the file is malformed and leaves the file available for repair.
+Use physical key codes with `Control`, `Alt`, `Shift`, or `Meta`. For example, `{"open":["Control+KeyO","Meta+KeyO"],"export-mp4":[]}`. An empty array disables that action's shortcut. Saved overrides appear in the file, and omitted actions use their defaults where those bindings are free. KaraStudio updates untouched factory shortcut files that used Space for timing. Any custom assignments stay in effect. KaraStudio keeps the last working bindings if the file is malformed and leaves the file available for repair.

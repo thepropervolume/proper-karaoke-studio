@@ -1,5 +1,10 @@
 # What’s New in KaraStudio
 
+## 0.18.0
+
+- Jump to highlighted AI Sync cues that need review. Listen to each cue in context and re-sync it directly in the lyric editor.
+- Slow down Time Lines and Time Words to 50–100% and capture the next timing with Shift+Space. Taps stay on the original song timeline.
+
 ## 0.17.0
 
 - AI Sync prefers an isolated lead vocal and rechecks likely drift with local alignment. It keeps uncertain cues flagged for review.

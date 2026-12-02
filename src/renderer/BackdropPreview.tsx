@@ -1,8 +1,8 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import { useEffect, useRef, useState } from 'react';
 
-export function BackdropPreview({ url, motion, looping, position, playing, onError }: {
-  url: string; motion: boolean; looping: boolean; position: number; playing: boolean; onError(message: string): void;
+export function BackdropPreview({ url, motion, looping, position, playing, rate = 1, onError }: {
+  url: string; motion: boolean; looping: boolean; position: number; playing: boolean; rate?: number; onError(message: string): void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [duration, setDuration] = useState(0);
@@ -12,12 +12,13 @@ export function BackdropPreview({ url, motion, looping, position, playing, onErr
     const player = video.current;
     if (!player || !duration) return;
     if (finished) { player.pause(); return; }
+    if (player.playbackRate !== rate) player.playbackRate = rate;
     const target = looping ? position % duration : Math.min(position, duration);
     const drift = Math.abs(player.currentTime - target);
     if (drift > (playing ? .2 : .025)) player.currentTime = target;
     if (playing && player.paused) void player.play().catch(() => { /* Wait for a decoded frame. */ });
     else if (!playing && !player.paused) player.pause();
-  }, [url, position, playing, looping, duration, finished]);
+  }, [url, position, playing, rate, looping, duration, finished]);
 
   return motion ? <video ref={video} src={url} muted playsInline loop={looping} preload="auto" aria-hidden="true" hidden={finished}
     onLoadedMetadata={event => {

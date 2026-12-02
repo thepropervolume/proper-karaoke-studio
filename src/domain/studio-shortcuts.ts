@@ -61,7 +61,7 @@ export const DEFAULT_STUDIO_SHORTCUTS: StudioShortcuts = {
   'split-words': [],
   'time-lines': ['Alt+KeyL'],
   'time-words': ['Alt+KeyW'],
-  'tap-timing': ['Space'],
+  'tap-timing': ['Shift+Space'],
   'undo-timing': ['Control+KeyZ', 'Meta+KeyZ'],
   'redo-timing': ['Control+KeyY', 'Control+Shift+KeyZ', 'Shift+Meta+KeyZ'],
   'cancel-timing': ['Escape'],
@@ -97,7 +97,7 @@ export function canonicalStudioShortcut(value: unknown): string {
   return [...modifiers.filter(modifier => parts.includes(modifier)), code].join('+');
 }
 
-/** Explicit bindings win over newly added defaults. Timing and editing are exclusive scopes. */
+/** Explicit bindings win over defaults. Timing actions take priority over playback during a capture. */
 export function parseStudioShortcuts(value: unknown): StudioShortcuts {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Keyboard shortcuts must be a JSON object.');
   const input = value as Record<string, unknown>;
@@ -144,9 +144,14 @@ export function studioShortcutForEvent(shortcuts: StudioShortcuts, event: Keyboa
     if ((event.ctrlKey || event.metaKey) && !event.altKey && /^Key[ACVXYZ]$/.test(event.code)) return null;
     if (/^(?:Arrow|Home|End|Delete|Backspace|Insert)/.test(event.code)) return null;
   }
-  if (!event.ctrlKey && !event.metaKey && !event.altKey && /^(?:Space|Enter|NumpadEnter|Arrow|Home|End)/.test(event.code)
-    && target?.closest?.('button, a[href], summary, [role="slider"], [role="separator"], [role="menuitem"]')) return null;
   const binding = bindingFromStudioEvent(event);
+  if (!binding) return null;
   const scope = timing ? 'timing' : 'editor';
-  return binding ? STUDIO_SHORTCUT_ACTIONS.find(action => action.scope === scope && shortcuts[action.id].includes(binding))?.id ?? null : null;
+  const action = STUDIO_SHORTCUT_ACTIONS.find(action => action.scope === scope && shortcuts[action.id].includes(binding))?.id
+    ?? (timing && shortcuts['play-pause'].includes(binding) ? 'play-pause' : null);
+  // Shift+Space must mark a cue even when the button that started timing still has focus.
+  const capture = action === 'tap-timing' && binding === 'Shift+Space';
+  if (!capture && !event.ctrlKey && !event.metaKey && !event.altKey && /^(?:Space|Enter|NumpadEnter|Arrow|Home|End)/.test(event.code)
+    && target?.closest?.('button, a[href], summary, [role="slider"], [role="separator"], [role="menuitem"]')) return null;
+  return action;
 }

@@ -4,10 +4,13 @@ const { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require('
 const { dirname } = require('node:path');
 const { DEFAULT_STUDIO_SHORTCUTS, parseStudioShortcuts } = require('../domain/studio-shortcuts.ts');
 
+const serialize = value => JSON.stringify(value, null, 2) + '\n';
+const previousFactoryFile = serialize({ ...DEFAULT_STUDIO_SHORTCUTS, 'tap-timing': ['Space'] });
+
 function ensureJsonFile(file, value) {
   mkdirSync(dirname(file), { recursive: true });
   try {
-    writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    writeFileSync(file, serialize(value), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
@@ -15,15 +18,22 @@ function ensureJsonFile(file, value) {
 
 function readShortcuts(file) {
   ensureJsonFile(file, DEFAULT_STUDIO_SHORTCUTS);
-  return parseStudioShortcuts(JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')));
+  const contents = readFileSync(file, 'utf8');
+  // Legacy files contained all defaults. Only an untouched factory file can safely migrate.
+  if (contents === previousFactoryFile) return writeShortcuts(file, DEFAULT_STUDIO_SHORTCUTS);
+  return parseStudioShortcuts(JSON.parse(contents.replace(/^\uFEFF/, '')));
 }
 
 function writeShortcuts(file, input) {
   const value = parseStudioShortcuts(input);
+  const overrides = Object.fromEntries(Object.entries(value).filter(([id, bindings]) => {
+    const defaults = DEFAULT_STUDIO_SHORTCUTS[id];
+    return bindings.length !== defaults.length || bindings.some((binding, index) => binding !== defaults[index]);
+  }));
   mkdirSync(dirname(file), { recursive: true });
   const temporary = file + '.' + randomUUID() + '.tmp';
   try {
-    writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    writeFileSync(temporary, serialize(overrides), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     renameSync(temporary, file);
   } finally { rmSync(temporary, { force: true }); }
   return value;

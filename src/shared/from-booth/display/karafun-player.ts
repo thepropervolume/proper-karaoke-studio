@@ -20,14 +20,14 @@ export type KaraFunPlayerEvent =
 type DecodedAudio = Pick<AudioBuffer, 'duration' | 'length' | 'numberOfChannels'> & Partial<Pick<AudioBuffer, 'getChannelData'>>;
 // These narrow ports also let the timing tests run without a physical audio device.
 type Gain = { gain: { value: number; cancelAndHoldAtTime?(time: number): unknown; linearRampToValueAtTime?(value: number, time: number): unknown }; connect(destination: any): unknown; disconnect(): void };
-type Source = { buffer: DecodedAudio | null; onended: (() => void) | null; connect(destination: any): unknown; start(when: number, offset: number): void; stop(): void; disconnect(): void };
+type Source = { buffer: DecodedAudio | null; playbackRate: Pick<AudioParam, 'value' | 'setValueAtTime'>; onended: (() => void) | null; connect(destination: any): unknown; start(when: number, offset: number): void; stop(): void; disconnect(): void };
 export type KaraFunAudioContext = {
   readonly currentTime: number; readonly state: string; readonly destination: unknown;
   createGain(): Gain; createBufferSource(): Source; decodeAudioData(data: ArrayBuffer): Promise<DecodedAudio>;
   resume(): Promise<void>; close(): Promise<void>; setSinkId?: (id: string) => Promise<void>;
 };
 type LoadedStem = { input: KaraFunStemSource; buffer: DecodedAudio };
-type Current = KaraFunPlayerSnapshot & { savedPosition: number; anchor: number; outputId: string; signature: string; stems: LoadedStem[]; stemIds: Set<number> };
+type Current = KaraFunPlayerSnapshot & { savedPosition: number; anchor: number; rate: number; outputId: string; signature: string; stems: LoadedStem[]; stemIds: Set<number> };
 export type KaraFunPlayerOptions = {
   onEvent(event: KaraFunPlayerEvent): void;
   createContext?: () => KaraFunAudioContext;
@@ -126,7 +126,7 @@ export class KaraFunPlayer {
   private matches(generation: string): Current | null { return this.current?.generation === generation ? this.current : null; }
   private position(current: Current): number {
     return Math.min(current.duration, Math.max(0, current.savedPosition +
-      (current.status === 'playing' ? Math.max(0, (this.context?.currentTime ?? current.anchor) - current.anchor) : 0)));
+      (current.status === 'playing' ? Math.max(0, (this.context?.currentTime ?? current.anchor) - current.anchor) * current.rate : 0)));
   }
   private applyVolume(): void { if (this.master) this.master.gain.value = this.muted ? 0 : this.volume; }
   private report(): void {
@@ -197,7 +197,7 @@ export class KaraFunPlayer {
       if (input.mix[role] !== undefined) this.mix[role] = level(input.mix[role]!);
     }
     const current: Current = { generation: input.generation, status: 'loading', position: 0,
-      savedPosition: input.position ?? 0, anchor: 0, duration: input.durationSeconds, ready: false,
+      savedPosition: input.position ?? 0, anchor: 0, rate: 1, duration: input.durationSeconds, ready: false,
       outputBlocked: false, outputRevision: 0, outputId: input.outputId, signature, stems: [], stemIds: ids };
     this.current = current;
     let decodedBytes = 0, encodedBytes = 0;
@@ -269,6 +269,7 @@ export class KaraFunPlayer {
         if (stem.buffer.duration <= current.savedPosition) continue;
         const gain = context.createGain(), source = context.createBufferSource();
         gain.gain.value = this.stemVolumes[stem.input.id] ?? this.mix[stem.input.role]; source.buffer = stem.buffer;
+        source.playbackRate.value = current.rate;
         source.connect(gain); gain.connect(this.master);
         const node = { source, gain, role: stem.input.role, id: stem.input.id }; this.nodes.push(node);
         source.onended = () => { if (this.current === current && this.nodes.includes(node)) this.tick(); };
@@ -297,6 +298,23 @@ export class KaraFunPlayer {
     // offset while retaining decoded buffers and the performance identity.
     this.pause(generation); current.savedPosition = position; current.status = 'paused'; this.report();
     return playing && !current.outputBlocked ? this.play(generation) : true;
+  }
+
+  /** Adapt the transport for timing practice. Seeks and reported positions stay in source seconds. */
+  setRate(generation: string, rate: number): boolean {
+    const current = this.matches(generation);
+    if (!current?.ready || !Number.isFinite(rate) || rate < 0.5 || rate > 1) return false;
+    if (current.rate === rate) return true;
+    if (current.status === 'playing') {
+      // Rebase with the old rate first. A change before the scheduled start
+      // must still use the same future start time for every stem.
+      current.savedPosition = this.position(current);
+      current.anchor = Math.max(this.context?.currentTime ?? 0, current.anchor);
+      for (const { source } of this.nodes) source.playbackRate.setValueAtTime(rate, current.anchor);
+    }
+    current.rate = rate;
+    this.report();
+    return true;
   }
 
   setVolume(generation: string, volume: number): void { if (this.matches(generation) && Number.isFinite(volume)) { this.volume = level(volume); this.applyVolume(); } }

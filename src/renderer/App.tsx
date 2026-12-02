@@ -10,6 +10,7 @@ import { separatedStemRole } from '../domain/separated-stem-role';
 import { parseLyricsFile, toAss, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
 import { formatLyricText, MAXIMUM_LYRIC_TEXT_BYTES, readLyricVersions, type LyricFormatOptions, type LyricVersion } from '../domain/lyric-format';
 import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-alignment';
+import { alignmentReviewCues, pruneAlignmentReview, reviewAuditionSpan, updateAlignmentReview, type AlignmentReview } from '../domain/alignment-review';
 import { chooseAlignmentStem, isIsolatedAlignmentStem } from '../domain/alignment-source';
 import { contiguousCueSelection, cueFromPlayhead, type LyricSyncSelection } from '../domain/lyric-sync-scope';
 import { alignmentEngines } from '../domain/alignment-engines';
@@ -78,6 +79,24 @@ function IconButton({ icon, label, hint = label, onClick, disabled, className = 
     disabled={disabled} onClick={onClick}><StudioIcon name={icon} /></button>;
 }
 
+const timingSpeeds = [1, 0.85, 0.75, 0.6, 0.5] as const;
+type TimingSpeed = typeof timingSpeeds[number];
+
+function TimingSpeedSelect({ value, disabled, onChange }: {
+  value: TimingSpeed; disabled?: boolean; onChange(value: TimingSpeed): void;
+}) {
+  return <label className="timing-speed-control" data-tip="Slow down preview audio while capturing lyric timing. Cue timestamps follow the original song.">
+    <span>Timing speed</span>
+    <select aria-label="Timing speed" value={value} disabled={disabled}
+      onChange={event => {
+        const speed = timingSpeeds.find(option => option === Number(event.target.value));
+        if (speed !== undefined) onChange(speed);
+      }}>
+      {timingSpeeds.map(speed => <option key={speed} value={speed}>{Math.round(speed * 100)}%</option>)}
+    </select>
+  </label>;
+}
+
 async function mediaDuration(url: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const audio = new Audio();
@@ -103,6 +122,8 @@ async function mediaDuration(url: string): Promise<number> {
 export function App() {
   const player = useRef<KaraokePlayer | null>(null), generation = useRef('');
   const timingSessionRef = useRef<TimingSession | null>(null);
+  const captureBar = useRef<HTMLDivElement>(null);
+  const [timingSpeed, setTimingSpeed] = useState<TimingSpeed>(1);
   const linesRef = useRef<LyricLine[]>([]);
   const canvas = useRef<HTMLCanvasElement | null>(null), stemRef = useRef<StudioStem[]>([]);
   const [stems, setStems] = useState<StudioStem[]>([]);
@@ -126,6 +147,11 @@ export function App() {
   const alignmentSources = useMemo(() => stems.filter(stem => stem.path && stem.url), [stems]);
   const alignmentSource = chooseAlignmentStem(alignmentSources, alignmentStemOverride);
   const [lines, setLines] = useState<LyricLine[]>([]);
+  const [alignmentReview, setAlignmentReview] = useState<AlignmentReview>(() => new Map());
+  const reviewCues = useMemo(() => alignmentReviewCues(lines, alignmentReview), [lines, alignmentReview]);
+  const reviewPanelRef = useRef<HTMLElement>(null);
+  const reviewAudition = useRef<{ line: LyricLine; generation: string; timer?: number } | null>(null);
+  const [auditionedCueId, setAuditionedCueId] = useState<string>();
   const [title, setTitle] = useState(''), [artist, setArtist] = useState('');
   const [position, setPosition] = useState(0), [duration, setDuration] = useState(0);
   const [waveform, setWaveform] = useState<{ peaks: Float32Array; duration: number } | null>(null);
@@ -209,6 +235,15 @@ export function App() {
     countInFrame.current = null;
     setCountIn(null);
   }, []);
+  const cancelReviewAudition = useCallback(() => {
+    const audition = reviewAudition.current;
+    if (!audition) return false;
+    reviewAudition.current = null;
+    window.clearTimeout(audition.timer);
+    player.current?.pause(audition.generation);
+    setAuditionedCueId(undefined);
+    return true;
+  }, []);
   useEffect(() => {
     player.current = new KaraokePlayer({ onEvent(event: KaraokePlayerEvent) {
       if (event.generation !== generation.current) return;
@@ -228,6 +263,8 @@ export function App() {
     }, 150);
     return () => {
       if (countInFrame.current !== null) cancelAnimationFrame(countInFrame.current);
+      window.clearTimeout(reviewAudition.current?.timer);
+      reviewAudition.current = null;
       window.clearInterval(timer);
       void player.current?.dispose();
       for (const stem of stemRef.current) if (stem.file) URL.revokeObjectURL(stem.url);
@@ -240,13 +277,22 @@ export function App() {
     setSeparationProgress(current => current ? { ...progress, started: current.started } : current);
   }), []);
   useEffect(() => { linesRef.current = lines; }, [lines]);
+  useEffect(() => {
+    // Manual timing remains reversible until Finish. A canceled session restores the original cue objects.
+    if (!timing) setAlignmentReview(current => pruneAlignmentReview(lines, current));
+    if (reviewAudition.current && !lines.includes(reviewAudition.current.line)) cancelReviewAudition();
+  }, [lines, timing, cancelReviewAudition]);
   useLayoutEffect(() => {
     const inspector = inspectorRef.current;
     const row = timelineCueRef.current;
     if (!inspector || !row) return;
     // Wait until the workspace and its expanded timing fields have been rendered.
-    inspector.scrollTop += row.getBoundingClientRect().top - inspector.getBoundingClientRect().top;
+    const reviewInset = reviewPanelRef.current ? reviewPanelRef.current.offsetHeight + 8 : 0;
+    inspector.scrollTop += row.getBoundingClientRect().top - inspector.getBoundingClientRect().top - reviewInset;
   }, [timelineCue]);
+  useLayoutEffect(() => {
+    if (timing) captureBar.current?.focus({ preventScroll: true });
+  }, [timing]);
   const renderTiming = useMemo(() => toRenderTiming(lines, duration, lyricStyle), [lines, duration, lyricStyle]);
   const videoPreviewLines = useMemo(() => {
     const offset = Number(lyricOffset);
@@ -294,6 +340,7 @@ export function App() {
 
   const loadStems = useCallback(async (next: StudioStem[], projectDuration?: number, preservePosition = false) => {
     const previousPosition = preservePosition ? player.current?.snapshot()?.position ?? 0 : 0;
+    cancelReviewAudition();
     cancelCountIn();
     player.current?.stop();
     setWaveform(null);
@@ -328,7 +375,7 @@ export function App() {
       if (generation.current !== id) return;
       setError(cause instanceof Error ? cause.message : String(cause)); setStatus('Could not prepare the audio.');
     }
-  }, [cancelCountIn, volume]);
+  }, [cancelCountIn, cancelReviewAudition, volume]);
 
   const applyProject = useCallback(async ({ project, origin, lyricsDraft: draft }: StudioRecoveryDraft, restored = false) => {
     lyricFileRequest.current++;
@@ -362,6 +409,7 @@ export function App() {
     setTitle(project.title);
     setArtist(project.artist);
     setLines(project.lyrics);
+    setAlignmentReview(new Map());
     setWordTimingDrafts(project.wordTimingDrafts ?? {});
     setSelectedCueId(undefined);
     setSyncSectionOpen(false);
@@ -484,6 +532,7 @@ export function App() {
     void loadStems(stemRef.current.filter(stem => stem.id !== id));
   };
   const togglePlay = async () => {
+    if (cancelReviewAudition()) return;
     if (countInFrame.current !== null) {
       cancelAnimationFrame(countInFrame.current);
       countInFrame.current = null;
@@ -533,11 +582,13 @@ export function App() {
         await preview.prime(id);
         return;
       }
+      preview.setRate(id, timingSessionRef.current ? timingSpeed : 1);
       await preview.play(id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
   const seek = (next: number) => {
     if (!Number.isFinite(next)) return;
+    cancelReviewAudition();
     cancelCountIn();
     const time = Math.min(Math.max(0, next), previewDuration);
     if (generation.current) void player.current?.seek(generation.current, time);
@@ -598,7 +649,12 @@ export function App() {
     setTimingSession(session);
     if (session) setLines(session.frames[session.cursor].lines);
   };
+  const changeTimingSpeed = (speed: TimingSpeed) => {
+    setTimingSpeed(speed);
+    if (timingSessionRef.current && generation.current) player.current?.setRate(generation.current, speed);
+  };
   const beginTiming = async (mode: CaptureMode) => {
+    cancelReviewAudition();
     const preview = player.current;
     const snapshot = preview?.snapshot();
     if (timingSessionRef.current || busy || !preview || !snapshot?.ready || snapshot.generation !== generation.current || !lines.length) return;
@@ -612,12 +668,17 @@ export function App() {
     cancelCountIn();
     showTimingSession(session);
     try {
-      if (!(await preview.play(snapshot.generation)) && timingSessionRef.current === session) {
-        showTimingSession(null);
-        setError('Timing requires playable audio. Check the selected audio and try again.');
-      }
+      preview.setRate(snapshot.generation, timingSpeed);
+      if (await preview.play(snapshot.generation)) return;
+      if (timingSessionRef.current !== session) return;
+      showTimingSession(null);
+      preview.setRate(snapshot.generation, 1);
+      setError('Timing requires playable audio. Check the selected audio and try again.');
     } catch (cause) {
-      if (timingSessionRef.current === session) showTimingSession(null);
+      if (timingSessionRef.current === session) {
+        showTimingSession(null);
+        preview.setRate(snapshot.generation, 1);
+      }
       setError(preferenceError(cause));
     }
   };
@@ -634,6 +695,7 @@ export function App() {
     const isolatedVocal = isIsolatedAlignmentStem(source);
     const discoverLeadForProject = !alignmentStemOverride && !isolatedVocal ? openedProject?.file : undefined;
     const lyricsAtStart = JSON.stringify(lines);
+    cancelReviewAudition();
     setBusy(true); setError(''); setStatus('Preparing ' + aligner.label + '…');
     const stopProgress = window.studio.onAlignmentProgress(progress => setStatus(progress.message));
     try {
@@ -654,24 +716,17 @@ export function App() {
       const syncedIds = new Set(selected.map(line => line.id));
       setWordTimingDrafts(current => Object.fromEntries(Object.entries(current).filter(([id]) => !syncedIds.has(id))));
       if (!scope) setDuration(Math.max(duration, result.duration));
-      const review = alignmentLinesToReview(alignedLines, result.reviewLineIndexes).map(index => index + first);
-      const startsOutOfOrder = scope && (
-        lines[first - 1]?.startSeconds > alignedLines[0].startSeconds
-        || lines[last]?.words.length > 0 && lines[last].startSeconds < alignedLines.at(-1)!.startSeconds
-      );
+      const review = new Set(alignmentLinesToReview(alignedLines, result.reviewLineIndexes));
+      if (scope && lines[first - 1]?.startSeconds > alignedLines[0].startSeconds) review.add(0);
+      if (scope && lines[last]?.words.length > 0 && lines[last].startSeconds < alignedLines.at(-1)!.startSeconds) review.add(alignedLines.length - 1);
+      setAlignmentReview(current => updateAlignmentReview(current, alignedLines, [...review]));
       const synchronized = scope
         ? (last === first + 1 ? `Synchronized cue ${first + 1}.` : `Synchronized cues ${first + 1}–${last}.`)
         : `Synchronized ${result.words.length} supplied lyric words.`;
       const summary = synchronized
         + (result.usedDiscoveredLead ? ' Used the project’s separated lead vocal.' : '')
         + (result.repairedLineCount ? ` Refined ${result.repairedLineCount} suspect ${result.repairedLineCount === 1 ? 'cue' : 'cues'}.` : '');
-      if (startsOutOfOrder) {
-        setStatus(summary + ' Check the cue immediately before or after this section for ordering.');
-      } else if (review.length) {
-        const shown = review.slice(0, 8).map(index => index + 1).join(', ');
-        const more = review.length > 8 ? ` and ${review.length - 8} more` : '';
-        setStatus(`${summary} Check ${review.length === 1 ? 'line' : 'lines'} ${shown}${more}.`);
-      } else setStatus(summary + ' Review the cues and adjust any mismatches.');
+      setStatus(summary + (review.size ? ` ${review.size === 1 ? 'One cue needs' : review.size + ' cues need'} timing review.` : ''));
     } catch (cause) {
       setError(preferenceError(cause));
       setStatus('Lyric synchronization did not finish. Existing lyric text and timing were kept.');
@@ -705,7 +760,10 @@ export function App() {
     const next = keepChanges ? completeTimingSession(session, currentPlayhead()) : session.frames[0].lines;
     setLines(next);
     if (keepChanges) setWordTimingDrafts(current => normalizeWordTimingDrafts(current, next));
-    if (generation.current) player.current?.pause(generation.current);
+    if (generation.current) {
+      player.current?.pause(generation.current);
+      player.current?.setRate(generation.current, 1);
+    }
     setPlaying(false);
     showTimingSession(null);
     setStatus(keepChanges ? 'Lyric timing saved.' : 'Timing canceled. Previous cues restored.');
@@ -727,6 +785,55 @@ export function App() {
     setWorkspace('lyrics');
     setWordsOpen(lineId, true);
     setTimelineCue({ id: lineId });
+  };
+  const jumpToReviewCue = (line: LyricLine) => {
+    if (busy || timingSessionRef.current) return;
+    const stoppedAudition = cancelReviewAudition();
+    if (!stoppedAudition && generation.current) player.current?.pause(generation.current);
+    revealTimelineCue(line.id);
+    seek(line.startSeconds);
+  };
+  const listenToReviewCue = async (line: LyricLine) => {
+    if (busy || timingSessionRef.current) return;
+    if (reviewAudition.current?.line === line) { cancelReviewAudition(); return; }
+    const preview = player.current;
+    const snapshot = preview?.snapshot();
+    if (!preview || !snapshot?.ready || snapshot.generation !== generation.current) return;
+    const { start, end } = reviewAuditionSpan(line, snapshot.duration);
+    if (end <= start) return;
+    cancelReviewAudition();
+    cancelCountIn();
+    preview.pause(snapshot.generation);
+    const audition: NonNullable<typeof reviewAudition.current> = { line, generation: snapshot.generation };
+    reviewAudition.current = audition;
+    setAuditionedCueId(line.id);
+    revealTimelineCue(line.id);
+    setError('');
+    try {
+      if (snapshot.outputBlocked && !await preview.recoverOutput(audition.generation, snapshot.outputRevision, '')) {
+        throw new Error('Audio output is unavailable. Check your system audio output and try Listen again.');
+      }
+      if (reviewAudition.current !== audition) return;
+      if (!(await preview.seek(audition.generation, start))) throw new Error('The audio around this cue could not be opened.');
+      if (reviewAudition.current !== audition) return;
+      if (!(await preview.play(audition.generation))) throw new Error('The audio preview could not start.');
+      if (reviewAudition.current !== audition) return;
+      const watch = () => {
+        if (reviewAudition.current !== audition) return;
+        const current = preview.snapshot();
+        if (current?.generation !== audition.generation || current.status !== 'playing' || current.position >= end) {
+          cancelReviewAudition();
+          return;
+        }
+        audition.timer = window.setTimeout(watch, 50);
+      };
+      watch();
+    } catch (cause) {
+      if (reviewAudition.current === audition) {
+        cancelReviewAudition();
+        setError(preferenceError(cause));
+      }
+    }
   };
   const splitCue = (lineId: string) => {
     if (timingSessionRef.current || busy || Object.hasOwn(wordTimingDrafts, lineId)) return;
@@ -1168,6 +1275,10 @@ export function App() {
   const selectedCue = lines.find(line => line.id === selectedCueId) ?? lines[activeCue];
   const canSyncLyrics = Boolean(lines.length && alignmentSource && settingsLoaded && !busy && !timing);
   const currentCueIndex = selectedCue ? lines.indexOf(selectedCue) : -1;
+  const activeReviewId = selectedCue && alignmentReview.get(selectedCue.id) === selectedCue ? selectedCue.id : '';
+  const previousReview = reviewCues.filter(({ index }) => index < currentCueIndex).at(-1);
+  const nextReview = reviewCues.find(({ index }) => index > currentCueIndex);
+  const canListenToReview = Boolean(player.current?.snapshot()?.ready && !busy && !timing);
   const selectedSyncScope = contiguousCueSelection(lines, cueSelection, currentCueIndex);
   const playheadCueIndex = cueFromPlayhead(lines, position);
   const syncCueToEnd = (index: number) => void alignLyrics({ startIndex: index, endIndex: lines.length - 1 });
@@ -1269,7 +1380,7 @@ export function App() {
           <div className="preview-stage" style={{ backgroundColor: lyricStyle.backgroundColor }} aria-label="Karaoke lyrics preview">
             {cdgPlayer ? <CdgPreview player={cdgPlayer} seconds={position} playing={playing} livePosition={livePosition} /> : <>
               {background?.url && <BackdropPreview key={background.url} url={background.url} motion={background.motion}
-                looping={backgroundLoop} position={position} playing={playing} onError={setError} />}
+                looping={backgroundLoop} position={position} playing={playing} rate={timing ? timingSpeed : 1} onError={setError} />}
               <canvas ref={canvas} />
               {!lines.length && !background?.url && <div className="preview-empty">
                 <StudioIcon name="display" />
@@ -1339,6 +1450,26 @@ export function App() {
             <div><div className="eyebrow">Lyric Editor</div><h2>Cue Sheet</h2></div>
             <span className="summary-pill">{lines.length} {lines.length === 1 ? 'cue' : 'cues'}</span>
           </div>
+          {reviewCues.length > 0 && <section ref={reviewPanelRef} className="sync-review" aria-label="AI Sync timing review">
+            <div className="row spaced">
+              <strong>Timing Review</strong>
+              <span className="summary-pill">{reviewCues.length} {reviewCues.length === 1 ? 'flagged cue' : 'flagged cues'}</span>
+            </div>
+            <div className="row sync-review-controls">
+              <select className="grow" aria-label="Flagged cue" value={activeReviewId} disabled={busy || timing}
+                onChange={event => {
+                  const cue = reviewCues.find(({ line }) => line.id === event.target.value);
+                  if (cue) jumpToReviewCue(cue.line);
+                }}>
+                <option value="">Choose a flagged cue</option>
+                {reviewCues.map(({ line, index }) => <option key={line.id} value={line.id}>{index + 1}. {line.text}</option>)}
+              </select>
+              <button type="button" aria-label="Previous flagged cue" disabled={busy || timing || !previousReview}
+                onClick={() => { if (previousReview) jumpToReviewCue(previousReview.line); }}>Previous</button>
+              <button type="button" aria-label="Next flagged cue" disabled={busy || timing || !nextReview}
+                onClick={() => { if (nextReview) jumpToReviewCue(nextReview.line); }}>Next</button>
+            </div>
+          </section>}
           <div className="toolbar inspector-actions">
             <button type="button" disabled={busy || timing} onClick={pickLyrics} data-tip={shortcutHint('Import a lyrics file', 'import-lyrics')}>
               <StudioIcon name="file" /> Import Lyrics
@@ -1402,6 +1533,7 @@ export function App() {
               <button type="button" data-tip={shortcutHint('Play from the current position and tap each word as it begins.', 'time-words')} disabled={!canStartTiming} onClick={() => void beginTiming('word')}>Time Words</button>
               <button type="button" aria-expanded={shiftOpen} aria-controls="shift-timings" disabled={!lines.length || busy || timing} onClick={() => setShiftOpen(value => !value)}>Shift Timings…</button>
             </div>
+            {!timing && <TimingSpeedSelect value={timingSpeed} disabled={busy} onChange={changeTimingSpeed} />}
             {syncSectionOpen && lines.length > 0 && <div className="stack sync-scopes" id="lyric-sync-section">
               <div className="toolbar">
                 <button type="button" disabled={!canSyncLyrics || !selectedSyncScope}
@@ -1444,6 +1576,7 @@ export function App() {
           {lines.length > 0 ? <div className="cue-sheet">
             <div className="cue-columns muted" aria-hidden="true"><span>Cue</span><span>Lyrics</span><span>Start / End</span></div>
             {lines.map((line, index) => {
+              const needsReview = alignmentReview.get(line.id) === line;
               const draft = Object.hasOwn(wordTimingDrafts, line.id) ? wordTimingDrafts[line.id] : undefined;
               const timingWords = timingTarget?.line === index && timingTarget.word !== undefined;
               const words = line.words.length ? line.words : timingWords ? timingSession?.prepared[index].words ?? []
@@ -1454,7 +1587,9 @@ export function App() {
               const canSyncSelection = Boolean(cueSelection.size > 1 && selectedSyncScope && cueSelection.has(line.id));
               return <article className={'cue-block' + ((timing ? index === timingTarget?.line : index === activeCue) ? ' active' : '')}
                 ref={timelineCue?.id === line.id ? timelineCueRef : undefined}
-                data-selected={selectedCue?.id === line.id} key={line.id} onFocusCapture={selectCue} onClick={selectCue}
+                aria-label={needsReview ? `Cue ${index + 1} needs timing review` : undefined}
+                data-review={needsReview || undefined} data-selected={selectedCue?.id === line.id}
+                key={line.id} onFocusCapture={selectCue} onClick={selectCue}
                 onContextMenu={event => {
                   const input = event.target instanceof HTMLInputElement ? event.target : null;
                   const textEditing = input?.classList.contains('cue-text') === true;
@@ -1488,6 +1623,14 @@ export function App() {
                     onChange={event => updateLine(line.id, { [field]: event.target.valueAsNumber })}
                     onContextMenu={event => void timingFieldMenu(event, time => updateLine(line.id, { [field]: time }), split)} />)}
                 </div>
+                {needsReview && <div className="cue-review-actions toolbar">
+                  <span className="cue-review-badge">Check timing</span>
+                  <button type="button" aria-label={auditionedCueId === line.id ? `Stop listening to cue ${index + 1}` : `Listen to cue ${index + 1}`}
+                    disabled={!canListenToReview} data-tip="Hear this cue with the audio immediately around it."
+                    onClick={() => void listenToReviewCue(line)}>{auditionedCueId === line.id ? 'Stop Listening' : 'Listen'}</button>
+                  <button type="button" aria-label={`Re-sync cue ${index + 1}`} disabled={!canSyncLyrics}
+                    onClick={() => void alignLyrics({ startIndex: index, endIndex: index })}>Re-sync Cue</button>
+                </div>}
                 {canSplit && selectedCue?.id === line.id && <button type="button" className="split-cue-words small-button"
                   data-tip="Create timings for the words and slash-delimited parts in this line. Without a known duration, the timing fields start blank."
                   onClick={splitSelectedCue}>Split Line into Word Timings</button>}
@@ -1563,11 +1706,13 @@ export function App() {
         {separationProgress && <StemSeparationProgress job={separationProgress} />}
         {waveform && <WaveformTimeline overview={waveform} duration={previewDuration} position={position} lines={lines}
           disabled={busy || timing} seek={seek} moveCue={moveCue} onCueSelection={revealTimelineCue} appearance={appearance.theme + ':' + appearance.accent} />}
-        {timingSession && <div className="capture-bar row">
+        {timingSession && <div ref={captureBar} className="capture-bar row" role="group" aria-label="Manual lyric timing" tabIndex={-1}>
           <span className="status-dot live" aria-hidden="true" />
           <span className="grow">Capturing {timingSession.mode} timing</span>
+          <TimingSpeedSelect value={timingSpeed} onChange={changeTimingSpeed} />
           <button type="button" className="primary" onClick={tapTiming} disabled={!timingTarget} data-tip={shortcutHint('Mark the next cue at the playhead', 'tap-timing')}>
             {'Tap ' + (timingSession.mode === 'word' ? 'Word' : 'Line') + ' · ' + Math.min(timingSession.cursor + 1, timingSession.targets.length) + '/' + timingSession.targets.length}
+            {studioShortcutHint(shortcuts, 'tap-timing') && <kbd>{studioShortcutHint(shortcuts, 'tap-timing')}</kbd>}
           </button>
           <button type="button" disabled={timingSession.cursor === 0} data-tip={shortcutHint('Restore the cues from before the last tap.', 'undo-timing')} onClick={undoTiming}>Undo</button>
           <button type="button" disabled={timingSession.cursor + 1 >= timingSession.frames.length} data-tip={shortcutHint('Restore the timing from the next undone tap.', 'redo-timing')} onClick={redoTiming}>Redo</button>
