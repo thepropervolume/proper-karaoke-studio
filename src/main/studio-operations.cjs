@@ -436,9 +436,9 @@ async function exportVideo(input, destination, overwrite = true) {
     const songDelay = Math.round(timeline.audioStart * 1000);
     filters.push(stemMix + (songDelay ? ',adelay=' + songDelay + ':all=1' : '') + ',apad=whole_dur=' + decimal(timeline.duration) + '[songAudio]');
     filters.push('[songAudio]' + render.audio.map(label => '[' + label + ']').join('') + 'amix=inputs=' + (render.audio.length + 1) + ':normalize=0:duration=longest,alimiter=limit=0.95:latency=1[mix]');
-    // FFmpeg 9.1 can stall at a silence-to-song boundary with AAC's default coder at 192 kb/s.
+    // Keep the previous AAC coder: FFmpeg 9.1's NMR default can stall at a silence-to-song boundary.
     args.push('-filter_complex', filters.join(';'), '-map', '[' + render.video + ']', '-map', '[mix]', '-t', decimal(timeline.duration),
-      '-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k',
+      '-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-aac_coder', 'twoloop', '-b:a', '192k',
       '-movflags', '+faststart', '-metadata', 'title=' + title,
       '-metadata', 'artist=' + artist, '-f', 'mp4');
     return await writeOutput(destination, overwrite, temporaryFile => spawnTool(executable, [...args, temporaryFile], 'FFmpeg', { cwd: tempDir }));
