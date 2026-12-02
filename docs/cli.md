@@ -52,7 +52,7 @@ With `--lyrics`, alignment can create the named project after it succeeds. For a
 
 Project commands use `studio.tpv.json` in the current directory unless you supply `--project <file>`. The file contains track metadata, cue and word timings, media paths, per-stem gain and roles, and visual settings. Select **Open Project** in KaraStudio to edit it visually. You can also run `tpv-karastudio project open --project <file>` to launch the editor. If KaraStudio is installed separately, pass `--app <desktop-executable>`.
 
-The project references the original media files. Use a TPV kit to package the stems and lyrics. Desktop saves and CLI edits check whether someone else changed the project since it was read. If a save reports a newer revision, reopen the project or use **Save As** to keep a separate copy.
+Projects store nearby and same-Dropbox media as relative references. KaraStudio saves custom fonts from other locations in a sibling project assets folder. Use a TPV kit to package the stems, lyrics, and referenced assets for transfer. Desktop saves and CLI edits check whether someone else changed the project since it was read. If a save reports a newer revision, reopen the project or use **Save As** to keep a separate copy.
 
     tpv-karastudio project init --title "Song Title" --artist "Artist Name"
     tpv-karastudio stems add "Original Song.mp3" --role lead

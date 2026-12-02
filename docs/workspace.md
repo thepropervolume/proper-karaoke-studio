@@ -25,6 +25,12 @@ KaraStudio uses Booth’s navigation rail, application mark, appearance colors, 
 - Use **File** to open, save, or export a project. **File → Export As** offers MP4, TPV kit, lyric files, authored CD+G, and the original CD+G when it is attached. Open **Edit → Preferences** for workflows and integrations. **Window → Toggle Full Screen** fills the display.
 - Use **File → Open Recent** to reopen any of the last 10 projects you opened or saved on this computer. **Clear Recent Projects** removes the list and keeps the project files.
 
+## Move a project to another computer
+
+Keep the project, its sibling `.tpv.json.stems` and `.tpv.json.assets` folders, and the referenced files together. KaraStudio stores nearby files and assets in the same Dropbox tree using relative paths, so their folder structure can be the same even when the Dropbox root changes. Custom fonts that live elsewhere on the computer are saved beside the project. Use a TPV kit to package a project whose media lives in several locations.
+
+When an older project opens, KaraStudio looks for matching Dropbox paths, project companion folders, and exact copies of managed fonts. If a file is unavailable, use **Review Files → Locate** and save the project to keep the replacement linked. The original reference is kept until you choose a replacement. Preview uses an included font for any unavailable custom face.
+
 In **Preferences**, **Save Session Settings** applies changes until KaraStudio closes. Open its caret menu and choose **Save as Default Settings** to reuse them at the next launch. Individual Reset buttons restore saved defaults. Use **Restore Factory Settings** to bring back the shipped values, then choose a save scope.
 
 Use **Help → Documentation** to open the bundled guides. **Help → Keyboard Shortcuts** opens the preferences for assigning shortcuts and opening the JSON files. [Keyboard shortcut guide](keyboard-shortcuts.md)

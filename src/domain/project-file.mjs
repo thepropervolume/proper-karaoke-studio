@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { link, open, readFile, rename, rm } from 'node:fs/promises';
+import { link, lstat, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { normalizeLyricStyle } from './lyric-style.ts';
 import { normalizeWordTimingDrafts } from './manual-timing.ts';
 import { savedLyricTimingText } from './lyric-timing-text.ts';
 import { normalizeVideoPresentation } from './video-presentation.ts';
+import { projectMediaPath, resolveProjectMedia } from './project-media.mjs';
+import { portableProjectMedia } from './project-portability.mjs';
 
 export const projectSchema = 'com.thepropervolume.karaoke-studio';
 export const stemRoles = ['instrumental', 'lead', 'backing', 'other'];
@@ -62,7 +64,7 @@ export function validateProject(input, projectPath) {
     throw new Error('A KaraStudio project must contain stems and lyrics arrays.');
   }
   const folder = dirname(resolve(projectPath));
-  const mediaPath = (entry, label) => resolve(folder, string(entry, label));
+  const mediaPath = (entry, label) => projectMediaPath(string(entry, label), folder);
   const stems = value.stems.map((stem, index) => {
     const label = `Stem ${index + 1}`;
     object(stem, label);
@@ -120,7 +122,7 @@ export function validateProject(input, projectPath) {
   };
 }
 
-export async function loadProject(file) {
+export async function loadProject(file, mediaOptions) {
   const projectPath = resolve(file);
   let contents;
   try {
@@ -137,7 +139,7 @@ export async function loadProject(file) {
   } catch (error) {
     throw new Error(`Invalid JSON in project file: ${projectPath}`, { cause: error });
   }
-  const project = validateProject(value, projectPath);
+  const project = await resolveProjectMedia(validateProject(value, projectPath), projectPath, mediaOptions);
   revisions.set(project, digest(contents));
   return project;
 }
@@ -145,7 +147,6 @@ export async function loadProject(file) {
 export async function saveProject(file, input, { createOnly = false, expectedRevision } = {}) {
   const projectPath = resolve(file);
   const project = validateProject(input, projectPath);
-  const contents = JSON.stringify(project, null, 2) + '\n';
   const lockPath = projectPath + '.lock';
   const draft = resolve(dirname(projectPath), `.${basename(projectPath)}.${randomUUID()}.tmp`);
 
@@ -168,6 +169,16 @@ export async function saveProject(file, input, { createOnly = false, expectedRev
         throw new Error('The project changed on disk. Reload it and repeat the operation.');
       }
     }
+    if (createOnly) {
+      const existing = await lstat(projectPath).catch(error => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (existing) throw new Error(`Project already exists: ${projectPath}`);
+    }
+    const diskProject = await portableProjectMedia(project, projectPath);
+    const savedProject = validateProject(diskProject, projectPath);
+    const contents = JSON.stringify(diskProject, null, 2) + '\n';
     const handle = await open(draft, 'wx', 0o600);
     try {
       await handle.writeFile(contents, 'utf8');
@@ -185,8 +196,8 @@ export async function saveProject(file, input, { createOnly = false, expectedRev
     } else {
       await rename(draft, projectPath);
     }
-    revisions.set(project, digest(contents));
-    return project;
+    revisions.set(savedProject, digest(contents));
+    return savedProject;
   } finally {
     await lock.close().finally(() => rm(lockPath, { force: true }));
     await rm(draft, { force: true });

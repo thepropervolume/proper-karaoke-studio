@@ -1,5 +1,11 @@
 # What’s New in KaraStudio
 
+## 0.20.0
+
+- Open projects moved between Windows, Linux, and macOS. KaraStudio reconnects files inside a matching Dropbox folder and restores cached fonts by exact file hash.
+- Saved projects use relative paths for nearby and shared Dropbox files. Local-only custom fonts are saved in a project assets folder.
+- Use Review Files to locate unavailable audio, fonts, and video assets. Previews can use an included font while the custom face is unavailable.
+
 ## 0.19.0
 
 - Split a lyric word with a configurable marker, `|` by default, or suggest English syllables across a cue or song.

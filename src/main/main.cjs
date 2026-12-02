@@ -9,6 +9,7 @@ const { alignSmart } = require('./smart-alignment.cjs');
 const { findProjectLeadAudio } = require('./alignment-media.cjs');
 const { validateVoiceRecording } = require('../domain/voice-recording.ts');
 const { loadProject, projectRevision, saveProject } = require('../domain/project-file.mjs');
+const { resolveProjectMedia } = require('../domain/project-media.mjs');
 const { createRecoveryStore } = require('./recovery.cjs');
 const { importKit } = require('./kit-import.cjs');
 const { serveStudioMedia } = require('./media-protocol.cjs');
@@ -250,8 +251,9 @@ function presentProject(file, project) {
   if (mainWindow && !mainWindow.isDestroyed()) updateStudioMenu();
   return { file, project, revision: projectRevision(project) };
 }
+const projectMediaOptions = () => ({ fontRoots: [path.join(app.getPath('userData'), 'lyric-fonts')] });
 async function openProject(file) {
-  return presentProject(file, await loadProject(file));
+  return presentProject(file, await loadProject(file, projectMediaOptions()));
 }
 function createWindow({ checkForUpdates = false, startupSplash } = {}) {
   const recoveryDirectory = path.join(app.getPath('userData'), 'recovery');
@@ -424,7 +426,11 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('studio:recovery-update', (_event, draft) => recovery.update(draft));
   ipcMain.handle('studio:recovery-list', () => recovery.list());
-  ipcMain.handle('studio:recovery-load', (_event, id) => recovery.get(id));
+  handleEditor('studio:recovery-load', async (_event, id) => {
+    const draft = await recovery.get(id);
+    if (!draft?.origin) return draft;
+    return { ...draft, project: await resolveProjectMedia(draft.project, draft.origin.file, projectMediaOptions()) };
+  });
   ipcMain.handle('studio:recovery-discard', (_event, id) => recovery.discard(id));
   handleEditor('studio:initial-project', () => {
     const file = app.commandLine.getSwitchValue('studio-project');

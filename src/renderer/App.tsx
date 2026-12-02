@@ -39,6 +39,7 @@ import { BackdropPreview } from './BackdropPreview';
 import { VideoPresentationDialog, type PresentationAsset } from './VideoPresentationDialog';
 import { PreviewLogo, VideoPreview } from './VideoPreview';
 import { animationDuration, usePresentationUrl } from './video-media';
+import { ProjectFilesDialog, useProjectPreviewFont, type ProjectFileIssue } from './project-media';
 import { LyricFormatFields } from './LyricFormatFields';
 import { LyricLookup } from './LyricLookup';
 import { LyricSyncSection, type LyricSyncSectionValue } from './LyricSyncSection';
@@ -141,8 +142,6 @@ export function App() {
   const [lyricAppearanceOpen, setLyricAppearanceOpen] = useState(false);
   const [lyricStyle, setLyricStyle] = useState(defaultLyricStyle);
   const [freshLyricStyle, setFreshLyricStyle] = useState(defaultLyricStyle);
-  const [fontReady, setFontReady] = useState(0);
-  const [loadedCustomFont, setLoadedCustomFont] = useState('');
   const [draftOpen, setDraftOpen] = useState(true);
   const inspectorMaximum = inspectorMax(viewportWidth);
   const inspectorWidth = Math.min(inspectorMaximum, storedInspectorWidth);
@@ -200,6 +199,7 @@ export function App() {
   const [voiceRecorderOpen, setVoiceRecorderOpen] = useState(false);
   const [cdgPath, setCdgPath] = useState<string | null>(null);
   const [decodedCdg, setDecodedCdg] = useState<CdgPlayer | null>(null);
+  const cdgRelinkPicker = useRef<HTMLInputElement>(null);
   const [background, setBackground] = useState<{ url: string; path: string; motion: boolean } | null>(null);
   const [backgroundLoop, setBackgroundLoop] = useState(true);
   const [videoPresentationOpen, setVideoPresentationOpen] = useState(false);
@@ -208,10 +208,14 @@ export function App() {
   const [videoExportOptions, setVideoExportOptions] = useState<Pick<VideoExportOptions, 'resolution' | 'quality'>>(defaultVideoExportOptions);
   const [lyricOffset, setLyricOffset] = useState('0');
   const exportOptions = () => normalizeVideoExportOptions({ ...videoExportOptions, lyricOffsetMs: Number(lyricOffset) });
-  const presentationLogo = usePresentationUrl(videoPresentation.logo.path, 'logo');
-  const openingAnimation = usePresentationUrl(videoPresentation.openingAnimation.path, 'animation');
-  const closingAnimation = usePresentationUrl(videoPresentation.closingAnimation.path, 'animation');
-  const titleBackground = usePresentationUrl(videoPresentation.titleCard.backgroundSource === 'custom' ? videoPresentation.titleCard.backgroundPath : null, 'titleBackground');
+  const [assetRevision, setAssetRevision] = useState(0);
+  const [projectFilesOpen, setProjectFilesOpen] = useState(false);
+  const [projectFilesError, setProjectFilesError] = useState('');
+  const presentationLogo = usePresentationUrl(videoPresentation.logo.path, 'logo', assetRevision);
+  const openingAnimation = usePresentationUrl(videoPresentation.openingAnimation.path, 'animation', assetRevision);
+  const closingAnimation = usePresentationUrl(videoPresentation.closingAnimation.path, 'animation', assetRevision);
+  const titleBackgroundPath = videoPresentation.titleCard.backgroundSource === 'custom' ? videoPresentation.titleCard.backgroundPath : null;
+  const titleBackground = usePresentationUrl(titleBackgroundPath, 'titleBackground', assetRevision);
   const [openedProject, setOpenedProject] = useState<(StudioProjectOrigin & { snapshot: string | null }) | null>(null);
   const [projectTransition, setProjectTransition] = useState(true);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -305,26 +309,30 @@ export function App() {
   const previewDuration = duration || cdgPlayer?.durationSeconds || 0;
   const livePosition = useCallback(() => player.current?.snapshot()?.position, []);
   const customFontPath = lyricStyle.font === 'custom' ? lyricStyle.customFont?.path : undefined;
-  const builtinFont = lyricFonts[lyricStyle.font === 'custom' ? 'sans' : lyricStyle.font].family;
-  const previewFont = customFontPath && loadedCustomFont === customFontPath ? 'Studio Project Font' : builtinFont;
-  useEffect(() => {
-    let current = true;
-    let registered: FontFace | undefined;
-    if (customFontPath) {
-      void window.studio.registerLyricFont(customFontPath).then(async ({ url }) => {
-        const face = await new FontFace('Studio Project Font', 'url("' + url + '")', { weight: '700' }).load();
-        if (!current) return;
-        document.fonts.add(face);
-        registered = face;
-        setLoadedCustomFont(customFontPath);
-        setFontReady(value => value + 1);
-      }).catch(cause => { if (current) setError('Custom font preview unavailable. ' + preferenceError(cause)); });
-    } else {
-      void document.fonts.load(`700 24px "${builtinFont}"`)
-        .then(() => { if (current) setFontReady(value => value + 1); }).catch(() => {});
-    }
-    return () => { current = false; if (registered) document.fonts.delete(registered); };
-  }, [builtinFont, customFontPath]);
+  const lyricPreviewFont = useProjectPreviewFont(customFontPath, 'Studio Project Font',
+    lyricFonts[lyricStyle.font === 'custom' ? 'sans' : lyricStyle.font].family, assetRevision);
+  const previewFont = lyricPreviewFont.family;
+  const footerFontPath = videoPresentation.titleCard.footerFont === 'custom' ? videoPresentation.titleCard.footerCustomFont?.path : undefined;
+  const footerPreviewFont = useProjectPreviewFont(footerFontPath, 'KaraStudio Footer Font', lyricFonts.serif.family, assetRevision);
+  const projectFileIssues = useMemo(() => {
+    const result: ProjectFileIssue[] = stems.filter(stem => stem.path && !stem.url).map(stem => ({
+      id: 'audio-' + stem.id, kind: 'audio', stemId: stem.id, label: 'Audio stem · ' + stem.name, path: stem.path,
+    }));
+    const add = (kind: Exclude<ProjectFileIssue['kind'], 'audio'>, label: string, path?: string | null, fallback?: string) => {
+      if (path) result.push({ id: kind, kind, path, label, fallback });
+    };
+    if (!decodedCdg) add('cdg', 'CD+G graphics', cdgPath);
+    if (background && !background.url) add('songBackdrop', 'Song backdrop', background.path);
+    if (lyricPreviewFont.missing) add('lyricFont', 'Lyric font', customFontPath, 'Singer preview uses Liberation Sans.');
+    if (footerPreviewFont.missing) add('footerFont', 'Title footer font', footerFontPath, 'Video preview uses Liberation Serif for the footer.');
+    if (presentationLogo?.missing) add('logo', 'Overlay logo', videoPresentation.logo.path);
+    if (openingAnimation?.missing) add('openingAnimation', 'Opening animation', videoPresentation.openingAnimation.path);
+    if (closingAnimation?.missing) add('closingAnimation', 'Closing animation', videoPresentation.closingAnimation.path);
+    if (titleBackground?.missing) add('titleBackground', 'Title screen backdrop', titleBackgroundPath);
+    return result;
+  }, [stems, decodedCdg, cdgPath, background, lyricPreviewFont.missing, customFontPath, footerPreviewFont.missing, footerFontPath,
+    presentationLogo?.missing, openingAnimation?.missing, closingAnimation?.missing, titleBackground?.missing, titleBackgroundPath,
+    videoPresentation.logo.path, videoPresentation.openingAnimation.path, videoPresentation.closingAnimation.path]);
   useEffect(() => {
     const paint = () => {
       const layer = canvas.current;
@@ -339,7 +347,7 @@ export function App() {
     const observer = new ResizeObserver(paint);
     if (canvas.current) observer.observe(canvas.current);
     return () => observer.disconnect();
-  }, [renderTiming, position, countIn, previewFont, lyricStyle, fontReady]);
+  }, [renderTiming, position, countIn, previewFont, lyricStyle, lyricPreviewFont.status]);
 
   const loadStems = useCallback(async (next: StudioStem[], projectDuration?: number, preservePosition = false) => {
     const previousPosition = preservePosition ? player.current?.snapshot()?.position ?? 0 : 0;
@@ -373,7 +381,7 @@ export function App() {
       if (generation.current !== id) return;
       const reference = inputs.find(input => input.role === 'lead') ?? inputs[0];
       setWaveform(player.current?.waveform(id, reference.id) ?? null);
-      setStatus(next.length + ' stem' + (next.length === 1 ? '' : 's') + ' ready · ' + seconds(songDuration));
+      setStatus(inputs.length + ' stem' + (inputs.length === 1 ? '' : 's') + ' ready · ' + seconds(songDuration));
     } catch (cause) {
       if (generation.current !== id) return;
       setError(cause instanceof Error ? cause.message : String(cause)); setStatus('Could not prepare the audio.');
@@ -382,32 +390,16 @@ export function App() {
 
   const applyProject = useCallback(async ({ project, origin, lyricsDraft: draft }: StudioRecoveryDraft, restored = false) => {
     lyricFileRequest.current++;
-    const unavailable: string[] = [];
-    const register = async (path: string) => {
-      try { return await window.studio.registerMedia(path); }
-      catch (cause) {
-        if (!restored) throw cause;
-        unavailable.push(basename(path) ?? path);
-        return '';
-      }
-    };
-    // Register the new project's media before replacing the current editor state.
+    // Missing sources retain their project references and only the available stems enter playback.
     const media = await Promise.all(project.stems.map(async stem => ({
-      ...stem, url: await register(stem.path),
+      ...stem, url: await window.studio.registerMedia(stem.path).catch(() => ''),
     })));
-    let backdropError = '';
     const backdropPath = project.backgroundPath;
     const image = backdropPath ? await window.studio.registerBackground(backdropPath)
       .then(media => ({ path: backdropPath, ...media }))
-      .catch(cause => {
-        backdropError = preferenceError(cause);
-        return { path: backdropPath, url: '', motion: false };
-      }) : null;
+      .catch(() => ({ path: backdropPath, url: '', motion: false })) : null;
     const source = project.importedCdg ?? null;
-    const graphics = source ? await window.studio.readCdg(source).then(bytes => new CdgPlayer(bytes)).catch(() => {
-      unavailable.push(basename(source) ?? source);
-      return null;
-    }) : null;
+    const graphics = source ? await window.studio.readCdg(source).then(bytes => new CdgPlayer(bytes)).catch(() => null) : null;
     for (const stem of stemRef.current) if (stem.file) URL.revokeObjectURL(stem.url);
     setTitle(project.title);
     setArtist(project.artist);
@@ -437,11 +429,12 @@ export function App() {
     setBackground(image);
     setBackgroundLoop(project.backgroundLoop !== false);
     setVideoPresentation(normalizeVideoPresentation(project.videoPresentation));
-    await loadStems(media, project.durationSeconds || undefined);
+    setProjectFilesOpen(false);
+    setProjectFilesError('');
+    setAssetRevision(current => current + 1);
+    await loadStems(media, project.durationSeconds);
     setOpenedProject(origin ? { ...origin, snapshot: restored ? null : JSON.stringify(project) } : null);
     setStatus(restored ? 'Recovered unsaved changes.' : 'Opened ' + basename(origin?.file ?? 'Project') + '.');
-    if (unavailable.length) setError('Some source files are unavailable: ' + unavailable.join(', ') + '. Restore them to their original locations or replace them in the project.');
-    else if (backdropError) setError('Backdrop preview is unavailable. ' + backdropError);
   }, [loadStems]);
 
   const applyOpenedProject = useCallback(({ file, project, revision }: OpenedStudioProject) =>
@@ -1058,14 +1051,17 @@ export function App() {
         setSeparationProgress(null);
       });
   }, [separationResult, busy, timing, playing, voiceRecorderOpen, addLocalPaths]);
-  const chooseBackground = async () => {
+  const pickSongBackdrop = async () => {
     const path = await window.studio.chooseImageFile();
-    if (!path) return;
+    if (!path) return false;
+    const media = await window.studio.registerBackground(path);
+    setBackground({ ...media, path });
+    return true;
+  };
+  const chooseBackground = async () => {
     setBusy(true); setError('');
-    try {
-      const media = await window.studio.registerBackground(path);
-      setBackground({ ...media, path });
-    } catch (cause) { setError(preferenceError(cause)); }
+    try { await pickSongBackdrop(); }
+    catch (cause) { setError(preferenceError(cause)); }
     finally { setBusy(false); }
   };
   const choosePresentationAsset = async (asset: PresentationAsset) => {
@@ -1076,6 +1072,7 @@ export function App() {
       if (asset === 'titleBackground') {
         await window.studio.registerTitleBackdrop(path);
         setVideoPresentation(current => ({ ...current, titleCard: { ...current.titleCard, backgroundSource: 'custom', backgroundPath: path } }));
+        setAssetRevision(current => current + 1);
         return;
       }
       const url = await window.studio.registerPresentationMedia(path, asset === 'logo' ? 'logo' : 'animation');
@@ -1083,7 +1080,51 @@ export function App() {
       setVideoPresentation(current => normalizeVideoPresentation({
         ...current, [asset]: { ...current[asset], path, ...(asset === 'logo' ? {} : { duration: length }) },
       }));
+      setAssetRevision(current => current + 1);
     } catch (cause) { throw new Error(preferenceError(cause)); }
+  };
+  const relinkCdg = async (file: File) => {
+    if (busy || timing || separationJob.current) return;
+    setBusy(true); setProjectFilesError('');
+    try {
+      const path = window.studio.getPathForFile(file);
+      if (!path || !/\.cdg$/i.test(path)) throw new Error('Choose a local CD+G graphics file.');
+      const graphics = new CdgPlayer(await window.studio.readCdg(path));
+      setCdgPath(path);
+      setDecodedCdg(graphics);
+      setStatus('Located ' + file.name + '. Save the project to keep this file linked.');
+    } catch (cause) { setProjectFilesError(preferenceError(cause)); }
+    finally { setBusy(false); }
+  };
+  const locateProjectFile = async (issue: ProjectFileIssue) => {
+    if (busy || timing || separationJob.current) return;
+    setProjectFilesError('');
+    if (issue.kind === 'cdg') { cdgRelinkPicker.current?.click(); return; }
+    setBusy(true);
+    try {
+      if (issue.kind === 'audio') {
+        const paths = await window.studio.chooseAudioFiles();
+        if (!paths.length) return;
+        if (paths.length !== 1) throw new Error('Choose one replacement for this audio stem.');
+        const path = paths[0], url = await window.studio.registerMedia(path);
+        const durationSeconds = await mediaDuration(url);
+        const next = stemRef.current.map(stem => stem.id === issue.stemId ? { ...stem, path, url, durationSeconds } : stem);
+        await loadStems(next, Math.max(duration, durationSeconds), true);
+      } else if (issue.kind === 'songBackdrop') {
+        if (!await pickSongBackdrop()) return;
+      } else if (issue.kind === 'lyricFont' || issue.kind === 'footerFont') {
+        const font = await window.studio.addLyricFont();
+        if (!font) return;
+        if (issue.kind === 'lyricFont') setLyricStyle(current => ({ ...current, font: 'custom', customFont: font }));
+        else setVideoPresentation(current => ({
+          ...current, titleCard: { ...current.titleCard, footerFont: 'custom', footerCustomFont: font },
+        }));
+        setAssetRevision(current => current + 1);
+      } else {
+        await choosePresentationAsset(issue.kind);
+      }
+    } catch (cause) { setProjectFilesError(preferenceError(cause)); }
+    finally { setBusy(false); }
   };
   const showVideoPresentation = () => {
     cancelCountIn();
@@ -1172,13 +1213,22 @@ export function App() {
     try {
       const saved = await window.studio.saveProject(currentProject, saveAs ? undefined : openedProject ?? undefined);
       if (!saved) return;
+      setLyricStyle(normalizeLyricStyle(saved.project.lyricStyle));
+      setVideoPresentation(normalizeVideoPresentation(saved.project.videoPresentation));
       setOpenedProject({ file: saved.file, revision: saved.revision, snapshot: JSON.stringify(saved.project) });
       setStatus('Saved ' + basename(saved.file) + '.');
       return { file: saved.file, revision: saved.revision };
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
   };
+  const reviewFilesBeforeExport = (needs: (issue: ProjectFileIssue) => boolean) => {
+    if (!projectFileIssues.some(needs)) return false;
+    setProjectFilesError('Locate the files needed for this export, then try exporting again.');
+    setProjectFilesOpen(true);
+    return true;
+  };
   const exportKit = async () => {
+    if (reviewFilesBeforeExport(() => true)) return;
     setBusy(true); setError('');
     try {
       const kitProject = toPortableKitProject(currentProject);
@@ -1194,6 +1244,18 @@ export function App() {
   };
   const exportVideo = async () => {
     if (!stems.length) { setError('Import at least one audio stem to export a video.'); return; }
+    const useCdg = !lines.length && Boolean(cdgPath);
+    const card = videoPresentation.titleCard;
+    if (reviewFilesBeforeExport(issue => {
+      switch (issue.kind) {
+        case 'cdg': return useCdg;
+        case 'songBackdrop': return !useCdg || card.enabled && card.backgroundSource === 'song';
+        case 'lyricFont': return !useCdg || card.enabled;
+        case 'titleBackground': return card.enabled;
+        case 'footerFont': return card.enabled && Boolean(card.footer.trim());
+        default: return true;
+      }
+    })) return;
     setBusy(true); setError(''); setStatus('Rendering MP4 with FFmpeg…');
     try {
       const saved = await window.studio.exportVideo({
@@ -1210,6 +1272,7 @@ export function App() {
   };
   const exportCdg = async (original = false) => {
     if (original && !cdgPath) return;
+    if (reviewFilesBeforeExport(issue => issue.kind === (original ? 'cdg' : 'lyricFont'))) return;
     setBusy(true); setError('');
     try {
       const name = safeName(title);
@@ -1223,9 +1286,9 @@ export function App() {
     finally { setBusy(false); }
   };
 
-  const editorInert = projectTransition || recoveryOpen || voiceRecorderOpen || settingsOpen || appearanceOpen || lyricAppearanceOpen || videoPresentationOpen;
+  const editorInert = projectTransition || recoveryOpen || voiceRecorderOpen || settingsOpen || appearanceOpen || lyricAppearanceOpen || videoPresentationOpen || projectFilesOpen;
   const menuEnabled = !editorInert && !busy && !timing;
-  const helpEnabled = settingsLoaded && !projectTransition && !recoveryOpen && !voiceRecorderOpen && !appearanceOpen && !lyricAppearanceOpen && !videoPresentationOpen;
+  const helpEnabled = settingsLoaded && !projectTransition && !recoveryOpen && !voiceRecorderOpen && !appearanceOpen && !lyricAppearanceOpen && !videoPresentationOpen && !projectFilesOpen;
   const hasStems = stems.length > 0, hasLyrics = lines.length > 0, hasCdg = Boolean(cdgPath), canStyle = !cdgPlayer;
   const openPreferences = (section: StudioPreferenceSection = 'tools') => { setSettingsSection(section); setSettingsOpen(true); };
   const pickAudio = () => { void window.studio.chooseAudioFiles().then(addLocalPaths).catch(cause => setError(preferenceError(cause))); };
@@ -1355,6 +1418,11 @@ export function App() {
       if (file) void importLyrics(file);
       event.currentTarget.value = '';
     }} />
+    <input ref={cdgRelinkPicker} type="file" aria-label="Locate CD+G graphics" accept=".cdg" hidden onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      if (file) void relinkCdg(file);
+      event.currentTarget.value = '';
+    }} />
     <header className="topbar" inert={editorInert}>
       <div className="studio-brand" role="img" aria-label="KaraStudio">
         <img src={appearance.theme === 'day' ? markLight : markDark} alt="" />
@@ -1381,7 +1449,13 @@ export function App() {
       </div>
     </header>
 
-    <StudioUpdateNotice status={updates} hidden={editorInert} review={() => openPreferences('updates')} />
+    <div className="studio-notices">
+      <StudioUpdateNotice status={updates} hidden={editorInert} review={() => openPreferences('updates')} />
+      {projectFileIssues.length > 0 && <aside className="project-files-notice" aria-label="Unavailable project files" inert={editorInert}>
+        <span>{projectFileIssues.length === 1 ? 'One project file needs attention.' : `${projectFileIssues.length} project files need attention.`}</span>
+        <button type="button" disabled={projectSwitchDisabled} onClick={() => { setProjectFilesError(''); setProjectFilesOpen(true); }}>Review Files</button>
+      </aside>}
+    </div>
     <main className="studio-workspace" inert={editorInert}>
       <nav className="sidebar" aria-label="Workspace">
         <div className="eyebrow">Workspace</div>
@@ -1466,6 +1540,7 @@ export function App() {
               <div className="row spaced stem-title">
                 <StudioIcon name="audio" />
                 <span className="filename grow" title={stem.name}>{stem.name}</span>
+                {stem.path && !stem.url && <span className="summary-pill">File unavailable</span>}
                 <IconButton icon="close" label={'Remove ' + stem.name} hint="Remove stem" className="small-button" onClick={() => removeStem(stem.id)} />
               </div>
               <div className="stem-fields">
@@ -1816,11 +1891,13 @@ export function App() {
     </div>}
     {videoPresentationOpen && <VideoPresentationDialog value={videoPresentation} change={setVideoPresentation} titleDefault={setFreshTitle}
       pick={choosePresentationAsset} close={() => setVideoPresentationOpen(false)} songTitle={title} artist={artist}
-      missing={Boolean(presentationLogo?.missing || openingAnimation?.missing || closingAnimation?.missing || titleBackground?.missing)}
+      missing={projectFileIssues.some(issue => ['logo', 'openingAnimation', 'closingAnimation', 'titleBackground', 'footerFont'].includes(issue.kind))}
       preview={<VideoPreview value={videoPresentation} lines={videoPreviewLines} duration={previewDuration} stems={stems} volume={volume} title={title} artist={artist}
-        style={lyricStyle} font={previewFont} backdrop={background} loop={backgroundLoop} cdg={cdgPlayer}
+        style={lyricStyle} font={previewFont} footerCustomFamily={footerPreviewFont.family} backdrop={background?.url ? background : null} loop={backgroundLoop} cdg={cdgPlayer}
         assets={{ logo: presentationLogo?.url, openingAnimation: openingAnimation?.url, closingAnimation: closingAnimation?.url,
           titleBackground: titleBackground?.url ? { url: titleBackground.url, motion: titleBackground.motion === true } : undefined }} />} />}
+    {projectFilesOpen && <ProjectFilesDialog issues={projectFileIssues} busy={projectSwitchDisabled} error={projectFilesError}
+      close={() => setProjectFilesOpen(false)} locate={issue => void locateProjectFile(issue)} />}
     {lyricAppearanceOpen && <LyricAppearance value={lyricStyle} change={setLyricStyle} onDefaultSaved={setFreshLyricStyle} close={() => setLyricAppearanceOpen(false)}
       backdrop={background?.path} busy={busy} chooseBackdrop={() => void chooseBackground()}
       clearBackdrop={() => { setBackground(null); setBackgroundLoop(true); }} />}

@@ -10,7 +10,6 @@ import { BackdropPreview } from './BackdropPreview';
 import { CdgPreview } from './CdgPreview';
 import type { CdgPlayer } from '../domain/cdg';
 import { paintStudioBars } from './lyric-bars';
-import { preferenceError } from './PreferencesDialog';
 
 export function PreviewLogo({ url, value }: { url?: string; value: VideoLogo }) {
   if (!url) return null;
@@ -45,21 +44,20 @@ function AnimationPreview({ url, settings, elapsed, playing, opacity, translateX
 
 type Props = {
   lines: readonly LyricLine[]; duration: number; stems: StudioStem[]; volume: number; title: string; artist: string;
-  style: LyricStyle; font: string; value: VideoPresentation;
+  style: LyricStyle; font: string; footerCustomFamily: string; value: VideoPresentation;
   assets: { logo?: string; openingAnimation?: string; closingAnimation?: string; titleBackground?: { url: string; motion: boolean } };
   backdrop: { url: string; motion: boolean } | null; loop: boolean; cdg: CdgPlayer | null;
 };
 const labelTime = (time: number) => Math.floor(time / 60) + ':' + (time % 60).toFixed(1).padStart(4, '0');
 
 /** The presentation clock leaves the editor playhead on the original audio timeline. */
-export function VideoPreview({ lines, duration, stems, volume, title, artist, style, font, value, assets, backdrop, loop, cdg }: Props) {
+export function VideoPreview({ lines, duration, stems, volume, title, artist, style, font, footerCustomFamily, value, assets, backdrop, loop, cdg }: Props) {
   const plan = useMemo(() => videoTimeline(lines, duration, value, style), [lines, duration, value, style]);
   const lyrics = useMemo(() => toRenderTiming(lines, duration, style), [lines, duration, style]);
   const openingCountdown = useMemo(() => videoCountdownBar(plan, style), [plan, style]);
   const [position, setPosition] = useState(0), [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
   const [audioReady, setAudioReady] = useState(false);
-  const [loadedFooterFont, setLoadedFooterFont] = useState<string>();
   const clock = useRef(0), active = useRef(false), pending = useRef(false);
   const audio = useRef<{ player: KaraFunPlayer; id: string } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -70,21 +68,6 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
   const showSong = Boolean(song);
   const songAt = song ? song.mediaStart + song.elapsed : at;
   const songPosition = Math.max(0, Math.min(duration, songAt - plan.audioStart));
-  const footerFontPath = value.titleCard.footerCustomFont?.path;
-
-  useEffect(() => {
-    if (!footerFontPath) return;
-    let current = true;
-    let registered: FontFace | undefined;
-    void window.studio.registerLyricFont(footerFontPath).then(async ({ url }) => {
-      const face = await new FontFace('KaraStudio Footer Font', `url("${url}")`, { weight: '700' }).load();
-      if (!current) return;
-      document.fonts.add(face);
-      registered = face;
-      setLoadedFooterFont(footerFontPath);
-    }).catch(cause => { if (current) setError('Footer font preview unavailable. ' + preferenceError(cause)); });
-    return () => { current = false; if (registered) document.fonts.delete(registered); };
-  }, [footerFontPath]);
 
   useEffect(() => {
     if (!hasAudio) return;
@@ -182,7 +165,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
   const titleLoop = card.backgroundSource === 'song' ? loop : card.backgroundLoop;
   const titleFont = card.font === 'lyrics' ? font : lyricFonts[card.font].family;
   const footerFont = card.footerFont === 'lyrics' ? font : card.footerFont === 'custom'
-    ? loadedFooterFont && loadedFooterFont === footerFontPath ? 'KaraStudio Footer Font' : lyricFonts.serif.family
+    ? footerCustomFamily
     : lyricFonts[card.footerFont].family;
   return <div className="stack">
     <div className="preview-stage presentation-preview" aria-label="Exported video preview">

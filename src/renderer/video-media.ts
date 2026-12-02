@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export function usePresentationUrl(path: string | null, kind: 'logo' | 'animation' | 'titleBackground') {
+export function usePresentationUrl(path: string | null, kind: 'logo' | 'animation' | 'titleBackground', revision = 0) {
   const [asset, setAsset] = useState<{ path: string; url?: string; motion?: boolean; missing?: boolean }>();
   useEffect(() => {
     if (!path) return;
@@ -12,7 +12,7 @@ export function usePresentationUrl(path: string | null, kind: 'logo' | 'animatio
       () => { if (current) setAsset({ path, missing: true }); },
     );
     return () => { current = false; };
-  }, [path, kind]);
+  }, [path, kind, revision]);
   return asset?.path === path ? asset : undefined;
 }
 

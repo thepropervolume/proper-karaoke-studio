@@ -195,10 +195,12 @@ export async function applyProjectVisuals(project, { presentationFile, styleFile
 export async function projectVisuals(action, args, ffmpegPath, fontDirectory) {
   if (args.positional.length) throw Object.assign(new Error(`Use project ${action} --help for its arguments.`), { exitCode: 2 });
   const projectPath = projectFile(args), project = await loadProject(projectPath);
+  const { property } = visualSettings[action];
   const { file, set: settings = [] } = args.options;
   const value = await visualPatch(action, project, file, settings, args.options.ffmpeg || ffmpegPath, fontDirectory);
   if (file !== undefined || settings.length) {
-    await saveProject(projectPath, { ...project, [visualSettings[action].property]: value }, { expectedRevision: projectRevision(project) });
+    const saved = await saveProject(projectPath, { ...project, [property]: value }, { expectedRevision: projectRevision(project) });
+    return { projectPath, [action]: saved[property] };
   }
   return { projectPath, [action]: value };
 }
