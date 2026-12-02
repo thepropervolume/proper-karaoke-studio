@@ -55,6 +55,52 @@ async function readBoundedJson(file, limit) {
   } finally { await handle.close(); }
 }
 
+function readPortableAppearanceFile(file) {
+  return readBoundedJson(file, maxPresetBytes);
+}
+
+function parsePortableAppearance(kind, value) {
+  normalizeKind(kind);
+  if (value?.schema !== portableSchema || value.version !== 1 || value.kind !== kind) {
+    throw new Error(`Choose a ${kind} preset exported from the KaraStudio appearance panel.`);
+  }
+  const name = presetName(value.name);
+  const style = readStyle(kind, value.style);
+  const [selection, asset] = fontFields(kind);
+  delete style[asset];
+  if (style[selection] === 'custom') style[selection] = kind === 'title' ? 'lyrics' : 'sans';
+  if (kind === 'title') {
+    style.backgroundPath = null;
+    if (style.backgroundSource === 'custom') style.backgroundSource = 'song';
+  }
+  return { name, style, selection, asset, requestedFont: value.style[selection] === 'custom', font: value.font };
+}
+
+async function materializePortableAppearance({ name, style, selection, asset, requestedFont, font }, fonts) {
+  let fontMissing = requestedFont;
+  if (fontMissing && font) {
+    const { extension, sha256, data } = font;
+    if (!FONT_EXTENSIONS.has(extension) || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) {
+      throw new Error('The preset font reference is invalid.');
+    }
+    let customFont;
+    if (data === undefined) customFont = await fonts?.findByHash(sha256, extension);
+    else {
+      if (typeof data !== 'string') throw new Error('The preset font data is invalid.');
+      const bytes = Buffer.from(data, 'base64');
+      if (bytes.length > fontLimit || bytes.toString('base64') !== data || hash(bytes) !== sha256) throw new Error('The preset font failed its integrity check.');
+      if (!fonts) throw new Error('Choose a font directory for the embedded preset font.');
+      customFont = await fonts.importBytes(bytes, extension);
+    }
+    if (customFont) {
+      style[selection] = 'custom';
+      style[asset] = customFont;
+      fontMissing = false;
+    }
+  }
+  return { name, style, fontMissing };
+}
+
 function createAppearancePresets(directory, fonts) {
   const file = path.join(directory, 'appearance-presets.json');
   const lockPath = file + '.lock';
@@ -165,42 +211,11 @@ function createAppearancePresets(directory, fonts) {
     async import(kind, source) {
       normalizeKind(kind);
       let value;
-      try { value = await readBoundedJson(source, maxPresetBytes); }
+      try { value = await readPortableAppearanceFile(source); }
       catch (error) { throw new Error('Choose a valid KaraStudio appearance preset JSON file.', { cause: error }); }
-      if (value?.schema !== portableSchema || value.version !== 1 || value.kind !== kind) {
-        throw new Error('Choose a preset exported from the KaraStudio appearance panel.');
-      }
-      const name = presetName(value.name);
-      const style = readStyle(kind, value.style);
-      const [selection, asset] = fontFields(kind);
-      delete style[asset];
-      if (style[selection] === 'custom') style[selection] = kind === 'title' ? 'lyrics' : 'sans';
-      if (kind === 'title') {
-        style.backgroundPath = null;
-        if (style.backgroundSource === 'custom') style.backgroundSource = 'song';
-      }
-      const requestedFont = value.style[selection] === 'custom';
+      const parsed = parsePortableAppearance(kind, value);
       return mutate(kind, async library => {
-        let fontMissing = requestedFont;
-        if (requestedFont && value.font) {
-          const { extension, sha256, data } = value.font;
-          if (!FONT_EXTENSIONS.has(extension) || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) {
-            throw new Error('The preset font reference is invalid.');
-          }
-          let customFont;
-          if (data === undefined) customFont = await fonts.findByHash(sha256, extension);
-          else {
-            if (typeof data !== 'string') throw new Error('The preset font data is invalid.');
-            const bytes = Buffer.from(data, 'base64');
-            if (bytes.length > fontLimit || bytes.toString('base64') !== data || hash(bytes) !== sha256) throw new Error('The preset font failed its integrity check.');
-            customFont = await fonts.importBytes(bytes, extension);
-          }
-          if (customFont) {
-            style[selection] = 'custom';
-            style[asset] = customFont;
-            fontMissing = false;
-          }
-        }
+        const { name, style, fontMissing } = await materializePortableAppearance(parsed, fonts);
         let importedName = name;
         for (let index = 2; library.presets.some(item => nameKey(item.name) === nameKey(importedName)); index++) {
           const suffix = ' (' + index + ')';
@@ -213,4 +228,4 @@ function createAppearancePresets(directory, fonts) {
   };
 }
 
-module.exports = { createAppearancePresets };
+module.exports = { createAppearancePresets, portableSchema, readPortableAppearanceFile, parsePortableAppearance, materializePortableAppearance };

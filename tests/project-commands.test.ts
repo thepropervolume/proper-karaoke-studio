@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { projectCommand } from '../src/cli/project-commands.mjs';
-import { loadProject, projectRevision, saveProject } from '../src/domain/project-file.mjs';
+import { addProjectStems, projectCommand } from '../src/cli/project-commands.mjs';
+import { loadProject, projectRevision, projectSchema, saveProject } from '../src/domain/project-file.mjs';
+import { separatedStemRole } from '../src/domain/separated-stem-role';
 
 test('project commands retain media references, metadata, and editable lyric cues', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'tpv-studio-project-test-'));
@@ -48,4 +49,60 @@ test('project commands retain media references, metadata, and editable lyric cue
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('lyric shift applies one bounded signed offset to the selected lines and their word timings', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tpv-studio-shift-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const project = join(directory, 'song.tpv.json');
+  const initial = await saveProject(project, {
+    schema: projectSchema, version: 1, title: 'Studio CLI', artist: 'TPV', durationSeconds: 7, stems: [],
+    lyrics: [
+      { id: 'first', text: 'First', startSeconds: 1, endSeconds: 2, words: [{ text: 'First', startSeconds: 1.1, endSeconds: 1.8 }] },
+      { id: 'second', text: 'Second', startSeconds: 2, endSeconds: 3, words: [] },
+      { id: 'third', text: 'Third', startSeconds: 5, endSeconds: 6, words: [] },
+    ],
+    wordTimingDrafts: { second: [{ startSeconds: 2.1 }] },
+  }, { createOnly: true });
+  const shift = (positional: string[], offset: string, expectedRevision?: string) => projectCommand('lyrics', 'shift', {
+    positional, options: { project, 'offset-ms': offset },
+  }, { expectedRevision });
+  const moved = await shift(['first', '2', '2'], '-2000');
+  assert.equal(moved.offsetMs, -1000);
+  assert.equal(moved.shiftedLines, 2);
+  assert.deepEqual(moved.project.lyrics.map(line => line.startSeconds), [0, 1, 5]);
+  assert.deepEqual(moved.project.lyrics[0].words, [{ text: 'First', startSeconds: .1, endSeconds: .8 }]);
+  assert.deepEqual(moved.project.wordTimingDrafts, { second: [{ startSeconds: 1.1 }] });
+  const before = await readFile(project, 'utf8');
+  await assert.rejects(shift([], '0.25'), /signed whole number/);
+  await assert.rejects(shift(['nothing'], '500'), /No line matches/);
+  await assert.rejects(shift(['all'], '250', projectRevision(initial)), /changed on disk/);
+  assert.equal(await readFile(project, 'utf8'), before);
+  const all = await shift([], '+5000');
+  assert.equal(all.offsetMs, 1000);
+  assert.equal(all.shiftedLines, 3);
+  assert.deepEqual(all.project.lyrics.map(line => line.endSeconds), [2, 3, 7]);
+  assert.equal((await shift(['all'], '1')).shiftedLines, 0);
+});
+
+test('separated tracks share role detection between the editor and CLI and accept explicit provider roles', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tpv-studio-separation-roles-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const files = [join(directory, 'source_(Vocals)_UVR-Instrumental.wav'), join(directory, 'drums.wav'), join(directory, 'other.wav')];
+  await Promise.all(files.map(file => writeFile(file, 'audio fixture')));
+  const assigned = {
+    [files[0]]: separatedStemRole(files[0], 'audio-separator'),
+    [files[1]]: separatedStemRole(files[1], 'demucs'),
+    [files[2]]: 'backing',
+  };
+  const mixed = await addProjectStems({ durationSeconds: 0, stems: [] }, files, { roles: assigned, durationSeconds: 3 });
+  assert.deepEqual(mixed.stems.map(stem => stem.role), ['lead', 'instrumental', 'backing']);
+  assert.equal(separatedStemRole('other.wav', 'demucs'), 'instrumental');
+  assert.equal(separatedStemRole('Drums.wav', 'mvsep'), 'instrumental');
+  assert.equal(separatedStemRole('source_(Bass)_htdemucs.wav', 'audio-separator'), 'instrumental');
+  assert.equal(separatedStemRole('other.wav', 'audio-separator'), 'other');
+  assert.equal(separatedStemRole('song_(Demo vocal)_(No Vocals)_(UVR Instrumental).flac'), 'instrumental');
+  assert.equal(separatedStemRole('Backing Vocals.wav'), 'backing');
+  assert.equal(await addProjectStems({ durationSeconds: 0, stems: [] }, files.slice(0, 1), { durationSeconds: 3 })
+    .then(project => project.stems[0].role), 'other');
 });

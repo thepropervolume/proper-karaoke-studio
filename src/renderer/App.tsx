@@ -6,6 +6,7 @@ import { completeTimingSession, completedDraftWords, normalizeWordTimingDrafts, 
   stepTimingHistory, timingPosition, type CaptureMode, type TimingField, type TimingSession, type WordTimingDrafts } from '../domain/manual-timing';
 import { editLyricTimingText, lyricTimingInput, lyricTimingTokens } from '../domain/lyric-timing-text';
 import { shiftLyricTimings } from '../domain/shift-lyrics';
+import { separatedStemRole } from '../domain/separated-stem-role';
 import { parseLyricsFile, toAss, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
 import { formatLyricText, MAXIMUM_LYRIC_TEXT_BYTES, readLyricVersions, type LyricFormatOptions, type LyricVersion } from '../domain/lyric-format';
 import { applyForcedAlignment } from '../domain/forced-alignment';
@@ -44,12 +45,6 @@ const seconds = (value: number) => Math.floor(value / 60) + ':' + (value % 60).t
 const safeName = (value: string) => value.trim().replace(/[\\/:*?"<>|]/g, '').slice(0, 100) || 'Untitled';
 const basename = (value: string) => value.split(/[\\/]/).at(-1);
 
-function separatedRole(path: string): StudioRole {
-  const name = (basename(path) ?? '').replace(/\.[^.]+$/, '').replace(/[_-]/g, ' ');
-  if (/\b(no vocals|instrumental|accompaniment)\b/i.test(name)) return 'instrumental';
-  if (/\b(backing|background|low vocals)\b/i.test(name)) return 'backing';
-  return /\b(lead|vocals?)\b/i.test(name) ? 'lead' : 'other';
-}
 const normalizedCueText = (value: string) => value.split(/\r\n|\r|\n/).map(line => line.trim()).filter(Boolean).join('\n');
 const versionLabel = (version: LyricVersion, index: number) => [
   'Version ' + (index + 1), [version.artist, version.track].filter(Boolean).join(' – '), version.album,
@@ -109,7 +104,7 @@ export function App() {
   const [stems, setStems] = useState<StudioStem[]>([]);
   const separationJob = useRef('');
   const [separationProgress, setSeparationProgress] = useState<(StudioSeparationProgress & { started: number }) | null>(null);
-  const [separationResult, setSeparationResult] = useState<{ files: string[]; roles?: Record<string, StudioRole>; outputDirectory: string } | null>(null);
+  const [separationResult, setSeparationResult] = useState<{ files: string[]; roles?: Record<string, StudioRole>; outputDirectory: string; adapter: SeparatorAdapter } | null>(null);
   const [workspace, setWorkspace] = useState<Workspace>('audio');
   const [appearance, setAppearance] = useState(readAppearance);
   const [storedInspectorWidth, setInspectorWidth] = useState(readInspectorWidth);
@@ -855,7 +850,7 @@ export function App() {
       const result = await window.studio.separate({ job, sourcePath: source, project: { file: project.file, revision: project.revision } });
       if (!result.files.length) { setStatus('Stem separation canceled.'); return; }
       ready = true;
-      setSeparationResult(result);
+      setSeparationResult({ ...result, adapter: settings.separatorAdapter });
       setSeparationProgress(current => current && { ...current, message: 'Stems ready. Waiting for playback or timing to finish…', progress: 1, remainingSeconds: undefined });
     } catch (cause) { setError(preferenceError(cause)); setStatus('Stem separation did not finish.'); }
     finally {
@@ -870,7 +865,7 @@ export function App() {
     const result = separationResult;
     setSeparationResult(null);
     setSeparationProgress(current => current && { ...current, message: 'Adding the saved stems to this project…', progress: undefined, remainingSeconds: undefined });
-    const roles = result.roles ?? Object.fromEntries(result.files.map(file => [file, separatedRole(file)]));
+    const roles = Object.fromEntries(result.files.map(file => [file, result.roles?.[file] ?? separatedStemRole(file, result.adapter)]));
     void addLocalPaths(result.files, roles, true).then(imported => {
       setStatus('Separated audio saved to ' + result.outputDirectory + '.');
       if (imported !== result.files.length) setError('Some stems could not be added to the project. Import the saved audio from the output folder.');

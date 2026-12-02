@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, extname, resolve } from 'node:path';
 import { newLyricLines, seedTimedWords } from '../domain/project.ts';
 import { editLyricTimingText } from '../domain/lyric-timing-text.ts';
+import { shiftLyricTimings } from '../domain/shift-lyrics.ts';
 import { parseLyricsFile, parseStamp } from '../domain/lyrics-formats.ts';
 import { mapJsonLyrics } from '../domain/json-lyric-mapping.ts';
 import { loadProject, projectRevision, projectSchema, saveProject, stemRoles } from '../domain/project-file.mjs';
@@ -87,7 +88,7 @@ function findIndex(items, key, label) {
 }
 
 export async function addProjectStems(project, files, options = {}) {
-  const { probeAudio, ffmpegPath, role = 'other', voice = '', volume = 1, name, durationSeconds } = options;
+  const { probeAudio, ffmpegPath, role = 'other', roles = {}, voice = '', volume = 1, name, durationSeconds } = options;
   if (project.stems.length + files.length > stemLimit) {
     throw new Error(`Add up to ${stemLimit} stems per project.`);
   }
@@ -97,7 +98,8 @@ export async function addProjectStems(project, files, options = {}) {
     const path = await localFile(source, audioExtensions, 'audio');
     if (durationSeconds === undefined && !probeAudio) throw new Error('Set --duration or configure FFmpeg to measure the stem.');
     const duration = number(durationSeconds ?? await probeAudio(path, ffmpegPath), 'Stem duration');
-    stems.push({ id: randomUUID(), name: name ?? basename(path), role, voice, path, durationSeconds: duration, volume });
+    const assignedRole = roles[path] ?? roles[source] ?? role;
+    stems.push({ id: randomUUID(), name: name ?? basename(path), role: assignedRole, voice, path, durationSeconds: duration, volume });
   }
   const result = { ...project, stems };
   return { ...result, durationSeconds: withDuration(result) };
@@ -294,6 +296,21 @@ export async function projectCommand(group, action, args, { probeAudio, expected
     count(positional, 0, 1, 'lyrics show [<line ID or index>]');
     const lyrics = positional.length ? [project.lyrics[findIndex(project.lyrics, positional[0], 'line')]] : project.lyrics;
     return { projectPath, lyrics, importedCdg: project.importedCdg };
+  }
+  if (group === 'lyrics' && action === 'shift') {
+    const rawOffset = option(options, 'offset-ms');
+    const offsetMs = Number(rawOffset);
+    if (!rawOffset || !/^[+-]?\d+$/.test(rawOffset) || !Number.isSafeInteger(offsetMs)) {
+      throw Object.assign(new Error('Provide a signed whole number of milliseconds with --offset-ms. For example, --offset-ms=-250.'), { exitCode: 2 });
+    }
+    if (!project.lyrics.length) throw new Error('Import or set lyrics before shifting their timing.');
+    const indexes = !positional.length || (positional.length === 1 && positional[0] === 'all')
+      ? project.lyrics.keys() : positional.map(key => findIndex(project.lyrics, key, 'line'));
+    const selected = new Set(Array.from(indexes, index => project.lyrics[index].id));
+    const { lines, drafts, delta } = shiftLyricTimings(project.lyrics, project.wordTimingDrafts ?? {}, selected, offsetMs / 1000,
+      project.durationSeconds || undefined);
+    const saved = delta ? await saveProject(projectPath, { ...project, lyrics: lines, wordTimingDrafts: drafts }, { expectedRevision: revision }) : project;
+    return { projectPath, project: saved, shiftedLines: delta ? selected.size : 0, offsetMs: Math.round(delta * 1e6) / 1000 };
   }
   let updated;
   if (group === 'project') updated = await runProject(action, project, positional, options);

@@ -1,0 +1,204 @@
+import { dirname, resolve } from 'node:path';
+import { defaultLyricStyle, normalizeLyricStyle, safeFontFamily } from '../domain/lyric-style.ts';
+import {
+  defaultVideoPresentation, normalizeVideoPresentation,
+  TITLE_BACKGROUND_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS, VIDEO_LOGO_EXTENSIONS,
+} from '../domain/video-presentation.ts';
+import fonts from '../main/lyric-fonts.cjs';
+import appearance from '../main/appearance-presets.cjs';
+import operations from '../main/studio-operations.cjs';
+import { loadProject, projectRevision, saveProject } from '../domain/project-file.mjs';
+import { projectFile } from './project-commands.mjs';
+
+const emptyFont = { path: '', family: '', exportName: '' };
+const visualSettings = {
+  style: {
+    property: 'lyricStyle',
+    defaults: { ...defaultLyricStyle, customFont: emptyFont },
+    normalize: normalizeLyricStyle,
+  },
+  presentation: {
+    property: 'videoPresentation',
+    defaults: { ...defaultVideoPresentation, titleCard: { ...defaultVideoPresentation.titleCard, footerCustomFont: emptyFont } },
+    normalize: normalizeVideoPresentation,
+  },
+};
+const mediaFields = {
+  'presentation.logo.path': new Set(VIDEO_LOGO_EXTENSIONS),
+  'presentation.openingAnimation.path': new Set(VIDEO_ANIMATION_EXTENSIONS),
+  'presentation.closingAnimation.path': new Set(VIDEO_ANIMATION_EXTENSIONS),
+  'presentation.titleCard.backgroundPath': new Set(TITLE_BACKGROUND_EXTENSIONS),
+};
+const fontFields = {
+  'style.customFont': 'font',
+  'presentation.titleCard.footerCustomFont': 'footerFont',
+};
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isColor = key => key.endsWith('Color');
+const tintField = 'presentation.titleCard.backgroundColor';
+
+async function visualPath(value, folder, label, extensions) {
+  if (typeof value !== 'string' || !value.trim() || /[\x00-\x1f]/u.test(value)) throw new Error(`${label} must be a local media path.`);
+  try { return await operations.localFile(resolve(folder, value), extensions); }
+  catch (error) { throw new Error(`${label} could not use "${value}". ${error.message}`, { cause: error }); }
+}
+
+async function validatePatch(defaults, patch, prefix, folder) {
+  if (!isObject(patch)) throw new Error(`${prefix} must be a JSON object.`);
+  const result = {};
+  for (const [name, value] of Object.entries(patch)) {
+    const key = `${prefix}.${name}`;
+    if (!Object.hasOwn(defaults, name)) throw new Error(`Unknown visual setting: ${key}.`);
+    const expected = defaults[name];
+    if (Object.hasOwn(mediaFields, key)) {
+      result[name] = value === null ? null : await visualPath(value, folder, key, mediaFields[key]);
+    } else if (Object.hasOwn(fontFields, key) && value === null) {
+      result[name] = null;
+    } else if (isObject(expected)) {
+      result[name] = await validatePatch(expected, value, key, folder);
+    } else if (Object.hasOwn(fontFields, prefix) && name === 'path') {
+      result[name] = await visualPath(value, folder, key, fonts.FONT_EXTENSIONS);
+    } else if (isColor(name)) {
+      const format = key === tintField ? /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i : /^#[0-9a-f]{6}$/i;
+      if (typeof value !== 'string' || !format.test(value)) throw new Error(`${key} must be a hex color such as #109dd9.`);
+      result[name] = value.toLowerCase();
+    } else {
+      if (typeof value !== typeof expected || typeof value === 'number' && !Number.isFinite(value)) {
+        throw new Error(`${key} must be a ${typeof expected}.`);
+      }
+      result[name] = value;
+    }
+  }
+  return result;
+}
+
+function mergePatch(base, patch) {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    merged[key] = isObject(value) ? mergePatch(merged[key], value) : value;
+  }
+  return merged;
+}
+
+function parseAssignments(action, assignments) {
+  const result = {};
+  for (const assignment of assignments) {
+    const equals = assignment.indexOf('=');
+    if (equals < 1) throw new Error('Each --set needs a field=value pair.');
+    const name = assignment.slice(0, equals);
+    const parts = name.split('.');
+    let defaults = visualSettings[action].defaults, container = result;
+    for (const part of parts.slice(0, -1)) {
+      if (!Object.hasOwn(defaults, part) || !isObject(defaults[part])) throw new Error(`Unknown visual setting: ${action}.${name}.`);
+      defaults = defaults[part];
+      if (!isObject(container[part])) container[part] = {};
+      container = container[part];
+    }
+    const last = parts.at(-1);
+    if (!Object.hasOwn(defaults, last)) throw new Error(`Unknown visual setting: ${action}.${name}.`);
+    const expected = defaults[last], raw = assignment.slice(equals + 1);
+    const useText = typeof expected === 'string' || Object.hasOwn(mediaFields, `${action}.${name}`) && raw !== 'null';
+    if (useText) container[last] = raw;
+    else {
+      try { container[last] = JSON.parse(raw); }
+      catch (error) { throw new Error(`Use a JSON value for ${action}.${name}.`, { cause: error }); }
+      if (isObject(container[last])) throw new Error(`Set a field inside ${action}.${name}, or use --file.`);
+    }
+  }
+  return result;
+}
+
+async function resolveFont(options, patch, prefix, asset) {
+  const selection = fontFields[`${prefix}.${asset}`];
+  if (patch[asset]?.path) {
+    options[asset] = await fonts.describeLyricFont(patch[asset].path);
+    if (!Object.hasOwn(patch, selection)) options[selection] = 'custom';
+  }
+  if (patch[asset] === null && !Object.hasOwn(patch, selection)) options[selection] = prefix === 'style' ? 'sans' : 'serif';
+  if (options[selection] === 'custom' && !options[asset]?.path) throw new Error(`Set ${prefix}.${asset}.path to use a custom font.`);
+  for (const field of ['family', 'exportName']) {
+    if (patch[asset]?.[field] !== undefined && !safeFontFamily(patch[asset][field])) {
+      throw new Error(`Invalid ${prefix}.${asset}.${field}.`);
+    }
+  }
+}
+
+function checkNormalized(patch, normalized, prefix) {
+  for (const [key, value] of Object.entries(patch)) {
+    const name = `${prefix}.${key}`;
+    // The selected font file defines its family, and RGBA is stored as separate color and opacity values.
+    if (Object.hasOwn(fontFields, name)) continue;
+    if (isObject(value)) checkNormalized(value, normalized[key], name);
+    else if ((name === tintField ? value.slice(0, 7) : value) !== normalized[key]) {
+      throw new Error(`Unsupported value for ${name}: ${JSON.stringify(value)}.`);
+    }
+  }
+}
+
+async function preparePresentation(updated, patch, ffmpegPath) {
+  const title = updated.titleCard, titlePatch = patch.titleCard ?? {};
+  const tint = titlePatch.backgroundColor;
+  if (tint?.length === 9 && !Object.hasOwn(titlePatch, 'backgroundOpacity')) title.backgroundOpacity = Number.parseInt(tint.slice(7), 16) / 255;
+  if (Object.hasOwn(titlePatch, 'backgroundPath') && !Object.hasOwn(titlePatch, 'backgroundSource')) {
+    title.backgroundSource = title.backgroundPath ? 'custom' : 'song';
+  }
+  if (Object.hasOwn(titlePatch, 'backgroundSource') && title.backgroundSource === 'custom' && !title.backgroundPath) {
+    throw new Error('Set presentation.titleCard.backgroundPath to use a custom backdrop.');
+  }
+  await resolveFont(title, titlePatch, 'presentation.titleCard', 'footerCustomFont');
+  for (const kind of ['openingAnimation', 'closingAnimation']) {
+    if (patch[kind] && Object.hasOwn(patch[kind], 'path') && !Object.hasOwn(patch[kind], 'duration')) {
+      const animation = updated[kind];
+      animation.duration = animation.path ? (await operations.probeVideoAnimation(animation.path, ffmpegPath)).duration : 0;
+    }
+  }
+}
+
+async function filePatchFor(action, defaults, file, fontDirectory) {
+  if (!file.trim()) throw new Error('Provide a path to the JSON visual settings file.');
+  const source = resolve(file);
+  let value;
+  try { value = await appearance.readPortableAppearanceFile(source); }
+  catch (error) { throw new Error(`Could not read visual settings from "${file}". ${error.message}`, { cause: error }); }
+  if (value?.schema !== appearance.portableSchema) return validatePatch(defaults, value, action, dirname(source));
+
+  const fontLibrary = fontDirectory && fonts.createFontLibrary(resolve(fontDirectory));
+  const preset = appearance.parsePortableAppearance(action === 'style' ? 'lyrics' : 'title', value);
+  const { style, fontMissing } = await appearance.materializePortableAppearance(preset, fontLibrary);
+  if (fontMissing) throw new Error('The preset font is unavailable. Export the preset with Include Font, then try again.');
+  return action === 'style' ? style : { titleCard: style };
+}
+
+async function visualPatch(action, project, file, assignments = [], ffmpegPath = 'ffmpeg', fontDirectory) {
+  const { property, defaults, normalize } = visualSettings[action];
+  const current = normalize(project[property]);
+  if (file === undefined && !assignments.length) return current;
+  const directPatch = await validatePatch(defaults, parseAssignments(action, assignments), action, process.cwd());
+  const filePatch = file === undefined ? {} : await filePatchFor(action, defaults, file, fontDirectory);
+  const patch = mergePatch(filePatch, directPatch);
+  const updated = mergePatch(current, patch);
+  if (action === 'style') await resolveFont(updated, patch, 'style', 'customFont');
+  else await preparePresentation(updated, patch, ffmpegPath);
+  const normalized = normalize(updated);
+  checkNormalized(patch, normalized, action);
+  return normalized;
+}
+
+export async function applyProjectVisuals(project, { presentationFile, styleFile, ffmpegPath, fontDirectory } = {}) {
+  const [videoPresentation, lyricStyle] = await Promise.all([
+    visualPatch('presentation', project, presentationFile, [], ffmpegPath, fontDirectory),
+    visualPatch('style', project, styleFile, [], ffmpegPath, fontDirectory),
+  ]);
+  return { ...project, videoPresentation, lyricStyle };
+}
+
+export async function projectVisuals(action, args, ffmpegPath, fontDirectory) {
+  if (args.positional.length) throw Object.assign(new Error(`Use project ${action} --help for its arguments.`), { exitCode: 2 });
+  const projectPath = projectFile(args), project = await loadProject(projectPath);
+  const { file, set: settings = [] } = args.options;
+  const value = await visualPatch(action, project, file, settings, args.options.ffmpeg || ffmpegPath, fontDirectory);
+  if (file !== undefined || settings.length) {
+    await saveProject(projectPath, { ...project, [visualSettings[action].property]: value }, { expectedRevision: projectRevision(project) });
+  }
+  return { projectPath, [action]: value };
+}
