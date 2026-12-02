@@ -15,7 +15,7 @@ test('preview and exports share centered lyric rows with independent visibility 
   const style = { ...defaultLyricStyle, allCaps: true, font: 'mono' as const, linesPerScreen: 2, highlightColor: '#112233' };
   const layout = layoutLyrics(lines, 12, style);
   const pages = toRenderTiming(lines, 12, style).pages;
-  const expectedWindows = [[750, 5305], [750, 8680], [5305, 9180]];
+  const expectedWindows = [[500, 5305], [500, 8680], [5305, 9180]];
   assert.deepEqual(layout.entries.map(cue => [cue.showAt, cue.hideAt].map(seconds => Math.round(seconds * 1000))), expectedWindows);
   assert.equal((layout.entries[0].centerY + layout.entries[1].centerY) / 2, 540);
   assert.equal(layout.entries[2].centerY, layout.entries[0].centerY);
@@ -25,7 +25,7 @@ test('preview and exports share centered lyric rows with independent visibility 
   assert.equal(pages[0].lines[0].syllables[0].text, 'FIRST LINE');
   const ass = toAss('Song', 'Artist', 12, lines, 'video', style);
   assert.match(ass, /Liberation Mono,64,&H00332211,&H00ffffff/);
-  assert.match(ass, /\\pos\(960,470\.5\).+\\fad\(180,180\).+\\kt125\\kf200\}FIRST LINE/);
+  assert.match(ass, /\\pos\(960,470\.5\).+\\fad\(180,180\).+\\kt150\\kf200\}FIRST LINE/);
   assert.match(ass, /\\pos\(960,609\.5\)/);
   assert.match(toLrc('Song', 'Artist', lines), /First line/);
 });
@@ -48,9 +48,9 @@ test('four lyric rows roll independently and long breaks show a countdown', () =
   assert(replacement.opacity > 0 && replacement.opacity < 1);
   assert.equal(replacement.page.lines[0].box.y, leaving.page.lines[0].box.y);
   assert.equal(karaFunLyricFrame(timing, 21).pages.length, 0);
-  assert.deepEqual(timing.bars.map(({ start, end }) => [start, end]), [[0, 32], [0, 6.75], [17.68, 26.75]]);
+  assert.deepEqual(timing.bars.map(({ start, end }) => [start, end]), [[0, 32], [0, 6.5], [17.68, 26.75]]);
   const ass = toAss('Song', 'Artist', 32, lines, 'video', style);
-  assert.match(ass, /Dialogue: 0,0:00:06\.75,0:00:10\.93,.+\\fad\(180,180\).+\\kt125\\kf150\}Line 0/);
+  assert.match(ass, /Dialogue: 0,0:00:06\.50,0:00:10\.93,.+\\fad\(180,180\).+\\kt150\\kf150\}Line 0/);
   assert.match(ass, /\\t\(0,9070,\\clip/);
 });
 

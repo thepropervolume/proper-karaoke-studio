@@ -6,7 +6,7 @@ export type KaraFunSyllable = { startSeconds: number; endSeconds: number; text: 
 export type KaraFunWord = { id: number; syllables: KaraFunSyllable[] };
 export type KaraFunLine = {
   id: number; box: KaraFunBox | null; leadIn: { x: number; startSeconds: number } | null;
-  leadInCue?: { startSeconds: number; endSeconds: number };
+  leadInCue?: { startSeconds: number; endSeconds: number; width: number; height: number; gap: number; travel: number; inset: number };
   words: KaraFunWord[]; syllables: KaraFunSyllable[];
 };
 export type KaraFunPage = {

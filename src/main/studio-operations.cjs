@@ -425,7 +425,8 @@ async function exportVideo(input, destination, overwrite = true) {
     }
     const afterSong = Math.max(0, timeline.duration - timeline.audioEnd);
     const pauseFrames = timeline.audioStart || afterSong
-      ? 'tpad=start_mode=add:start_duration=' + decimal(timeline.audioStart) + ':stop_mode=add:stop_duration=' + decimal(afterSong) + ':color=' + color + ','
+      ? 'tpad=start_mode=' + (input.cdgPath ? 'add' : 'clone') + ':start_duration=' + decimal(timeline.audioStart)
+        + ':stop_mode=add:stop_duration=' + decimal(afterSong) + ':color=' + color + ','
       : '';
     const filters = ['[0:v]' + base + ',trim=duration=' + duration + ',setpts=PTS-STARTPTS,' + pauseFrames
       + (input.cdgPath ? 'null' : 'subtitles=filename=lyrics.ass:fontsdir=' + lyricFontDirectory) + '[songVideo]'];

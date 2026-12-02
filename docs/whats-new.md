@@ -1,5 +1,9 @@
 # What’s New in KaraStudio
 
+## 0.13.1
+
+- See exactly when to start singing. A moving cursor meets the first letter on cue in the preview and MP4 export. The opening lyric always gets a count-in, including songs that start right on the vocal.
+
 ## 0.13.0
 
 - Fade or cross dissolve directly between title screens, songs, and animations. Closing scenes finish without flashing back to the song backdrop.

@@ -8,7 +8,7 @@ export type KaraFunLyricFrame = {
 
 /** Derive every visual from the shared audio position, including backward seeks. */
 export function karaFunLyricFrame(timing: KaraFunTiming, position: number): KaraFunLyricFrame {
-  if (!Number.isFinite(position) || position < 0) return { pages: [], countIns: [] };
+  if (!Number.isFinite(position)) return { pages: [], countIns: [] };
   return {
     pages: timing.pages.filter(page => position >= page.startSeconds && position < page.endSeconds).map(page => {
       const fadeIn = page.fadeIn.durationSeconds > 0 ? clamp((position - page.fadeIn.startSeconds) / page.fadeIn.durationSeconds) : 1;
@@ -56,11 +56,21 @@ function paintLine(context: CanvasRenderingContext2D, line: KaraFunLine, page: K
   context.strokeText(text, x, y);
   context.fillStyle = page.inactiveColor || options.inactiveColor || '#FFFFF3'; context.fillText(text, x, y);
   context.fillStyle = activeColor;
-  if (line.leadInCue && position >= line.leadInCue.startSeconds && position < line.leadInCue.endSeconds) {
-    const width = Math.max(3, size * .1), height = size * .68, gap = size * .16;
+  const cue = line.leadInCue;
+  if (cue && position >= cue.startSeconds && position < cue.endSeconds) {
+    const progress = (position - cue.startSeconds) / (cue.endSeconds - cue.startSeconds);
+    const direction = rtl ? 1 : -1;
+    const edge = x + direction * (cue.gap + cue.width / 2);
+    const available = rtl ? timing.bounds.width - cue.inset - edge : edge - cue.inset;
+    const center = edge + direction * Math.max(0, Math.min(cue.travel, available - cue.width / 2)) * (1 - progress);
+    context.save();
+    context.globalAlpha = 1;
     context.beginPath();
-    context.roundRect(rtl ? x + gap : x - gap - width, y - height / 2, width, height, width / 2);
+    context.roundRect(center - cue.width / 2, y - cue.height / 2, cue.width, cue.height, cue.width / 2);
+    context.lineWidth = Math.max(1, cue.width * .2);
+    context.stroke();
     context.fill();
+    context.restore();
   }
   let before = '';
   for (const syllable of line.syllables) {

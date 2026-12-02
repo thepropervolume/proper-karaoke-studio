@@ -160,7 +160,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
     if (!showSong || !layer) return;
     const paint = () => {
       const hasSong = songAt >= plan.audioStart;
-      paintKaraFunLyrics(layer, hasSong ? lyrics : { ...lyrics, pages: [] }, songPosition, {
+      paintKaraFunLyrics(layer, lyrics, Math.min(duration, songAt - plan.audioStart), {
         fontFamily: `"${font}", sans-serif`, primarySingerColor: style.highlightColor, outlineColor: style.outlineColor,
       });
       if (hasSong) paintStudioBars(layer, openingCountdown ? lyrics.bars.filter((bar, index) => bar.start !== 0 || index === 0 && style.progressBar.enabled) : lyrics.bars, songPosition);
@@ -170,7 +170,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
     const observer = new ResizeObserver(paint);
     observer.observe(layer);
     return () => observer.disconnect();
-  }, [showSong, songPosition, songAt, lyrics, font, style, openingCountdown, plan.audioStart]);
+  }, [showSong, songPosition, songAt, duration, lyrics, font, style, openingCountdown, plan.audioStart]);
 
   const card = value.titleCard;
   const titleLayout = titleCardLayout(card, title, artist);
@@ -229,7 +229,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
         disabled={!plan.duration} onChange={event => seek(event.target.valueAsNumber)} />
       <span>{labelTime(plan.duration)}</span>
     </div>
-    {plan.audioStart > 0 && <p className="muted">Song audio starts at {labelTime(plan.audioStart)} to make room for the opening.</p>}
+    {plan.audioStart > 0 && <p className="muted">Song audio starts at {labelTime(plan.audioStart)} to leave room for the opening and count-in.</p>}
     {error && <p className="error" role="alert">{error}</p>}
   </div>;
 }

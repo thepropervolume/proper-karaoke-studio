@@ -58,8 +58,9 @@ const bgr = (color: string) => color.slice(5, 7) + color.slice(3, 5) + color.sli
 const assColor = (color: string) => '&H00' + bgr(color);
 const assStyles = '[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n';
 const assEvents = '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n';
+const assCentiseconds = (seconds: number) => Math.max(0, Math.round(seconds * 100));
 const assStamp = (seconds: number) => {
-  const cs = Math.max(0, Math.round(seconds * 100));
+  const cs = assCentiseconds(seconds);
   return Math.floor(cs / 360000) + ':' + String(Math.floor(cs / 6000) % 60).padStart(2, '0') + ':' + String(Math.floor(cs / 100) % 60).padStart(2, '0') + '.' + String(cs % 100).padStart(2, '0');
 };
 const assDialogue = (layer: number, start: number, end: number, text: string) =>
@@ -108,13 +109,15 @@ export function toAss(title: string, artist: string, duration: number, lines: re
     + ',' + (style.font === 'custom' && !cdg ? 0 : -1) + ',0,1,3,0,5,0,0,0,1\n\n';
   const header = '[Script Info]\nTitle: ' + escapeAss(title) + ' - ' + escapeAss(artist) + '\nScriptType: v4.00+\n' + resolution + '\n\n' +
     assStyles + styleLine + assEvents;
-  const offset = presentation?.offset ?? 0;
+  const offset = presentation?.offset ?? Math.max(0, -(entries[0]?.showAt ?? 0));
   const events = entries.map(({ showAt, hideAt, fadeIn, fadeOut, words, centerY, fontSize }) => {
     const border = cdg ? 0 : Math.max(.5, fontSize * .0425).toFixed(2);
     const size = assFontSize(fontSize, cdg ? undefined : presentation?.fontSizeScale);
     const position = '{\\an5\\pos(' + width / 2 + ',' + centerY + ')\\fs' + size + '\\bord' + border + '}';
+    const cueStart = assCentiseconds(showAt + offset);
     const lyrics = words.map(word => {
-      const delay = Math.max(0, Math.round((word.startSeconds - showAt) * 100));
+      // Round on the output clock so the cursor ends on the same tick as the first sweep.
+      const delay = Math.max(0, assCentiseconds(word.startSeconds + offset) - cueStart);
       const span = Math.max(1, Math.round((word.endSeconds - word.startSeconds) * 100));
       return '{\\kt' + delay + '\\kf' + span + '}' + escapeAss(word.text);
     }).join('');
@@ -123,15 +126,21 @@ export function toAss(title: string, artist: string, duration: number, lines: re
   });
   for (const { leadInCue, centerY, words, fontSize } of entries) {
     if (cdg || !leadInCue) continue;
-    const pill = Math.max(2, Math.round(fontSize * .11)), cap = Math.ceil(pill / 2);
-    const height = Math.round(fontSize * .6), advance = pill + Math.round(fontSize * .14);
+    const { width: pill, height, gap, travel, startSeconds, endSeconds } = leadInCue;
+    const radius = pill / 2, control = Math.round(radius * .5523 * 10) / 10;
+    const bottom = height - radius, advance = pill + gap;
     // A transparent copy of the line anchors the drawing to the actual shaped text width.
+    // Move the whole event so the cursor's destination stays attached to that same edge.
     const x = width / 2 - advance / 2, size = assFontSize(fontSize, presentation?.fontSizeScale);
-    const path = `m ${pill} 0 b ${pill} ${cap} 0 ${cap} 0 0 l 0 ${-height} b 0 ${-height - cap} ${pill} ${-height - cap} ${pill} ${-height} l ${pill} 0`
-      + ` m ${advance} -1 l ${advance} -2 ${advance} -1`;
-    const marker = `{\\an5\\pos(${x},${centerY})\\fs${size}\\bord0\\shad0\\1c&H${bgr(style.highlightColor)}&\\p1\\pbo${fontSize}}${path}`
-      + '{\\p0\\1a&HFF&}' + escapeAss(words.map(word => word.text).join(''));
-    events.push(assDialogue(1, leadInCue.startSeconds + offset, leadInCue.endSeconds + offset, marker));
+    const near = radius - control, far = radius + control;
+    const path = `m 0 ${radius} b 0 ${near} ${near} 0 ${radius} 0 ${far} 0 ${pill} ${near} ${pill} ${radius}`
+      + ` l ${pill} ${bottom} b ${pill} ${bottom + control} ${far} ${height} ${radius} ${height} ${near} ${height} 0 ${bottom + control} 0 ${bottom} l 0 ${radius}`
+      + ` m ${advance} 1 l ${advance} 2 ${advance} 1`;
+    const border = Math.max(.5, pill * .1).toFixed(2);
+    const marker = `{\\an5\\move(${x - travel},${centerY},${x},${centerY})\\fs${size}\\bord${border}\\shad0`
+      + `\\1c&H${bgr(style.highlightColor)}&\\3c&H${bgr(style.outlineColor)}&\\p1}${path}`
+      + '{\\p0\\alpha&HFF&}' + escapeAss(words.map(word => word.text).join(''));
+    events.push(assDialogue(1, startSeconds + offset, endSeconds + offset, marker));
   }
   const rectangle = (left: number, top: number, right: number, bottom: number, color: string, motion = '') =>
     '{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H' + bgr(color) + '&' + motion + '\\p1}m '

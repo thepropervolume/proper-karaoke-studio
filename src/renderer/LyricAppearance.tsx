@@ -154,8 +154,8 @@ export function LyricAppearance({ value, change, close, backdrop, chooseBackdrop
         <div className="bar-settings">
           <div className="row">
             <label className="row lyric-caps"><input type="checkbox" checked={value.leadInCue.enabled}
-              onChange={event => change({ ...value, leadInCue: { ...value.leadInCue, enabled: event.target.checked } })} />Show Lead-In Cue</label>
-            <HelpTip label="Lead-In Cue">Show a short marker beside the next line after a lyric gap.</HelpTip>
+              onChange={event => change({ ...value, leadInCue: { ...value.leadInCue, enabled: event.target.checked } })} />Repeat After Lyric Gaps</label>
+            <HelpTip label="Lead-In Cue">A cursor glides toward the lyric and reaches it just as singing starts. The first line always has a count-in.</HelpTip>
             <button type="button" className="field-reset" aria-label="Reset Lead-In Cue" onClick={() => change({ ...value, leadInCue: defaultLyricStyle.leadInCue })}>Reset</button>
           </div>
           <NumberControl label="Minimum Lyric Gap (seconds)" hint="The shortest pause between sung lines that can show a lead-in cue." min={.5} max={120} step={.5}

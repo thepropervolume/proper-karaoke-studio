@@ -48,7 +48,7 @@ test('closing scenes cross dissolve into their direct neighbors and end over bla
   assert.ok(color(boundary + .2)[2] > 220, 'the ending animation follows the title');
   const tail = color(timeline.closingAnimation!.end - .12);
   assert.ok(tail[2] > 10 && tail[2] < 220 && tail[1] < 20, `ending fades to black without song green (${tail})`);
-  assert.ok(color(4.3).every(channel => channel < 10), 'black remains behind the remaining audio');
+  assert.ok(color(timeline.audioEnd - .2).every(channel => channel < 10), 'black remains behind the remaining audio');
 });
 
 test('title media and tint, independent footer, and shifted lyrics are composited at 4K', { skip: !hasLibass, timeout: 90000 }, async t => {
@@ -81,8 +81,12 @@ test('title media and tint, independent footer, and shifted lyrics are composite
   assert.ok(audio.length > 0 && audio.every(sample => sample === 0), 'audio from the custom title background is muted');
   const redPixels = (time: string) => frame(output, time, '1000:210:1420:970')
     .some((channel, index, samples) => index % 3 === 0 && channel > 150 && samples[index + 1] < 70 && samples[index + 2] < 70);
-  // The opening card adds 350 ms of audio preroll. 1.9s becomes 2.25s on the output clock.
+  const cursorX = (time: string) => frame(output, time, '3840:2:0:1080')
+    .findIndex((channel, index, samples) => index % 3 === 0 && channel > 150 && samples[index + 1] < 70 && samples[index + 2] < 70) / 3;
+  const early = cursorX('1.20'), later = cursorX('1.90');
+  assert.ok(early > 0 && later > early + 100, 'the exported cursor moves toward the lyric before onset');
+  // The card and 1.5-second approach put the shifted 1.9-second cue at 2.5 on the output clock.
   assert.ok(!redPixels('2.10'), 'positive offset defers highlighting beyond the original start');
-  assert.ok(redPixels('2.50'), 'the line highlights at the shifted time');
+  assert.ok(redPixels('2.75'), 'the line highlights after the shifted onset');
   assert.equal(lyrics[0].startSeconds, 1.4, 'export does not modify the project cues');
 });

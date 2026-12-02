@@ -154,7 +154,7 @@ export function videoTimeline(lines: readonly LyricLine[], duration: number, inp
   // A configured countdown retains a short visible interval even when the
   // opening assets use up the original lead-in. Leave ordinary songs intact.
   const reserve = entries.length && style.countdownBar.enabled ? Math.min(3, style.countdownBar.minimumBreak) : 0;
-  const audioStart = introEnd ? Math.max(0, introEnd + reserve - firstCue) : 0;
+  const audioStart = Math.max(0, introEnd + (introEnd ? reserve : 0) - firstCue);
   const audioEnd = audioStart + songDuration;
   const lyricStart = audioStart + firstCue, lyricEnd = Math.max(introEnd, audioStart + lastCue);
   const closingTitle = clip(lyricEnd, title.enabled && title.placement !== 'opening' ? title.duration : 0);

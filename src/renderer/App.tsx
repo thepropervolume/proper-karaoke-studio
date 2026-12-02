@@ -129,6 +129,8 @@ export function App() {
   const [position, setPosition] = useState(0), [duration, setDuration] = useState(0);
   const [waveform, setWaveform] = useState<{ peaks: Float32Array; duration: number } | null>(null);
   const [playing, setPlaying] = useState(false), [volume, setVolume] = useState(0.8);
+  const [countIn, setCountIn] = useState<{ position: number; running: boolean } | null>(null);
+  const countInFrame = useRef<number | null>(null);
   const [lyricsDraft, setLyricsDraft] = useState('');
   const [timingSession, setTimingSession] = useState<TimingSession | null>(null);
   const timing = timingSession !== null;
@@ -199,6 +201,11 @@ export function App() {
     try { window.localStorage.setItem(panelWidthKey, String(next)); } catch { /* Session-only size. */ }
   };
 
+  const cancelCountIn = useCallback(() => {
+    if (countInFrame.current !== null) cancelAnimationFrame(countInFrame.current);
+    countInFrame.current = null;
+    setCountIn(null);
+  }, []);
   useEffect(() => {
     player.current = new KaraokePlayer({ onEvent(event: KaraokePlayerEvent) {
       if (event.generation !== generation.current) return;
@@ -217,6 +224,7 @@ export function App() {
       if (snapshot) { setPosition(snapshot.position); setDuration(snapshot.duration); setPlaying(snapshot.status === 'playing'); }
     }, 150);
     return () => {
+      if (countInFrame.current !== null) cancelAnimationFrame(countInFrame.current);
       window.clearInterval(timer);
       void player.current?.dispose();
       for (const stem of stemRef.current) if (stem.file) URL.revokeObjectURL(stem.url);
@@ -269,7 +277,7 @@ export function App() {
     const paint = () => {
       const layer = canvas.current;
       if (!layer) return;
-      paintKaraFunLyrics(layer, renderTiming, position, {
+      paintKaraFunLyrics(layer, renderTiming, countIn?.position ?? position, {
         fontFamily: '"' + previewFont + '", sans-serif',
         primarySingerColor: lyricStyle.highlightColor, outlineColor: lyricStyle.outlineColor,
       });
@@ -279,10 +287,11 @@ export function App() {
     const observer = new ResizeObserver(paint);
     if (canvas.current) observer.observe(canvas.current);
     return () => observer.disconnect();
-  }, [renderTiming, position, previewFont, lyricStyle, fontReady]);
+  }, [renderTiming, position, countIn, previewFont, lyricStyle, fontReady]);
 
   const loadStems = useCallback(async (next: StudioStem[], projectDuration?: number, preservePosition = false) => {
     const previousPosition = preservePosition ? player.current?.snapshot()?.position ?? 0 : 0;
+    cancelCountIn();
     player.current?.stop();
     setWaveform(null);
     setPlaying(false); setError('');
@@ -317,7 +326,7 @@ export function App() {
       if (generation.current !== id) return;
       setError(cause instanceof Error ? cause.message : String(cause)); setStatus('Could not prepare the audio.');
     }
-  }, [volume]);
+  }, [cancelCountIn, volume]);
 
   const applyProject = useCallback(async ({ project, origin, lyricsDraft: draft }: StudioRecoveryDraft, restored = false) => {
     lyricFileRequest.current++;
@@ -470,6 +479,12 @@ export function App() {
     void loadStems(stemRef.current.filter(stem => stem.id !== id));
   };
   const togglePlay = async () => {
+    if (countInFrame.current !== null) {
+      cancelAnimationFrame(countInFrame.current);
+      countInFrame.current = null;
+      setCountIn(current => current && { ...current, running: false });
+      return;
+    }
     const preview = player.current;
     const snapshot = preview?.snapshot();
     if (!preview || !snapshot || snapshot.generation !== generation.current) {
@@ -491,11 +506,34 @@ export function App() {
       if (id !== generation.current) return;
       setError('');
       if (snapshot.status === 'ended') await preview.seek(id, 0);
-      if (id === generation.current) await preview.play(id);
+      if (id !== generation.current) return;
+      const leadIn = renderTiming.pages[0]?.lines[0]?.leadInCue;
+      if (!timingSessionRef.current && leadIn && leadIn.startSeconds < 0 && (preview.snapshot()?.position ?? 1) === 0) {
+        // Animate only the singer view before 0:00 so the editor and timing taps stay on the source clock.
+        const start = countIn?.position ?? leadIn.startSeconds;
+        const began = performance.now();
+        const tick = (now: number) => {
+          if (id !== generation.current) { cancelCountIn(); return; }
+          const next = start + (now - began) / 1000;
+          if (next < 0) {
+            setCountIn({ position: next, running: true });
+            countInFrame.current = requestAnimationFrame(tick);
+            return;
+          }
+          cancelCountIn();
+          void preview.play(id).catch(cause => setError(preferenceError(cause)));
+        };
+        setCountIn({ position: start, running: true });
+        countInFrame.current = requestAnimationFrame(tick);
+        await preview.prime(id);
+        return;
+      }
+      await preview.play(id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
   const seek = (next: number) => {
     if (!Number.isFinite(next)) return;
+    cancelCountIn();
     const time = Math.min(Math.max(0, next), previewDuration);
     if (generation.current) void player.current?.seek(generation.current, time);
     setPosition(time);
@@ -566,6 +604,7 @@ export function App() {
     }
     setError('');
     lyricFileRequest.current++;
+    cancelCountIn();
     showTimingSession(session);
     try {
       if (!(await preview.play(snapshot.generation)) && timingSessionRef.current === session) {
@@ -869,6 +908,7 @@ export function App() {
     } catch (cause) { throw new Error(preferenceError(cause)); }
   };
   const showVideoPresentation = () => {
+    cancelCountIn();
     if (generation.current) player.current?.pause(generation.current);
     setPlaying(false);
     setVideoPresentationOpen(true);
@@ -1215,6 +1255,7 @@ export function App() {
               <StudioIcon name="file" /> Import Audio
             </button>
             <button type="button" disabled={busy || timing || stems.length >= 12} onClick={() => {
+              cancelCountIn();
               if (generation.current) player.current?.pause(generation.current);
               setPlaying(false);
               setVoiceRecorderOpen(true);
@@ -1467,7 +1508,8 @@ export function App() {
           <div className="transport-actions">
             <IconButton icon="backFive" label="Skip Back 5 Seconds" hint={shortcutHint('Skip Back 5 Seconds', 'skip-backward')} disabled={!previewDuration} onClick={() => skip(-5)} />
             <IconButton icon="previous" label="Jump to Start" hint={shortcutHint('Jump to Start', 'restart')} disabled={!previewDuration} onClick={() => seek(0)} />
-            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} hint={shortcutHint(playing ? 'Pause' : 'Play', 'play-pause')}
+            <IconButton icon={playing || countIn?.running ? 'pause' : 'play'} label={playing || countIn?.running ? 'Pause' : 'Play'}
+              hint={shortcutHint(playing || countIn?.running ? 'Pause' : 'Play', 'play-pause')}
               className="primary play-button" disabled={!stems.some(stem => stem.url)} onClick={() => void togglePlay()} />
             <IconButton icon="forwardTen" label="Skip Forward 10 Seconds" hint={shortcutHint('Skip Forward 10 Seconds', 'skip-forward')} disabled={!previewDuration} onClick={() => skip(10)} />
             <label className="transport-volume"><StudioIcon name="volume" />

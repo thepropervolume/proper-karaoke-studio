@@ -96,6 +96,7 @@ export function portableLyricFontPath(source: string) {
 export const lyricFrames = { video: { width: 1920, height: 1080 }, cdg: { width: 300, height: 216 } } as const;
 export type LyricBar = { start: number; end: number; x: number; y: number; width: number; height: number; border: number; style: LyricBarStyle };
 const lyricLeadInSeconds = 1.25;
+const firstLeadInSeconds = 1.5;
 
 // Bundled Liberation Bold ASCII advances rounded up to tenths of an em.
 const cdgAsciiWidths = {
@@ -147,7 +148,7 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
       return { start, end, words };
     })
     .sort((first, second) => first.start - second.start);
-  type Phrase = (typeof cues[number] & { cueAfterGap: boolean })[];
+  type Phrase = (typeof cues[number] & { showLeadIn: boolean })[];
   const phrases: Phrase[] = [];
   let phrase: Phrase = [], phraseEnd = 0, lastSungEnd = 0;
   for (const cue of cues) {
@@ -156,9 +157,10 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
       phrase = [];
       phraseEnd = 0;
     }
-    const cueAfterGap = !cdg && style.leadInCue.enabled && cue.words[0].startSeconds - lastSungEnd >= style.leadInCue.minimumGap;
+    const showLeadIn = !cdg && (cue === cues[0] ||
+      style.leadInCue.enabled && cue.words[0].startSeconds - lastSungEnd >= style.leadInCue.minimumGap);
     lastSungEnd = Math.max(lastSungEnd, cue.words.at(-1)!.endSeconds);
-    phrase.push({ ...cue, cueAfterGap });
+    phrase.push({ ...cue, showLeadIn });
     phraseEnd = Math.max(phraseEnd, cue.end);
   }
   if (phrase.length) phrases.push(phrase);
@@ -172,7 +174,11 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
   const transition = cdg ? 0 : .18;
   const fontHeight = style.fontSize * height / (cdg ? 760 : 1080);
   for (const group of phrases) {
-    const phraseStart = Math.max(lastPhraseEnd, group[0].start - lyricLeadInSeconds);
+    const firstPhrase = !cdg && group === phrases[0];
+    const firstOnset = group[0].words[0].startSeconds;
+    // The output clock makes room for negative lyric time when the recording starts on a vocal.
+    const normalStart = Math.max(lastPhraseEnd, group[0].start - lyricLeadInSeconds);
+    const phraseStart = firstPhrase ? Math.min(normalStart, firstOnset - firstLeadInSeconds) : normalStart;
     const slotCount = Math.min(rows, group.length);
     const rowHeight = Math.min(Math.round(fontHeight * style.leading / 100), Math.floor((cdg ? height - 36 : height * .90) / slotCount));
     const slotEnds: number[] = [];
@@ -182,8 +188,9 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
     }
     // Keep each on-screen line in its row. A completed row is reused for the
     // next unsung cue, including when the current lyric wraps to the top.
-    for (const [index, { end, words: timedWords, cueAfterGap }] of group.entries()) {
+    for (const [index, { end, words: timedWords, showLeadIn }] of group.entries()) {
       const row = index % slotCount;
+      const openingLine = firstPhrase && index === 0;
       const showAt = slotEnds[row] ?? phraseStart;
       const next = group[index + 1];
       const fadeAt = next ? Math.max(end, next.start + (next.end - next.start) / 2) : end;
@@ -200,13 +207,20 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
         startSeconds: Math.min(highlightEnd, word.startSeconds), endSeconds: Math.min(highlightEnd, word.endSeconds),
       }));
       const cueEnd = timedWords[0].startSeconds;
-      const cueStart = Math.max(showAt, cueEnd - lyricLeadInSeconds);
-      const leadInCue = cueAfterGap && cueEnd < hideAt && cueEnd > cueStart ? { startSeconds: cueStart, endSeconds: cueEnd } : null;
+      const cueStart = Math.max(showAt, cueEnd - (openingLine ? firstLeadInSeconds : lyricLeadInSeconds));
       const text = words.map(word => word.text).join('');
       const ems = cdg ? cdgTextWidth(text, style.font) : [...text].reduce((total, char) =>
         total + (/\p{Mark}/u.test(char) ? 0 : /[^\u0000-\u024f]/u.test(char) ? 1.08 : /[MW@%]/.test(char) ? .95 : .68), 0);
       const fit = Math.min(fontHeight, rowHeight * .94, (width - side * 2) / Math.max(1, ems));
       const fontSize = Math.max(1, cdg ? Math.floor(fit) : Math.round(fit));
+      const markerWidth = Math.max(3, Math.round(fontSize * .15));
+      const gap = Math.round(fontSize * .045);
+      const inset = Math.round(width * .035);
+      const travel = Math.max(0, Math.min(Math.round(width * .16),
+        Math.floor((width - ems * fontSize) / 2) - inset - markerWidth - gap));
+      const leadInCue = showLeadIn && cueEnd < hideAt && cueEnd > cueStart ? {
+        startSeconds: cueStart, endSeconds: cueEnd, width: markerWidth, height: Math.round(fontSize * .92), gap, travel, inset,
+      } : null;
       entries.push({ showAt, hideAt, fadeIn, fadeOut, words, leadInCue, centerY: height / 2 + (row - (slotCount - 1) / 2) * rowHeight, fontSize });
     }
     lastPhraseEnd = group.reduce((latest, cue) => Math.max(latest, cue.end), lastPhraseEnd);
