@@ -1,5 +1,11 @@
 # What’s New in KaraStudio
 
+## 0.14.0
+
+- Use `song create` to download one recording, separate stems, align supplied lyrics, and render karaoke video from a single CLI command.
+- Configure title screens, transitions, lyric styling, and cue bars with `project presentation` and `project style`. Both commands can apply matching desktop-exported presets.
+- Shift all lyrics or selected lines by a signed offset, and download verified separation models from the CLI.
+
 ## 0.13.1
 
 - See exactly when to start singing. A moving cursor meets the first letter on cue in the preview and MP4 export. The opening lyric always gets a count-in, including songs that start right on the vocal.
