@@ -3,6 +3,7 @@ import { separatorModels } from '../domain/studio-options.json';
 import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, type AlignmentEngine } from '../domain/alignment-engines';
 import type { StudioModelLibrary } from '../domain/model-library';
 import type { StudioShortcuts } from '../domain/studio-shortcuts';
+import { DEFAULT_SYLLABLE_MARKER, isSyllableMarker } from '../domain/syllable-marker';
 import { HelpTip } from './HelpTip';
 import { ModelsPanel } from './ModelsPanel';
 import { SplitAction } from './SplitAction';
@@ -262,6 +263,12 @@ export function PreferencesDialog({ settings, section, setSection, updates, shor
         </div>
         <div className="settings-group">
           <h3>Lyric Formatting Defaults</h3>
+          <PreferenceField label="Syllable Split Marker" hint="Type one punctuation character between syllables, such as per|fect. Use a backslash before it to show the character in the lyric."
+            reset={() => edit('syllableMarker', saved.syllableMarker)}>
+            {id => <input id={id} value={draft.syllableMarker} placeholder={DEFAULT_SYLLABLE_MARKER} maxLength={1} required
+              spellCheck={false} autoComplete="off" aria-invalid={!isSyllableMarker(draft.syllableMarker)}
+              onChange={event => edit('syllableMarker', event.target.value)} />}
+          </PreferenceField>
           <div className="formatter-preferences">
             {formatterFields.map(([key, label, hint]) => <PreferenceField key={key} label={label} hint={hint}
               reset={() => edit('lyricFormat', { ...draft.lyricFormat, [key]: saved.lyricFormat[key] })}>

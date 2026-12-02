@@ -18,6 +18,7 @@ const descriptions = {
   alignmentEngine: 'Default AI Sync engine.',
   alignmentLanguage: 'Language passed to the selected alignment engine.',
   lyricFormat: 'Minimum, target, and maximum lyric line lengths as a JSON object.',
+  syllableMarker: 'Syllable split marker for desktop lyric entry. CLI lyric input uses slash notation.',
   uvrModelsPath: 'Absolute path to an additional Ultimate Vocal Remover model folder.',
   ensembleModels: 'Up to three extra separator model IDs as a JSON array.',
   backingModel: 'Optional model ID for the backing-vocal pass.',

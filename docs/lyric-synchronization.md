@@ -23,7 +23,7 @@ KaraStudio asks before sending the selected audio and supplied lyrics. Alignment
 2. Choose **AI Sync**. The local engines make an initial pass, look for irregular word timing and quiet passages on an isolated lead, and recheck the strongest candidates against nearby cues. A repair needs better timing evidence and must fit the surrounding cues.
 3. Choose a highlighted cue in the review list to jump to it. Use **Listen** to hear it with surrounding audio or **Re-sync Cue** to retry that line. Review flags are available while you work on that project in KaraStudio. A repeated phrase can sound plausible at more than one point in the recording.
 
-KaraStudio uses your supplied words, line breaks, and slash-delimited timing cues. When the provider cannot return a complete set of timings that matches your lyrics, KaraStudio keeps the previous timings. Automatic repair runs locally. Cloud engines use one confirmed request.
+KaraStudio uses your supplied words, line breaks, and syllable splits. When the provider cannot return a complete set of timings that matches your lyrics, KaraStudio keeps the previous timings. When a syllable split already has valid timing, AI Sync preserves the relative syllable lengths inside the new word interval. Automatic repair runs locally. Cloud engines use one confirmed request.
 
 ## Sync part of a song
 

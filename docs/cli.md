@@ -79,7 +79,7 @@ Stem and line selectors accept IDs or one-based indexes. Word selectors use one-
 
 `lyrics shift` saves an offset to the selected lines and their word timings. Pass line IDs or indexes, or omit the selectors to shift the whole song. Negative milliseconds move the lyrics earlier. The result reports the actual applied offset, which may be limited by the song boundaries.
 
-In plain-text lyrics and `lyrics line --text`, use `per/fect` to create two independently timed parts of `perfect`. Use `\/` for a visible slash. `lyrics word` addresses each timed part by its one-based index.
+In CLI plain-text lyrics and `lyrics line --text`, use `per/fect` to create two independently timed parts of `perfect`. Use `\/` for a visible slash. `lyrics word` addresses each timed part by its one-based index. The desktop editor uses its **Syllable Split Marker** preference, which defaults to `|`.
 
 Import a CD+G source with `lyrics import <file.cdg>`. Add its matching audio with `stems add` and use `export video` to render the graphics with audio. With editable lyric cues, `export lyrics cdg` draws a new graphics track. Add `--original` to copy the attached source byte for byte. The [CD+G guide](cdg.md) describes supported exports and playback.
 
@@ -210,6 +210,7 @@ Project configuration supports `separatorAdapter`, `alignmentEngine`, `alignment
     tpv-karastudio settings show
     tpv-karastudio settings get alignmentLanguage
     tpv-karastudio settings set alignmentLanguage en
+    tpv-karastudio settings explain syllableMarker
     tpv-karastudio settings explain alignmentEngine
     tpv-karastudio settings toggle updateMode
 

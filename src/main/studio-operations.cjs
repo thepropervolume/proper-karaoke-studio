@@ -24,6 +24,7 @@ const { localSeparatorArgs } = require('./separation-options.cjs');
 const { resolveSeparatorExecutable, normalizeEnsemble, runAudioSeparator } = require('./local-separator.cjs');
 const { stemToolProgress } = require('./stem-separation.cjs');
 const { DEFAULT_LYRIC_FORMAT_OPTIONS, normalizeLyricFormatOptions, validateLyricFormatOptions } = require('../domain/lyric-format.ts');
+const { DEFAULT_SYLLABLE_MARKER, isSyllableMarker, validateSyllableMarker } = require('../domain/syllable-marker.ts');
 
 const AUDIO_EXTENSIONS = new Set(['.wav', '.mp3', '.flac', '.m4a', '.aac', '.ogg', '.opus', '.aiff', '.wma']);
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
@@ -43,6 +44,7 @@ const { isStudioUpdateMode } = require('../domain/desktop-update-preference.ts')
 const defaultSettings = {
   ffmpegPath: 'ffmpeg', separatorAdapter: 'audio-separator', separatorExecutable: 'audio-separator', separatorModel: 'UVR-MDX-NET-Inst_HQ_3.onnx',
   lyricAlignerExecutable: '', alignmentEngine: 'whisperx', alignmentLanguage: 'en', lyricFormat: DEFAULT_LYRIC_FORMAT_OPTIONS,
+  syllableMarker: DEFAULT_SYLLABLE_MARKER,
   uvrModelsPath: '', ensembleModels: [], backingModel: '', updateMode: 'notify',
 };
 const modelId = /^(?!\.{1,2}$)[\w.-]{1,160}$/;
@@ -97,6 +99,7 @@ function loadSettings(file) {
       lyricAlignerExecutable: typeof value.lyricAlignerExecutable === 'string' ? value.lyricAlignerExecutable : defaultSettings.lyricAlignerExecutable,
       alignmentEngine, alignmentLanguage: alignmentLanguageFor(alignmentEngine, value.alignmentLanguage) || defaultSettings.alignmentLanguage,
       lyricFormat: normalizeLyricFormatOptions(value.lyricFormat),
+      syllableMarker: isSyllableMarker(value.syllableMarker) ? value.syllableMarker : defaultSettings.syllableMarker,
       uvrModelsPath: typeof value.uvrModelsPath === 'string' && path.isAbsolute(value.uvrModelsPath) ? value.uvrModelsPath : '',
       ensembleModels: Array.isArray(value.ensembleModels) ? [...new Set(value.ensembleModels.filter(isModelId))].slice(0, 3) : [],
       backingModel: isModelId(value.backingModel) ? value.backingModel : '',
@@ -117,6 +120,7 @@ function validateSettings(value) {
     lyricAlignerExecutable: text(value?.lyricAlignerExecutable, 'Python executable', 4096).trim() || defaultSettings.lyricAlignerExecutable,
     alignmentEngine, alignmentLanguage: text(value?.alignmentLanguage, 'alignment language', 16).trim() || 'en',
     lyricFormat: validateLyricFormatOptions(value?.lyricFormat),
+    syllableMarker: validateSyllableMarker(value?.syllableMarker === undefined ? defaultSettings.syllableMarker : value.syllableMarker),
     uvrModelsPath: text(value?.uvrModelsPath ?? '', 'UVR models folder', 4096).trim(),
     ensembleModels: value?.ensembleModels ?? [],
     backingModel: text(value?.backingModel ?? '', 'backing-vocal model', 160).trim(),

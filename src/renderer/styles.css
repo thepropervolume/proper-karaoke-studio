@@ -392,9 +392,29 @@ a { color: var(--accent); }
 .cue-times input::-webkit-inner-spin-button, .word-cue input::-webkit-inner-spin-button { appearance: none; }
 .word-cues { grid-column: 2 / -1; color: var(--muted); font-size: 11px; }
 .word-cues summary { padding: 2px 0 4px; }
+.syllable-boundaries { display: grid; gap: 7px; margin-block: 4px 8px; }
+.syllable-boundaries > strong { color: var(--text); }
+.syllable-word { display: grid; gap: 3px; min-width: 0; }
+.syllable-word-label > span:first-child { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.syllable-word-label > span:last-child { flex: none; font-variant-numeric: tabular-nums; }
+.syllable-track { position: relative; min-height: 27px; margin-inline: 10px; border-radius: 4px; background: var(--panel-soft); }
+.syllable-part {
+  position: absolute; inset-block: 0; padding: 5px 2px; min-width: 0; overflow: hidden; white-space: nowrap;
+  text-align: center; text-overflow: ellipsis; color: var(--text); background: var(--accent-soft); border-radius: 3px;
+}
+.syllable-part:nth-child(even) { background: var(--panel-raised); }
+.syllable-divider, .syllable-divider:hover:not(:disabled) {
+  position: absolute; inset-block: -3px; width: 22px; min-height: 0; padding: 0; transform: translateX(-50%);
+  border: 0; background: transparent; cursor: ew-resize; touch-action: none; user-select: none;
+}
+.syllable-divider::after {
+  content: ''; width: 4px; height: 100%; background: var(--accent); border-radius: 3px; box-shadow: 0 0 0 1px var(--panel-soft);
+}
+.syllable-divider:hover::after, .syllable-divider:focus-visible::after { width: 7px; }
+.syllable-divider:disabled { cursor: not-allowed; }
 .word-cue { display: grid; grid-template-columns: minmax(0, 1fr) 54px 54px; gap: 4px; padding: 2px 0; align-items: center; }
 .word-cue.active .word-label { color: var(--accent); font-weight: 800; }
-.split-cue-words { grid-column: 2 / -1; justify-self: start; font-size: 11px; }
+.cue-word-actions { grid-column: 2 / -1; justify-self: start; font-size: 11px; }
 .word-label { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .empty-row { color: var(--muted); margin: 6px 0; font-size: 13px; }
 .export-action { justify-content: flex-start; padding: 9px 12px; min-height: 53px; text-align: left; }

@@ -14,7 +14,7 @@ declare global {
   type PreferenceScope = 'session' | 'default';
   type StudioSettings = {
     ffmpegPath: string; separatorAdapter: SeparatorAdapter; separatorExecutable: string; separatorModel: string;
-    lyricAlignerExecutable: string; alignmentEngine: AlignmentEngine; alignmentLanguage: string; lyricFormat: LyricFormatOptions;
+    lyricAlignerExecutable: string; alignmentEngine: AlignmentEngine; alignmentLanguage: string; lyricFormat: LyricFormatOptions; syllableMarker: string;
     uvrModelsPath: string; ensembleModels: string[]; backingModel: string; updateMode: StudioUpdateMode;
   };
   type SeparatorModel = { id: string; label: string; group: string };

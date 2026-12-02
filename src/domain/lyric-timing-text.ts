@@ -2,6 +2,37 @@ import type { LyricLine, TimedWord } from './project';
 
 const escapeSlash = (text: string) => text.replaceAll('/', '\\/');
 
+
+/** The project and CLI use slash notation. Translate only at the editor boundary. */
+export function displayTimingMarker(input: string, marker: string): string {
+  if (marker === '/') return input;
+  let text = '';
+  for (let index = 0; index < input.length; index++) {
+    const char = input[index];
+    if (char === '\\' && input[index + 1] === '/') {
+      text += '\\/';
+      index++;
+    } else if (char === '/') text += marker;
+    else if (char === marker) text += '\\' + marker;
+    else text += char;
+  }
+  return text;
+}
+
+export function canonicalTimingMarker(input: string, marker: string): string {
+  if (marker === '/') return input;
+  let text = '';
+  for (let index = 0; index < input.length; index++) {
+    const char = input[index];
+    const next = input[index + 1];
+    if (char === '\\' && (next === marker || next === '/')) {
+      text += next === '/' ? '\\/' : next;
+      index++;
+    } else text += char === marker ? '/' : char;
+  }
+  return text;
+}
+
 export function lyricWordTokens(text: string): string[] {
   return text.match(/^\s*\S+\s*|\S+\s*/g) ?? [];
 }
@@ -59,9 +90,12 @@ export function lyricTimingTokens(line: LyricLine): string[] {
 }
 
 /** Preserve existing endpoints. Estimate any new splits inside the original word's interval. */
-export function remapTimedWords(words: readonly TimedWord[], tokens: readonly string[]): TimedWord[] {
+export function remapTimedWords(words: readonly TimedWord[], tokens: readonly string[], interpolation: 'characters' | 'even' = 'characters'): TimedWord[] {
   if (!words.length || words.map(word => word.text).join('') !== tokens.join('')) return [];
   let source = 0, sourceOffset = 0, tokenOffset = 0;
+  let boundaryOffset = 0;
+  const offsets = interpolation === 'even' ? tokens.slice(0, -1).map(token => (boundaryOffset += token.length)) : [];
+  let cachedSource = -1, interior: number[] = [];
   const findTime = (offset: number, start: boolean) => {
     while (source < words.length - 1) {
       const boundary = sourceOffset + words[source].text.length;
@@ -73,6 +107,14 @@ export function remapTimedWords(words: readonly TimedWord[], tokens: readonly st
     const index = offset - sourceOffset;
     if (index === 0) return word.startSeconds;
     if (index === word.text.length) return word.endSeconds;
+    if (interpolation === 'even') {
+      if (cachedSource !== source) {
+        cachedSource = source;
+        interior = offsets.filter(value => value > sourceOffset && value < sourceOffset + word.text.length);
+      }
+      const fraction = (interior.indexOf(offset) + 1) / (interior.length + 1);
+      return word.startSeconds + (word.endSeconds - word.startSeconds) * fraction;
+    }
     const fraction = word.text.slice(0, index).trim().length / Math.max(1, word.text.trim().length);
     return word.startSeconds + (word.endSeconds - word.startSeconds) * fraction;
   };
@@ -84,9 +126,9 @@ export function remapTimedWords(words: readonly TimedWord[], tokens: readonly st
   });
 }
 
-export function editLyricTimingText(line: LyricLine, input: string): LyricLine {
+export function editLyricTimingText(line: LyricLine, input: string, interpolation?: 'characters' | 'even'): LyricLine {
   if (input === lyricTimingInput(line)) return line;
   const { text, tokens, timingText } = parseTimingText(input);
-  const words = text === line.text ? remapTimedWords(line.words, tokens) : [];
+  const words = text === line.text ? remapTimedWords(line.words, tokens, interpolation) : [];
   return { ...line, text, timingText, words };
 }

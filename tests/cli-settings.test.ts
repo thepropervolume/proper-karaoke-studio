@@ -75,3 +75,20 @@ test('edits only user overrides and reports invalid inputs without exposing file
   await writeFile(config, 'sensitive-key-example');
   assert.throws(() => read('settings show'), error => error.exitCode === 78 && !error.message.includes('sensitive-key-example'));
 });
+
+test('CLI settings can inspect and save a syllable marker without changing lyric input notation', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'tpv-cli-syllable-marker-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const file = join(cwd, 'profile.json');
+  const args = { positional: ['syllableMarker', '~'], options: { settings: file } };
+  const state = (command: string, env = {}) => resolveSettings(args.options, command, { cwd, env });
+  const explanation = settingsCommand('explain', { ...args, positional: ['syllableMarker'] }, state('settings explain'));
+  assert.equal(explanation.default, '|');
+  assert.match(explanation.description, /CLI lyric input uses slash notation/);
+  assert.equal(settingsCommand('set', args, state('settings set')).settings.syllableMarker, '~');
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { syllableMarker: '~' });
+  assert.equal(state('settings show', { KARASTUDIO_SYLLABLE_MARKER: '/' }).settings.syllableMarker, '/');
+  assert.throws(() => settingsCommand('set', { ...args, positional: ['syllableMarker', 'a'] }, state('settings set')), { exitCode: 2 });
+  assert.throws(() => state('settings show', { KARASTUDIO_SYLLABLE_MARKER: '🎵' }), { exitCode: 78 });
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { syllableMarker: '~' });
+});

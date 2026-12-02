@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import preferences from '../src/main/session-preferences.cjs';
 import { DEFAULT_LYRIC_FORMAT_OPTIONS } from '../src/domain/lyric-format';
+import { DEFAULT_SYLLABLE_MARKER, validateSyllableMarker } from '../src/domain/syllable-marker';
 
 test('session settings survive a second read and saved defaults survive a new session', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'studio-settings-test-'));
@@ -64,4 +65,29 @@ test('update mode saves independently of a Studio audio preference session', asy
   settings.save({ ...beforeChange, alignmentLanguage: 'de' }, 'default');
   assert.equal(preferences.createSessionPreferences(file).get().updateMode, 'off');
   assert.throws(() => settings.saveUpdateMode('automatic'), /supported update preference/);
+});
+
+test('syllable split markers are one visible ASCII punctuation character and follow saved or session settings', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'studio-syllable-marker-settings-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, 'settings.json');
+  for (const marker of ['|', '/', '~', '!', '#', '[', ']', "'"]) {
+    assert.equal(validateSyllableMarker(marker), marker);
+  }
+  for (const marker of ['', '||', 'x', '7', ' ', '\t', '\n', '\\', '·', '🎵', undefined, null, 2]) {
+    assert.throws(() => validateSyllableMarker(marker), /one punctuation character/);
+  }
+  await writeFile(file, JSON.stringify({ syllableMarker: 'letters', alignmentLanguage: 'fr' }));
+  const settings = preferences.createSessionPreferences(file);
+  const starting = settings.get();
+  assert.equal(starting.syllableMarker, DEFAULT_SYLLABLE_MARKER);
+  assert.equal(starting.alignmentLanguage, 'fr');
+  assert.equal(settings.defaults().factory.syllableMarker, '|');
+  settings.save({ ...starting, syllableMarker: '~' }, 'session');
+  assert.equal(settings.get().syllableMarker, '~');
+  assert.equal(settings.defaults().saved.syllableMarker, '|');
+  assert.throws(() => settings.save({ ...starting, syllableMarker: null }, 'default'), /one punctuation character/);
+  settings.save({ ...starting, syllableMarker: '/' }, 'default');
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).syllableMarker, '/');
+  assert.equal(preferences.createSessionPreferences(file).get().syllableMarker, '/');
 });

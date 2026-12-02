@@ -1,5 +1,10 @@
 # What’s New in KaraStudio
 
+## 0.19.0
+
+- Split a lyric word with a configurable marker, `|` by default, or suggest English syllables across a cue or song.
+- Drag the boundary between timed syllables. New splits start evenly and AI Sync preserves manually adjusted proportions within the word.
+
 ## 0.18.0
 
 - Jump to highlighted AI Sync cues that need review. Listen to each cue in context and re-sync it directly in the lyric editor.

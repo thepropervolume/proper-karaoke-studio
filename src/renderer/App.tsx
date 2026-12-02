@@ -4,7 +4,9 @@ import { paintKaraFunLyrics } from '../shared/from-booth/display/karafun-lyrics'
 import { newLyricLines, toPortableKitProject, toRenderTiming, type LyricLine, type StudioProject, type StudioRole, type StudioStem } from '../domain/project';
 import { completeTimingSession, completedDraftWords, normalizeWordTimingDrafts, recordTimingTap, splitLineWords, startTimingSession,
   stepTimingHistory, timingPosition, type CaptureMode, type TimingField, type TimingSession, type WordTimingDrafts } from '../domain/manual-timing';
-import { editLyricTimingText, lyricTimingInput, lyricTimingTokens } from '../domain/lyric-timing-text';
+import { canonicalTimingMarker, displayTimingMarker, editLyricTimingText, lyricTimingInput, lyricTimingTokens } from '../domain/lyric-timing-text';
+import { DEFAULT_SYLLABLE_MARKER } from '../domain/syllable-marker';
+import { suggestLyricSyllables } from '../domain/lyric-syllables';
 import { shiftLyricTimings } from '../domain/shift-lyrics';
 import { separatedStemRole } from '../domain/separated-stem-role';
 import { parseLyricsFile, toAss, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
@@ -40,6 +42,7 @@ import { animationDuration, usePresentationUrl } from './video-media';
 import { LyricFormatFields } from './LyricFormatFields';
 import { LyricLookup } from './LyricLookup';
 import { LyricSyncSection, type LyricSyncSectionValue } from './LyricSyncSection';
+import { SyllableBoundaryEditor } from './SyllableBoundaryEditor';
 import { version } from '../../package.json';
 import markDark from '../../assets/branding/icon-dark.svg';
 import markLight from '../../assets/branding/icon-light.svg';
@@ -186,7 +189,7 @@ export function App() {
   const [settings, setSettings] = useState<StudioSettings>({
     ffmpegPath: 'ffmpeg', separatorAdapter: 'audio-separator', separatorExecutable: 'audio-separator', separatorModel: 'UVR-MDX-NET-Inst_HQ_3.onnx',
     lyricAlignerExecutable: '', alignmentEngine: 'whisperx', alignmentLanguage: 'en', lyricFormat: DEFAULT_LYRIC_FORMAT_OPTIONS,
-    uvrModelsPath: '', ensembleModels: [], backingModel: '', updateMode: 'notify',
+    uvrModelsPath: '', ensembleModels: [], backingModel: '', updateMode: 'notify', syllableMarker: DEFAULT_SYLLABLE_MARKER,
   });
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const aligner = alignmentEngines[settings.alignmentEngine];
@@ -609,7 +612,10 @@ export function App() {
   };
   const setMasterVolume = (value: number) => { setVolume(value); if (generation.current) player.current?.setVolume(generation.current, value); };
 
+  const splitMarker = settings.syllableMarker || DEFAULT_SYLLABLE_MARKER;
+  const splitMarkerTip = 'Use ' + splitMarker + ' to split syllables. Type \\' + splitMarker + ' for a literal ' + splitMarker + '.';
   const lyricInputs = useMemo(() => lines.map(lyricTimingInput), [lines]);
+  const visibleLyricInputs = useMemo(() => lyricInputs.map(input => displayTimingMarker(input, splitMarker)), [lyricInputs, splitMarker]);
   const cueText = normalizedCueText(lyricInputs.join('\n'));
   const formatterOptions = lyricFormatOverride ?? settings.lyricFormat;
   const setLyricText = (text: string) => {
@@ -860,10 +866,44 @@ export function App() {
     }));
   };
   const updateCueText = (line: LyricLine, input: string) => {
-    const next = editLyricTimingText(line, input);
+    const canonical = canonicalTimingMarker(input, splitMarker);
+    let next = editLyricTimingText(line, canonical, 'even');
     if (next === line) return;
+    if (!line.words.length && next.text === line.text && !Object.hasOwn(wordTimingDrafts, line.id)
+      && lyricTimingTokens(next).length > lyricTimingTokens(line).length) {
+      const approximate = splitLineWords(lines, lines.indexOf(line)).words;
+      if (approximate.length) next = editLyricTimingText({ ...line, words: approximate }, canonical, 'even');
+    }
     if (next.words.length > line.words.length) setWordsOpen(line.id, true);
     updateLine(line.id, { text: next.text, timingText: next.timingText, words: next.words });
+  };
+  const addSyllableSuggestions = (lineId?: string) => {
+    if (timingSessionRef.current || busy) return;
+    const language = settings.alignmentLanguage === 'auto' ? 'en' : settings.alignmentLanguage;
+    if (!/^en(?:-|$)/i.test(language)) {
+      setStatus('Automatic syllable suggestions are available for English. You can split other lyrics with ' + splitMarker + '.');
+      return;
+    }
+    let wordsAdded = 0, changedCues = 0, skippedDrafts = 0;
+    const next = lines.map((line, index) => {
+      if (lineId && line.id !== lineId) return line;
+      if (Object.hasOwn(wordTimingDrafts, line.id)) { skippedDrafts++; return line; }
+      const base = line.words.length ? line : { ...line, words: splitLineWords(lines, index).words };
+      const { line: suggested, splitWords } = suggestLyricSyllables(base, language);
+      if (!splitWords) return line;
+      wordsAdded += splitWords;
+      changedCues++;
+      return suggested;
+    });
+    if (!wordsAdded) {
+      setStatus(skippedDrafts ? 'Complete the draft timings before adding syllable suggestions.' : 'No additional syllable splits were suggested.');
+      return;
+    }
+    setLines(next);
+    if (!draftPending) setLyricsDraft(next.map(lyricTimingInput).join('\n'));
+    if (lineId) setWordsOpen(lineId, true);
+    setStatus(`Added syllable splits to ${wordsAdded} ${wordsAdded === 1 ? 'word' : 'words'} in ${changedCues} ${changedCues === 1 ? 'cue' : 'cues'}.`
+      + (skippedDrafts ? ' Cues with unfinished timing drafts were skipped.' : ''));
   };
   const updateWord = (lineId: string, wordIndex: number, field: 'startSeconds' | 'endSeconds', value: number) => {
     if (!Number.isFinite(value)) return;
@@ -1477,6 +1517,8 @@ export function App() {
             <button type="button" data-tip={shortcutHint('Reflow the lyric draft and keep existing cue timing.', 'format-lyrics')}
               disabled={(!lyricsDraft.trim() && !cueText) || busy || timing || !!lyricVersions}
               onClick={formatLyrics}>Format Lyrics</button>
+            <button type="button" disabled={!lines.length || busy || timing} onClick={() => addSyllableSuggestions()}
+              data-tip="Suggest English syllable splits across the song. Existing splits are kept.">Suggest Syllables</button>
             {cdgPath && <button type="button" disabled={busy} onClick={() => { setCdgPath(null); setDecodedCdg(null); setStatus('CD+G graphics removed.'); }}>Remove CD+G</button>}
           </div>
           <LyricLookup key={lyricLookupProject} artist={artist} title={title} format={formatterOptions} disabled={busy || timing}
@@ -1500,9 +1542,9 @@ export function App() {
                 </label>
                 <button type="button" onClick={() => setLyricVersions(null)}>Cancel</button>
               </div>}
-              <textarea rows={5} className="small-input" aria-label="Lyrics text" placeholder="Paste lyrics or import a text file" value={lyricsDraft}
-                data-tip={'Use / to split a word into timing cues. Type \\/ for a visible slash.'}
-                onChange={event => setLyricText(event.target.value)} />
+              <textarea rows={5} className="small-input" aria-label="Lyrics text" placeholder="Paste lyrics or import a text file" value={displayTimingMarker(lyricsDraft, splitMarker)}
+                data-tip={splitMarkerTip}
+                onChange={event => setLyricText(canonicalTimingMarker(event.target.value, splitMarker))} />
               <LyricFormatFields value={formatterOptions} onChange={setLyricFormatOverride} disabled={busy || timing} />
               <div className="toolbar">
                 <button type="button" title="Build new cues from the draft. This replaces any existing cues."
@@ -1613,8 +1655,8 @@ export function App() {
                   : <button type="button" className="cue-number" disabled={busy || timing} onClick={() => seek(line.startSeconds)} aria-label={'Seek to cue ' + (index + 1)}>
                     {String(index + 1).padStart(2, '0')}
                   </button>}
-                <input className="cue-text" aria-label={'Lyric line ' + (index + 1)} value={lyricInputs[index]} disabled={busy || timing}
-                  data-tip={'Use / to split a word into timing cues. Type \\/ for a visible slash.'}
+                <input className="cue-text" aria-label={'Lyric line ' + (index + 1)} value={visibleLyricInputs[index]} disabled={busy || timing}
+                  data-tip={splitMarkerTip}
                   onChange={event => updateCueText(line, event.target.value)} />
                 <div className="cue-times">
                   {(['startSeconds', 'endSeconds'] as const).map(field => <input key={field}
@@ -1631,14 +1673,20 @@ export function App() {
                   <button type="button" aria-label={`Re-sync cue ${index + 1}`} disabled={!canSyncLyrics}
                     onClick={() => void alignLyrics({ startIndex: index, endIndex: index })}>Re-sync Cue</button>
                 </div>}
-                {canSplit && selectedCue?.id === line.id && <button type="button" className="split-cue-words small-button"
-                  data-tip="Create timings for the words and slash-delimited parts in this line. Without a known duration, the timing fields start blank."
-                  onClick={splitSelectedCue}>Split Line into Word Timings</button>}
+                {selectedCue?.id === line.id && !busy && !timing && Boolean(line.text.trim()) && <div className="cue-word-actions toolbar">
+                  {canSplit && <button type="button" className="small-button"
+                    data-tip="Create word and syllable timings. If the line has no known duration, the timing fields start blank."
+                    onClick={splitSelectedCue}>Split Line into Word Timings</button>}
+                  <button type="button" className="small-button" disabled={Boolean(draft)} aria-label={'Suggest syllables for cue ' + (index + 1)}
+                    onClick={() => addSyllableSuggestions(line.id)} data-tip="Suggest English syllables for this line.">Suggest Syllables</button>
+                </div>}
                 {words.length > 0 && <details className="word-cues" open={timingWords || expandedWordCues.has(line.id)}>
                   <summary onClick={event => {
                     event.preventDefault();
                     if (!timingWords) setWordsOpen(line.id, !expandedWordCues.has(line.id));
                   }}>Word timings · {words.length}</summary>
+                  {expandedWordCues.has(line.id) && <SyllableBoundaryEditor line={line} disabled={busy || timing}
+                    onChange={updated => updateLine(line.id, { words: updated })} />}
                   {words.map((word, wordIndex) => <div className={'word-cue' + (timingWords && timingTarget.word === wordIndex ? ' active' : '')} key={wordIndex}>
                     <span className="word-label" title={word.text}>{word.text.trim() || ' '}</span>
                     {(['startSeconds', 'endSeconds'] as const).map(field => {

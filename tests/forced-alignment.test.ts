@@ -83,3 +83,19 @@ test('matches cloud tokenizer boundaries only when the full lexical sequence mat
   const reversed = aligned.slice().reverse();
   assert.equal(matchProviderWords(['下停 Don’t'], reversed), reversed);
 });
+
+
+test('resync retains user-set syllable proportions when the whole word moves', () => {
+  const [result] = applyForcedAlignment([{
+    id: 'syllables', text: 'perfect now', timingText: 'per/fect now', startSeconds: 1, endSeconds: 5, words: [
+      { text: 'per', startSeconds: 1, endSeconds: 1.5 },
+      { text: 'fect ', startSeconds: 1.5, endSeconds: 3 },
+      { text: 'now', startSeconds: 4, endSeconds: 5 },
+    ],
+  }], [{ word: 'perfect', start: 6, end: 10 }, { word: 'now', start: 10.5, end: 11 }], 12);
+  assert.deepEqual(result.words, [
+    { text: 'per', startSeconds: 6, endSeconds: 7 },
+    { text: 'fect ', startSeconds: 7, endSeconds: 10 },
+    { text: 'now', startSeconds: 10.5, endSeconds: 11 },
+  ]);
+});

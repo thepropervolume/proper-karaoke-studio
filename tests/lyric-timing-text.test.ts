@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseLyricsFile, toAss, toLrc, toLyricsJson, toSrt } from '../src/domain/lyrics-formats';
-import { editLyricTimingText, lyricTimingInput, lyricTimingTokens } from '../src/domain/lyric-timing-text';
+import { canonicalTimingMarker, displayTimingMarker, editLyricTimingText, lyricTimingInput, lyricTimingTokens } from '../src/domain/lyric-timing-text';
 import { completedDraftWords, splitLineWords } from '../src/domain/manual-timing';
 import { validateProject } from '../src/domain/project-file.mjs';
 import { newLyricLines, seedTimedWords } from '../src/domain/project';
@@ -57,4 +57,26 @@ test('untimed fragments get individual draft fields and existing literal slashes
   const { lines: [imported] } = parseLyricsFile('literal.srt', '1\n00:00:00,000 --> 00:00:01,000\nup/down\n');
   assert.equal(lyricTimingInput(imported), String.raw`up\/down`);
   assert.deepEqual(lyricTimingTokens(imported), ['up/down']);
+});
+
+
+test('the editor marker displays canonical splits and escapes literal punctuation across settings', () => {
+  const canonical = String.raw`per/fect | up\/down wow~`;
+  assert.equal(displayTimingMarker(canonical, '|'), String.raw`per|fect \| up\/down wow~`);
+  assert.equal(displayTimingMarker(canonical, '~'), String.raw`per~fect | up\/down wow\~`);
+  for (const marker of ['|', '/', '~', '-', '*']) {
+    assert.equal(canonicalTimingMarker(displayTimingMarker(canonical, marker), marker), canonical);
+  }
+  assert.equal(canonicalTimingMarker('per|fect to/night', '|'), 'per/fect to/night');
+});
+
+test('new manual syllables default to equal parts within the existing word interval', () => {
+  const [line] = newLyricLines('perfect yes', 6);
+  line.words = [{ text: 'perfect ', startSeconds: 2, endSeconds: 4 }, { text: 'yes', startSeconds: 4.8, endSeconds: 5 }];
+  const updated = editLyricTimingText(line, canonicalTimingMarker('per|fect yes', '|'), 'even');
+  assert.deepEqual(updated.words, [
+    { text: 'per', startSeconds: 2, endSeconds: 3 },
+    { text: 'fect ', startSeconds: 3, endSeconds: 4 },
+    line.words[1],
+  ]);
 });

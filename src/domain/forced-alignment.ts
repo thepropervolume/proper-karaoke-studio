@@ -1,4 +1,5 @@
-import type { LyricLine } from './project';
+import type { LyricLine, TimedWord } from './project';
+import { syllableGroups } from './syllable-boundaries';
 import { lyricTimingTokens, lyricWordTokens, remapTimedWords } from './lyric-timing-text';
 
 export type ForcedAlignedWord = { word: string; start: number; end: number };
@@ -33,6 +34,26 @@ export function matchProviderWords(lyrics: readonly string[], aligned: readonly 
   });
 }
 
+function alignSyllables(line: LyricLine, words: TimedWord[]): TimedWord[] {
+  const fragments = remapTimedWords(words, lyricTimingTokens(line), 'even');
+  if (!fragments.length || fragments.length !== line.words.length
+    || fragments.some(({ text }, index) => text !== line.words[index].text)) return fragments;
+  for (const group of syllableGroups(line)) {
+    const aligned = words[group.lexicalIndex];
+    const span = group.endSeconds - group.startSeconds;
+    const original = line.words.slice(group.first, group.last + 1);
+    if (!aligned || original.some(({ startSeconds, endSeconds }, index) =>
+      startSeconds < group.startSeconds || endSeconds <= startSeconds || endSeconds > group.endSeconds
+      || index > 0 && startSeconds < original[index - 1].endSeconds - .001)) continue;
+    // A resync moves the lexical word. Retain the user's relative syllable lengths inside it.
+    const time = (value: number) => aligned.startSeconds + (value - group.startSeconds) * (aligned.endSeconds - aligned.startSeconds) / span;
+    original.forEach((word, index) => {
+      fragments[group.first + index] = { ...word, startSeconds: time(word.startSeconds), endSeconds: time(word.endSeconds) };
+    });
+  }
+  return fragments;
+}
+
 /** Apply timestamps from a forced aligner while preserving the user's exact lyric text and line breaks. */
 export function applyForcedAlignment(lines: readonly LyricLine[], aligned: readonly ForcedAlignedWord[], duration: number): LyricLine[] {
   const tokens = lines.flatMap((line, lineIndex) => lyricWordTokens(line.text).map(text => ({ lineIndex, text })));
@@ -57,7 +78,7 @@ export function applyForcedAlignment(lines: readonly LyricLine[], aligned: reado
     const lineWords = words.filter(word => word.lineIndex === lineIndex).map(({ text, startSeconds, endSeconds }) => ({ text, startSeconds, endSeconds }));
     if (!lineWords.length) return { ...line, words: [] };
     // The aligner matches sung words. Keep the editor's splits within each newly aligned interval.
-    const fragments = remapTimedWords(lineWords, lyricTimingTokens(line));
+    const fragments = alignSyllables(line, lineWords);
     return {
       ...line, startSeconds: lineWords[0].startSeconds, endSeconds: lineWords.at(-1)!.endSeconds,
       words: fragments.length ? fragments : lineWords,

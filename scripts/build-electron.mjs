@@ -16,7 +16,7 @@ const noticesDir = 'dist-electron/licenses';
 await mkdir(noticesDir, { recursive: true });
 
 const bundledPackages = [
-  'buffer-crc32', 'pend', 'react', 'react-dom', 'scheduler', 'xmlchars', 'yauzl', 'yazl',
+  'buffer-crc32', 'hyphen', 'pend', 'react', 'react-dom', 'scheduler', 'xmlchars', 'yauzl', 'yazl',
 ];
 
 // esbuild and Vite inline dependencies, so their source notices must travel
@@ -25,6 +25,7 @@ await Promise.all([
   ...['LICENSE', 'LICENSING.md', 'TRADEMARKS.md'].map(file => copyFile(file, `${noticesDir}/${file}`)),
   ...bundledPackages.map(name => copyFile(`node_modules/${name}/LICENSE`, `${noticesDir}/${name}-LICENSE`)),
   copyFile('assets/licenses/saxes-6.0.0-LICENSE', `${noticesDir}/saxes-LICENSE`),
+  copyFile('assets/licenses/hyphen-en-us-NOTICE', `${noticesDir}/hyphen-en-us-NOTICE`),
   copyFile('node_modules/@thepropervolume/karaoke-core/LICENSING.md', `${noticesDir}/karaoke-core-LICENSING.md`),
 ]);
 await Promise.all([
