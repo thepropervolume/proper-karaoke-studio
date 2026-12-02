@@ -4,7 +4,7 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { alignLyricsFromFiles, formatLyricsFile, formatLyricText } from '../src/cli/standalone-lyrics.mjs';
-import { loadProject } from '../src/domain/project-file.mjs';
+import { loadProject, projectRevision, saveProject } from '../src/domain/project-file.mjs';
 import separation from '../src/main/separation-options.cjs';
 
 test('formats UTF-8 lyrics into karaoke lines, safely including in-place output', async t => {
@@ -37,7 +37,7 @@ test('standalone alignment exports timed lyrics and can create an editable proje
     return { duration: 6, words: ['Hello', 'there', 'Sweet', 'voice'].map((word, i) => ({ word, start: i + 0.2, end: i + 0.5 })) };
   };
   const data = { lyricsFile, audio, language: 'en' };
-  const inline = await alignLyricsFromFiles(data, align);
+  const inline = await alignLyricsFromFiles({ ...data, smart: () => { throw new Error('Use ordinary alignment for a supplied lyrics file.'); } }, align);
   assert.equal(inline.project, null);
   assert.equal(inline.alignedWords, 4);
   assert.equal(inline.lyrics?.[1].text, 'Sweet voice.');
@@ -77,7 +77,10 @@ test('aligning a section keeps earlier and later cues and reports absolute revie
     duration: 8, words: ['One', 'Two', 'Three'].map((word, index) => ({ word, start: index * 2, end: index * 2 + 1 })),
   }));
   const before = await loadProject(file);
-  const summary = await alignLyricsFromFiles({ file, audio: source, language: 'en', section: { first: 2, last: 2 } }, async request => {
+  const summary = await alignLyricsFromFiles({
+    file, audio: source, language: 'en', section: { first: 2, last: 2, range: { startSeconds: 2, endSeconds: 4 } },
+    smart: () => { throw new Error('Use the explicit audio range.'); },
+  }, async request => {
     assert.deepEqual(request.lyrics, ['Two']);
     return { duration: 8, words: [{ word: 'Two', start: 2.25, end: 3.15 }], reviewLineIndexes: [0] };
   });
@@ -86,4 +89,41 @@ test('aligning a section keeps earlier and later cues and reports absolute revie
   assert.deepEqual(after.lyrics[2], before.lyrics[2]);
   assert.equal(after.lyrics[1].startSeconds, 2.25);
   assert.deepEqual(summary.reviewLines, [2]);
+});
+
+test('inferred ranges prefer an available lead stem and keep cues outside the requested scope', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tpv-align-inferred-cli-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, 'Song.tpv.json'), source = join(directory, 'Original.wav'), lead = join(directory, 'Lead Vocals.wav');
+  const lyricFile = join(directory, 'Song.txt');
+  await Promise.all([writeFile(source, 'original audio'), writeFile(lead, 'isolated vocals'), writeFile(lyricFile, 'One\nTwo\nThree\n')]);
+  await alignLyricsFromFiles({ file, lyricsFile: lyricFile, audio: source, language: 'en' }, async () => ({
+    duration: 8, words: ['One', 'Two', 'Three'].map((word, index) => ({ word, start: index * 2, end: index * 2 + 1 })),
+  }));
+  const initial = await loadProject(file);
+  const leadStem = { ...initial.stems[0], id: 'lead', name: 'Lead Vocals', path: lead, role: 'lead' };
+  await saveProject(file, {
+    ...initial, stems: [
+      { ...initial.stems[0], role: 'lead' },
+      { ...leadStem, id: 'gone', path: join(directory, 'Deleted Lead Vocals.wav') },
+      leadStem,
+    ],
+  }, { expectedRevision: projectRevision(initial) });
+  const summary = await alignLyricsFromFiles({
+    file, language: 'en', section: { first: 2 },
+    async smart({ request, cues, startIndex, endIndex, isolatedVocal }) {
+      assert.deepEqual(request, { audioPath: lead, language: 'en', lyrics: ['Two', 'Three'] });
+      assert.deepEqual(cues, initial.lyrics);
+      assert.deepEqual([startIndex, endIndex, isolatedVocal], [1, 2, true]);
+      return {
+        duration: 8, words: [{ word: 'Two', start: 2.25, end: 3.1 }, { word: 'Three', start: 4.25, end: 5.1 }],
+        reviewLineIndexes: [1], repairedLineCount: 1,
+      };
+    },
+  }, async () => { throw new Error('The inferred selection should use smart alignment.'); });
+  const updated = await loadProject(file);
+  assert.deepEqual(updated.lyrics[0], initial.lyrics[0]);
+  assert.deepEqual(updated.lyrics.map(line => line.startSeconds), [0, 2.25, 4.25]);
+  assert.equal(summary.repairedLineCount, 1);
+  assert.deepEqual(summary.reviewLines, [3]);
 });

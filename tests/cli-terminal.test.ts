@@ -37,12 +37,25 @@ test('CLI prints contextual help and reports build metadata to automation', () =
   assert.match(group.stdout, /Usage:[\r\n]+ {2}tpv-karastudio lyrics import/);
   const command = run('help', 'lyrics', 'align');
   assert.match(command.stdout, /--first-cue/);
+  assert.match(command.stdout, /--from-cue/);
   assert.match(command.stdout, /Example:/);
   const version = run('-v', '-F', 'json');
   assert.equal(version.status, 0);
   assert.deepEqual(Object.keys(JSON.parse(version.stdout)), ['version', 'commit', 'buildDate']);
   assert.equal(JSON.parse(version.stdout).commit, 'abc123');
   assert.equal(version.stderr, '');
+});
+
+test('CLI rejects conflicting or invalid alignment scopes before running an engine', () => {
+  const mixed = run('lyrics', 'align', '--from-cue', '2', '--last-cue', '4', '--json');
+  assert.equal(mixed.status, 2);
+  assert.match(JSON.parse(mixed.stderr).error, /selects the rest of the song/);
+  const reversed = run('lyrics', 'align', '--first-cue', '4', '--last-cue', '2', '--json');
+  assert.equal(reversed.status, 2);
+  assert.match(JSON.parse(reversed.stderr).error, /first and last cue numbers in order/);
+  const standalone = run('lyrics', 'align', '--lyrics', 'draft.txt', '--from-cue', '2', '--json');
+  assert.equal(standalone.status, 2);
+  assert.match(JSON.parse(standalone.stderr).error, /existing cues/);
 });
 
 test('CLI preserves output paths, supports scripted JSON and reports usable exit codes', () => {

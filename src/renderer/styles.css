@@ -357,9 +357,14 @@ a { color: var(--accent); }
 .timing-tools { display: grid; gap: 8px; padding: 10px; background: var(--panel-soft); border: 1px solid var(--line); border-radius: 7px; }
 .timing-tools .toolbar { gap: 6px; }
 .timing-tools .toolbar button { font-size: 12px; padding-inline: 8px; }
+.sync-scopes { padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.manual-sync summary { color: var(--muted); cursor: pointer; font-size: 12px; }
+.manual-sync[open] summary { margin-bottom: 8px; }
 .cue-sheet { min-width: 0; }
 .shift-timings input { width: 88px; }
-.cue-block > input[type="checkbox"] { justify-self: center; accent-color: var(--accent); }
+.cue-selection { display: grid; justify-items: center; gap: 2px; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.cue-selection input { margin: 0; accent-color: var(--accent); }
+.cue-selection:has(input:checked) { color: var(--text); }
 .cue-columns, .cue-block { display: grid; grid-template-columns: 31px minmax(0, 1fr) 110px; gap: 6px; align-items: center; }
 .cue-columns { padding: 0 6px 5px; font-size: 11px; font-weight: 700; }
 .cue-block { padding: 7px 5px; border-top: 1px solid var(--line); }

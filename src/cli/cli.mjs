@@ -29,6 +29,7 @@ import { commandHelp, diagnosticText, errorStatus, globalOptions, hasFileOutput,
 import { resolveSettings, settingsCommand, settingsFile } from './settings.mjs';
 import { completionCandidates, generateCompletion } from './completion.mjs';
 import { checkStudioUpdate } from './update-status.mjs';
+import smartAlignment from '../main/smart-alignment.cjs';
 
 const separationFlags = ' [--adapter <audio-separator|demucs|dango|mvsep|gaudio>] [--executable <exe>] [--model <model>] [--model-options <key=value,...>]';
 const alignmentFlags = ' [--engine <whisperx|qwen|vultr|audioshake>] [--language <code>] [--python <exe>]';
@@ -67,7 +68,7 @@ const commands = {
   'lyrics download': ' [--artist <artist>] [--title <title>] [--album <album>] [--duration <seconds>] [--source <source>] [--output-dir <directory>] [--ktools-home <directory>] [--python <exe>] [--input-lyrics <file>] [--no-format] [--force] [--import] [--use <plain|formatted|synced>]',
   'lyrics format': ' --lyrics <file> --output <file> [--min-length <characters>] [--target-length <characters>] [--max-length <characters>] [--candidate <number>] [--force]',
   'lyrics align': ' [--audio <file>] [--lyrics <file>] [--output <file.lrc|file.srt|file.json>]' +
-    ' [--first-cue <number> --last-cue <number> --audio-start <seconds> --audio-end <seconds>]' +
+    ' [--from-cue <number> | --first-cue <number> [--last-cue <number>]] [--audio-start <seconds> --audio-end <seconds>]' +
     alignmentFlags + ' [--ffmpeg <exe>] [--approve-cloud] [--force]',
   'lyrics setup': ' [--engine <whisperx|qwen>] [--status]',
   'lyrics languages': ' [--engine <whisperx|qwen|vultr|audioshake>]',
@@ -250,6 +251,7 @@ async function align(args, settings) {
   const { options } = args;
   const supplied = options.lyrics !== undefined;
   if (supplied) requiredOption(options, 'lyrics');
+  if (options.audio !== undefined) requiredOption(options, 'audio');
   if (options.output !== undefined) {
     requiredOption(options, 'output');
     if (!supplied || options.project !== undefined) usage('--output requires --lyrics and standalone alignment. Use --project to save an editable project instead.');
@@ -257,22 +259,49 @@ async function align(args, settings) {
   if (options.project !== undefined) requiredOption(options, 'project');
   if (options.force && !options.output) usage('--force requires --output.');
   let section;
-  if (['first-cue', 'last-cue', 'audio-start', 'audio-end'].some(name => options[name] !== undefined)) {
+  if (['first-cue', 'last-cue', 'from-cue', 'audio-start', 'audio-end'].some(name => options[name] !== undefined)) {
     if (supplied || options.output) usage('Section synchronization applies to the existing cues of a project.');
-    const first = Number(requiredOption(options, 'first-cue')), last = Number(requiredOption(options, 'last-cue'));
-    const startSeconds = Number(requiredOption(options, 'audio-start')), endSeconds = Number(requiredOption(options, 'audio-end'));
-    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 1 || last < first)
-      usage('Supply one-based first and last cue numbers in order.');
-    section = { first, last, range: { startSeconds, endSeconds } };
+    const from = options['from-cue'] !== undefined;
+    const explicit = options['audio-start'] !== undefined || options['audio-end'] !== undefined;
+    if (from && (options['first-cue'] !== undefined || options['last-cue'] !== undefined || explicit)) {
+      usage('--from-cue selects the rest of the song. Use it on its own to infer the section from your saved cues.');
+    }
+    const first = cueNumber(options, from ? 'from-cue' : 'first-cue');
+    const last = explicit || options['last-cue'] !== undefined ? cueNumber(options, 'last-cue') : undefined;
+    if (last !== undefined && last < first) usage('Supply one-based first and last cue numbers in order.');
+    section = { first, last };
+    if (explicit) {
+      const startSeconds = Number(requiredOption(options, 'audio-start')), endSeconds = Number(requiredOption(options, 'audio-end'));
+      if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) || startSeconds < 0 || endSeconds <= startSeconds) {
+        usage('Supply an audio start and end in seconds, in order.');
+      }
+      section.range = { startSeconds, endSeconds };
+    }
   }
   const { engine, language, run } = await prepareAlignment(args, settings);
+  const ffmpegPath = options.ffmpeg || settings.ffmpegPath;
+  const cloud = isCloudAlignmentEngine(engine);
+  const smart = !supplied && !section?.range && (!cloud || section)
+    ? async ({ request, ...scope }) => smartAlignment.alignSmart({
+      ...scope,
+      request: await operations.prepareAlignmentInput(request, engine),
+      ffmpegPath, align: run, allowRepairs: !cloud,
+      progress: args.reportProgress ? message => console.error(diagnosticText(message)) : undefined,
+    }) : undefined;
   return alignLyricsFromFiles({
     file: !supplied || options.project ? projectFile(args) : null,
     lyricsFile: options.lyrics, audio: options.audio, output: options.output, force: options.force,
-    language, preferences: settingsFile(options), section,
-  }, section ? async input => operations.runAlignmentRange(
-    await operations.prepareAlignmentInput({ ...input, range: section.range }, engine), options.ffmpeg || settings.ffmpegPath, run,
+    language, preferences: settingsFile(options), section, smart, ffmpegPath,
+  }, section?.range ? async input => operations.runAlignmentRange(
+    await operations.prepareAlignmentInput({ ...input, range: section.range }, engine), ffmpegPath, run,
   ) : run);
+}
+
+function cueNumber(options, name) {
+  const raw = requiredOption(options, name).trim();
+  const number = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(number) || number < 1) usage('Use a positive cue number for --' + name + '.');
+  return number;
 }
 
 async function prepareAlignment(args, settings) {

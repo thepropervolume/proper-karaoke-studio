@@ -1,5 +1,10 @@
 # What’s New in KaraStudio
 
+## 0.17.0
+
+- AI Sync prefers an isolated lead vocal and rechecks likely drift with local alignment. It keeps uncertain cues flagged for review.
+- Sync selected lyrics, or sync from a cue or the playhead through the end. KaraStudio finds the audio boundaries automatically. Manual Range is still available.
+
 ## 0.16.0
 
 - The CLI has contextual help, readable text output, and explicit JSON output for scripts. Use --version --json for version, commit, and build date.

@@ -5,6 +5,8 @@ const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { AUDIO_EXTENSIONS, BACKGROUND_EXTENSIONS, cloudAdapter, text, localFile, readCdg, exportKit, exportVideo, exportCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runAlignmentRange, runCloudAlignment, writeOutput } = require('./studio-operations.cjs');
+const { alignSmart } = require('./smart-alignment.cjs');
+const { findProjectLeadAudio } = require('./alignment-media.cjs');
 const { validateVoiceRecording } = require('../domain/voice-recording.ts');
 const { loadProject, projectRevision, saveProject } = require('../domain/project-file.mjs');
 const { createRecoveryStore } = require('./recovery.cjs');
@@ -609,11 +611,28 @@ app.whenReady().then(() => {
     try {
       const { alignmentEngine: engine, ffmpegPath } = preferences.get();
       const report = alignmentProgress(event);
-      const request = await prepareAlignmentInput(input, engine);
-      if (isCloudAlignmentEngine(engine)) {
+      let request = await prepareAlignmentInput(input, engine);
+      const repair = input.repair;
+      if (repair !== undefined && (!repair || typeof repair !== 'object' || Array.isArray(repair) || request.range)) {
+        throw new Error('Choose automatic cue selection or a manual audio range.');
+      }
+      const cloud = isCloudAlignmentEngine(engine);
+      const isolatedLead = !repair?.isolatedVocal && typeof repair?.discoverLeadForProject === 'string'
+        ? await findProjectLeadAudio(repair.discoverLeadForProject, request.audioPath, ffmpegPath) : null;
+      if (isolatedLead) request = { ...request, audioPath: isolatedLead };
+      const notify = message => report({ phase: 'aligning', message });
+      const scoped = repair?.startIndex !== undefined || repair?.endIndex !== undefined;
+      const synchronize = (align, allowRepairs) => repair
+        ? alignSmart({
+          request, cues: repair.cues, startIndex: repair.startIndex, endIndex: repair.endIndex,
+          playheadSeconds: repair.playheadSeconds, ffmpegPath, align, progress: notify, allowRepairs,
+          isolatedVocal: repair.isolatedVocal === true || Boolean(isolatedLead),
+        })
+        : runAlignmentRange(request, ffmpegPath, align);
+      if (cloud) {
         const key = await integrationCredentials(engine);
         const service = engine === 'vultr' ? 'Vultr Aligner 1' : 'AudioShake';
-        const area = request.range ? 'the selected section of ' : '';
+        const area = request.range || scoped ? 'the selected section of ' : '';
         const window = request.range ? 'Audio section: ' + request.range.startSeconds + ' to ' + request.range.endSeconds + ' seconds.\n\n' : '';
         const { response } = await dialog.showMessageBox(mainWindow, {
           type: 'warning', buttons: ['Cancel', 'Upload and Sync'], defaultId: 0, cancelId: 0,
@@ -621,16 +640,21 @@ app.whenReady().then(() => {
           detail: window + 'The service processes the audio and supplied lyric text online. This request may incur a charge on your account.',
         });
         if (response !== 1 || !isEditorFrame(event)) return null;
-        report({ phase: 'aligning', message: 'Synchronizing your supplied lyrics with ' + service + '…' });
-        return await runAlignmentRange(request, ffmpegPath, clip => runCloudAlignment(clip, key, ffmpegPath));
+        notify('Synchronizing your supplied lyrics with ' + service + '…');
+        const result = await synchronize(clip => runCloudAlignment(clip, key, ffmpegPath), false);
+        return { ...result, usedDiscoveredLead: Boolean(isolatedLead) };
       }
       const script = path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'scripts', 'align_lyrics.py');
-      if (request.range) report({ phase: 'aligning', message: 'Preparing the selected audio section…' });
-      return await runAlignmentRange(request, ffmpegPath, clip => alignLyrics(clip, script, async () => {
-        const executable = await ensureAlignmentRuntime(alignmentRuntimeRoot(), report, engine);
-        report({ phase: 'aligning', message: 'Synchronizing lyrics with ' + alignmentEngines[engine].label + '. The first run downloads the model…' });
+      if (request.range) notify('Preparing the selected audio section…');
+      let executable;
+      const align = clip => alignLyrics(clip, script, async () => {
+        if (executable) return executable;
+        executable = await ensureAlignmentRuntime(alignmentRuntimeRoot(), report, engine);
+        notify('Synchronizing lyrics with ' + alignmentEngines[engine].label + '…');
         return executable;
-      }, engine));
+      }, engine);
+      const result = await synchronize(align, true);
+      return { ...result, usedDiscoveredLead: Boolean(isolatedLead) };
     } finally { alignmentBusy = false; }
   }));
   const startupSplash = createStartupSplash(new URL('src/splash/index.html', editorUrl()).href, brandIcon());

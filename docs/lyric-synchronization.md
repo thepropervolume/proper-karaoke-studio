@@ -19,14 +19,18 @@ KaraStudio asks before sending the selected audio and supplied lyrics. Alignment
 
 ## Sync a song
 
-1. Import the song audio and supply the lyric text. For local engines, a clean lead vocal is a good starting point.
-2. Choose the **Audio for Sync** and select **AI Sync**.
-3. Review the resulting cues. KaraStudio flags unusually long gaps within a line and reports any lines the provider marks uncertain.
+1. Import the song audio and supply the lyric text. **Audio for Sync** defaults to **Automatic**, which prefers the linked isolated lead vocal. For a saved project, KaraStudio can also reuse a compatible lead take from that project's stem output folder.
+2. Choose **AI Sync**. The local engines make an initial pass, look for irregular word timing and quiet passages on an isolated lead, and recheck the strongest candidates against nearby cues. A repair needs better timing evidence and must fit the surrounding cues.
+3. Review any flagged cues. A repeated phrase can sound plausible at more than one point in the recording.
 
-KaraStudio preserves your words, line breaks, and slash-delimited timing cues. When the provider cannot return a complete set of timings that matches your lyrics, KaraStudio keeps the previous timings. See the [CLI guide](cli.md) for scripting.
+KaraStudio uses your supplied words, line breaks, and slash-delimited timing cues. When the provider cannot return a complete set of timings that matches your lyrics, KaraStudio keeps the previous timings. Automatic repair runs locally. Cloud engines use one confirmed request.
 
-## Repair one section
+## Sync part of a song
 
-If the timing drifts around a repeated phrase, choose **Sync Section**. Enter the first and last cue numbers, then set the audio start and end around the phrase. Use **Use Playhead** to capture an audio boundary from playback. Confirm the bounds by listening, especially when the saved cue times already drift. Choose **Sync Selected Cues**. KaraStudio uses the current **Audio for Sync** and replaces timing only for those cues. A cloud engine receives the selected audio section and lyric lines after you approve the upload. Section sync uses FFmpeg to cut the source audio.
+Select one cue or a contiguous range in the lyric editor, then choose **Sync Section** → **Sync Selected**. Use the same menu to sync from a selected cue or the playhead through the end of the song. You can also right-click a cue to sync it directly or start there and continue to the end.
+
+KaraStudio derives audio boundaries from neighboring timed cues. If those timings look unreliable or the cues are new, the local engines can locate the selection with a full recording pass and apply the result only to that selection. If a scoped cloud sync has no reliable bounds, use the local engine or choose a manual audio range before uploading.
+
+**Manual audio range** is available when you want to specify the audio bounds yourself. See the [CLI guide](cli.md) for the equivalent command options.
 
 The managed runtime uses a checksum-verified [uv release](https://github.com/astral-sh/uv/releases/tag/0.13.7) and pinned [WhisperX](https://github.com/m-bain/whisperX/releases/tag/v3.7.9) and [Qwen](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B-hf) versions.

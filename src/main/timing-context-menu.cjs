@@ -2,14 +2,22 @@
 const { Menu } = require('electron');
 
 function timingContextMenu(window, context) {
-  if (!['field', 'field-with-split', 'line'].includes(context) || !window || window.isDestroyed()) return null;
+  if (!window || window.isDestroyed()) return null;
+  const timingField = context === 'field' || context === 'field-with-split';
+  const cue = context?.kind === 'cue-line' ? context : null;
+  const split = context === 'field-with-split' || cue?.split === true;
+  const sync = cue?.sync === true;
+  if (!timingField && !split && !sync) return null;
   return new Promise(resolve => {
-    const timingField = context !== 'line';
-    const split = context !== 'field';
     const menu = Menu.buildFromTemplate([
       ...(timingField ? [{ label: 'Set to Current Position', click: () => resolve('playhead') }] : []),
       ...(split ? [{ label: 'Split Line into Word Timings', click: () => resolve('split-words') }] : []),
-      ...(timingField ? [
+      ...(sync ? [
+        { label: 'AI Sync This Cue', click: () => resolve('sync-cue') },
+        ...(cue.selection === true ? [{ label: 'AI Sync Selected Cues', click: () => resolve('sync-selection') }] : []),
+        { label: 'AI Sync from This Cue to End', click: () => resolve('sync-to-end') },
+      ] : []),
+      ...(timingField || cue?.textEditing === true ? [
         { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
       ] : []),
     ]);

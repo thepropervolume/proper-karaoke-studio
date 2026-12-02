@@ -4,7 +4,7 @@
 
 KaraStudio is a desktop authoring tool for creating karaoke tracks from audio stems and timed lyrics. It previews the result with the same lyric renderer used in KaraBooth, then exports a video or a portable TPV kit.
 
-## Prototype 0.16.0
+## Prototype 0.17.0
 
 ### Implemented
 

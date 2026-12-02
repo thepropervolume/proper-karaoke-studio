@@ -10,6 +10,8 @@ import { separatedStemRole } from '../domain/separated-stem-role';
 import { parseLyricsFile, toAss, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
 import { formatLyricText, MAXIMUM_LYRIC_TEXT_BYTES, readLyricVersions, type LyricFormatOptions, type LyricVersion } from '../domain/lyric-format';
 import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-alignment';
+import { chooseAlignmentStem, isIsolatedAlignmentStem } from '../domain/alignment-source';
+import { contiguousCueSelection, cueFromPlayhead, type LyricSyncSelection } from '../domain/lyric-sync-scope';
 import { alignmentEngines } from '../domain/alignment-engines';
 import { defaultLyricStyle, lyricFonts, normalizeLyricStyle } from '../domain/lyric-style';
 import { defaultTitleCard, normalizeVideoPresentation } from '../domain/video-presentation';
@@ -120,7 +122,9 @@ export function App() {
   const [draftOpen, setDraftOpen] = useState(true);
   const inspectorMaximum = inspectorMax(viewportWidth);
   const inspectorWidth = Math.min(inspectorMaximum, storedInspectorWidth);
-  const [alignmentStemId, setAlignmentStemId] = useState('');
+  const [alignmentStemOverride, setAlignmentStemOverride] = useState('');
+  const alignmentSources = useMemo(() => stems.filter(stem => stem.path && stem.url), [stems]);
+  const alignmentSource = chooseAlignmentStem(alignmentSources, alignmentStemOverride);
   const [lines, setLines] = useState<LyricLine[]>([]);
   const [title, setTitle] = useState(''), [artist, setArtist] = useState('');
   const [position, setPosition] = useState(0), [duration, setDuration] = useState(0);
@@ -138,8 +142,8 @@ export function App() {
   const [syncSectionOpen, setSyncSectionOpen] = useState(false);
   const [shiftAmount, setShiftAmount] = useState(0.25);
   const [shiftScope, setShiftScope] = useState<'all' | 'line' | 'selection'>('line');
-  const [shiftSelection, setShiftSelection] = useState(new Set<string>());
-  const shiftAnchor = useRef<string | undefined>(undefined);
+  const [cueSelection, setCueSelection] = useState(new Set<string>());
+  const cueSelectionAnchor = useRef<string | undefined>(undefined);
   const [undoShift, setUndoShift] = useState<{ before: LyricLine[]; drafts: WordTimingDrafts; after: LyricLine[]; afterDrafts: WordTimingDrafts }>();
   const [expandedWordCues, setExpandedWordCues] = useState<Set<string>>(() => new Set());
   const [timelineCue, setTimelineCue] = useState<{ id: string }>();
@@ -300,8 +304,7 @@ export function App() {
     setDuration(songDuration); setPosition(Math.min(songDuration, previousPosition));
     const inputs: KaraokeStemSource[] = next.flatMap((stem, index) =>
       stem.url ? [{ id: index + 1, role: stem.role, voice: stem.voice || stem.name, src: stem.url }] : []);
-    setAlignmentStemId(current => next.some(stem => stem.id === current && stem.url)
-      ? current : (next.find(stem => stem.role === 'lead' && stem.url) ?? next.find(stem => stem.url))?.id ?? '');
+    setAlignmentStemOverride(current => next.some(stem => stem.id === current && stem.path && stem.url) ? current : '');
     if (!inputs.length) {
       generation.current = '';
       setStatus(next.length ? 'No audio stems are available for preview.' : 'Import audio stems to begin.');
@@ -362,8 +365,9 @@ export function App() {
     setWordTimingDrafts(project.wordTimingDrafts ?? {});
     setSelectedCueId(undefined);
     setSyncSectionOpen(false);
-    setShiftSelection(new Set());
-    shiftAnchor.current = undefined;
+    setCueSelection(new Set());
+    cueSelectionAnchor.current = undefined;
+    setAlignmentStemOverride('');
     setUndoShift(undefined);
     setExpandedWordCues(new Set());
     setTimelineCue(undefined);
@@ -617,13 +621,18 @@ export function App() {
       setError(preferenceError(cause));
     }
   };
-  const alignLyrics = async (section?: LyricSyncSectionValue) => {
-    const source = stems.find(stem => stem.id === alignmentStemId);
+  const alignLyrics = async (scope?: LyricSyncSelection | LyricSyncSectionValue) => {
+    if (busy || timingSessionRef.current) return;
+    const source = alignmentSource;
     if (!source?.path) { setError('Choose an audio file with a local path for lyric synchronization.'); return; }
     if (!lines.length) { setError('Add or import the lyrics before synchronizing.'); return; }
-    const first = section ? section.first - 1 : 0;
-    const last = section?.last ?? lines.length;
+    const manual = scope && 'first' in scope ? scope : undefined;
+    const repair = scope && 'startIndex' in scope ? scope : undefined;
+    const first = manual ? manual.first - 1 : repair?.startIndex ?? 0;
+    const last = manual?.last ?? (repair ? repair.endIndex + 1 : lines.length);
     const selected = lines.slice(first, last);
+    const isolatedVocal = isIsolatedAlignmentStem(source);
+    const discoverLeadForProject = !alignmentStemOverride && !isolatedVocal ? openedProject?.file : undefined;
     const lyricsAtStart = JSON.stringify(lines);
     setBusy(true); setError(''); setStatus('Preparing ' + aligner.label + '…');
     const stopProgress = window.studio.onAlignmentProgress(progress => setStatus(progress.message));
@@ -631,21 +640,31 @@ export function App() {
       const result = await window.studio.alignLyrics({
         audioPath: source.path,
         language: settings.alignmentLanguage, lyrics: selected.map(line => line.text),
-        ...(section ? { range: { startSeconds: section.startSeconds, endSeconds: section.endSeconds } } : {}),
+        ...(manual ? { range: { startSeconds: manual.startSeconds, endSeconds: manual.endSeconds } } : {
+          repair: {
+            ...repair, isolatedVocal, discoverLeadForProject,
+            cues: lines.map(({ text, startSeconds, endSeconds, words }) => ({ text, startSeconds, endSeconds, words })),
+          },
+        }),
       });
       if (!result) { setStatus('Lyric synchronization canceled.'); return; }
       if (JSON.stringify(linesRef.current) !== lyricsAtStart) throw new Error('The lyric cues changed while synchronization was running. The new timings were discarded; run synchronization again.');
       const alignedLines = applyForcedAlignment(selected, result.words, Math.max(duration, result.duration));
-      setLines(section ? [...lines.slice(0, first), ...alignedLines, ...lines.slice(last)] : alignedLines);
+      setLines(scope ? [...lines.slice(0, first), ...alignedLines, ...lines.slice(last)] : alignedLines);
       const syncedIds = new Set(selected.map(line => line.id));
       setWordTimingDrafts(current => Object.fromEntries(Object.entries(current).filter(([id]) => !syncedIds.has(id))));
-      if (!section) setDuration(Math.max(duration, result.duration));
+      if (!scope) setDuration(Math.max(duration, result.duration));
       const review = alignmentLinesToReview(alignedLines, result.reviewLineIndexes).map(index => index + first);
-      const startsOutOfOrder = section && (
+      const startsOutOfOrder = scope && (
         lines[first - 1]?.startSeconds > alignedLines[0].startSeconds
         || lines[last]?.words.length > 0 && lines[last].startSeconds < alignedLines.at(-1)!.startSeconds
       );
-      const summary = section ? `Synchronized cues ${first + 1}–${last}.` : `Synchronized ${result.words.length} supplied lyric words.`;
+      const synchronized = scope
+        ? (last === first + 1 ? `Synchronized cue ${first + 1}.` : `Synchronized cues ${first + 1}–${last}.`)
+        : `Synchronized ${result.words.length} supplied lyric words.`;
+      const summary = synchronized
+        + (result.usedDiscoveredLead ? ' Used the project’s separated lead vocal.' : '')
+        + (result.repairedLineCount ? ` Refined ${result.repairedLineCount} suspect ${result.repairedLineCount === 1 ? 'cue' : 'cues'}.` : '');
       if (startsOutOfOrder) {
         setStatus(summary + ' Check the cue immediately before or after this section for ordering.');
       } else if (review.length) {
@@ -1126,7 +1145,7 @@ export function App() {
       case 'choose-background': if (canStyle) void chooseBackground(); break;
       case 'format-lyrics': if ((lyricsDraft.trim() || cueText) && !lyricVersions) formatLyrics(); break;
       case 'build-cues': if (lyricsDraft.trim() && !lyricVersions) makeLines(); break;
-      case 'align-lyrics': if (hasLyrics && alignmentStemId) void alignLyrics(); break;
+      case 'align-lyrics': if (hasLyrics && alignmentSource && settingsLoaded) void alignLyrics(); break;
       case 'time-lines': if (canStartTiming) void beginTiming('line'); break;
       case 'time-words': if (canStartTiming) void beginTiming('word'); break;
       case 'split-words': splitSelectedCue(); break;
@@ -1147,12 +1166,22 @@ export function App() {
   const canStartTiming = Boolean(lines.length && player.current?.snapshot()?.ready && !busy && !timing);
   const activeCue = lines.findIndex(line => position >= line.startSeconds && position < line.endSeconds);
   const selectedCue = lines.find(line => line.id === selectedCueId) ?? lines[activeCue];
+  const canSyncLyrics = Boolean(lines.length && alignmentSource && settingsLoaded && !busy && !timing);
+  const currentCueIndex = selectedCue ? lines.indexOf(selectedCue) : -1;
+  const selectedSyncScope = contiguousCueSelection(lines, cueSelection, currentCueIndex);
+  const playheadCueIndex = cueFromPlayhead(lines, position);
+  const syncCueToEnd = (index: number) => void alignLyrics({ startIndex: index, endIndex: lines.length - 1 });
+  const syncPlayheadToEnd = () => {
+    const playheadSeconds = currentPlayhead();
+    const startIndex = cueFromPlayhead(lines, playheadSeconds);
+    if (startIndex >= 0) void alignLyrics({ startIndex, endIndex: lines.length - 1, playheadSeconds });
+  };
   const shiftIds = new Set(lines.filter(line => shiftScope === 'all' || (shiftScope === 'line'
-    ? line.id === selectedCue?.id : shiftSelection.has(line.id))).map(line => line.id));
-  function selectShiftCue(id: string, extend: boolean) {
-    const anchor = lines.findIndex(line => line.id === shiftAnchor.current);
+    ? line.id === selectedCue?.id : cueSelection.has(line.id))).map(line => line.id));
+  function selectCueRange(id: string, extend: boolean) {
+    const anchor = lines.findIndex(line => line.id === cueSelectionAnchor.current);
     const clicked = lines.findIndex(line => line.id === id);
-    setShiftSelection(current => {
+    setCueSelection(current => {
       const next = new Set(current);
       if (extend && anchor >= 0) {
         for (const line of lines.slice(Math.min(anchor, clicked), Math.max(anchor, clicked) + 1)) next.add(line.id);
@@ -1160,7 +1189,7 @@ export function App() {
       else next.add(id);
       return next;
     });
-    if (!extend || anchor < 0) shiftAnchor.current = id;
+    if (!extend || anchor < 0) cueSelectionAnchor.current = id;
   }
   const splitSelectedCue = () => { if (selectedCue) splitCue(selectedCue.id); };
   const projectTitle = title.trim() || 'Untitled Project';
@@ -1354,28 +1383,41 @@ export function App() {
           </details>
           <div className="timing-tools">
             <label className="field-label">Audio for Sync
-              <select value={alignmentStemId} onChange={event => setAlignmentStemId(event.target.value)} disabled={!stems.length || busy}>
-                {!stems.length && <option value="">Import audio first</option>}
-                {stems.filter(stem => stem.path).map(stem => <option key={stem.id} value={stem.id}>{stem.name}{stem.role === 'lead' && !/\blead vocal\b/i.test(stem.name) ? ' · lead' : ''}</option>)}
+              <select value={alignmentStemOverride} onChange={event => setAlignmentStemOverride(event.target.value)}
+                disabled={!alignmentSources.length || busy || timing} data-tip="Automatic uses isolated lead vocals when available.">
+                <option value="">{alignmentSources.length ? 'Automatic' : 'Import audio first'}</option>
+                {alignmentSources.map(stem => <option key={stem.id} value={stem.id}>{stem.name}{stem.role === 'lead' && !/\blead vocal\b/i.test(stem.name) ? ' · lead' : ''}</option>)}
               </select>
             </label>
             <div className="toolbar">
               <button type="button" className="primary" aria-label="Sync lyrics with AI"
-                disabled={!lines.length || !alignmentStemId || !settingsLoaded || busy || timing}
+                disabled={!canSyncLyrics}
                 data-tip={aligner.cloud ? 'Upload the selected audio and lyrics after approval.' : 'Align the supplied lyrics to the selected audio on this computer.'}
                 onClick={() => void alignLyrics()}>AI Sync</button>
               <button type="button" aria-expanded={syncSectionOpen} aria-controls="lyric-sync-section"
-                disabled={!lines.length || !alignmentStemId || !duration || !settingsLoaded || busy || timing}
-                data-tip="Resync selected cues within a time range and keep the rest of the song."
+                disabled={!canSyncLyrics}
+                data-tip="Sync a cue, a selection, or the rest of the song."
                 onClick={() => setSyncSectionOpen(open => !open)}>Sync Section…</button>
               <button type="button" data-tip={shortcutHint('Play from the current position and tap each line as it begins.', 'time-lines')} disabled={!canStartTiming} onClick={() => void beginTiming('line')}>Time Lines</button>
               <button type="button" data-tip={shortcutHint('Play from the current position and tap each word as it begins.', 'time-words')} disabled={!canStartTiming} onClick={() => void beginTiming('word')}>Time Words</button>
               <button type="button" aria-expanded={shiftOpen} aria-controls="shift-timings" disabled={!lines.length || busy || timing} onClick={() => setShiftOpen(value => !value)}>Shift Timings…</button>
             </div>
-            {syncSectionOpen && lines.length > 0 && duration > 0 && <LyricSyncSection lines={lines} selectedCueId={selectedCueId}
-              duration={stems.find(stem => stem.id === alignmentStemId)?.durationSeconds || duration}
-              playhead={currentPlayhead} disabled={busy || timing || !alignmentStemId}
-              onSync={section => void alignLyrics(section)} onClose={() => setSyncSectionOpen(false)} />}
+            {syncSectionOpen && lines.length > 0 && <div className="stack sync-scopes" id="lyric-sync-section">
+              <div className="toolbar">
+                <button type="button" disabled={!canSyncLyrics || !selectedSyncScope}
+                  data-tip="Sync the checked cue range or the current cue."
+                  onClick={() => { if (selectedSyncScope) void alignLyrics(selectedSyncScope); }}>Sync Selected</button>
+                <button type="button" disabled={!canSyncLyrics || currentCueIndex < 0} data-tip="Start at the current cue and sync through the end."
+                  onClick={() => syncCueToEnd(currentCueIndex)}>Cue to End</button>
+                <button type="button" disabled={!canSyncLyrics || playheadCueIndex < 0} data-tip="Sync from the cue at or after the playhead through the end."
+                  onClick={syncPlayheadToEnd}>Playhead to End</button>
+              </div>
+              <small className="muted">{cueSelection.size > 1 && !selectedSyncScope
+                ? 'Choose a continuous range of cues to sync.' : 'Check cues below. Shift-click to select a range.'}</small>
+              {duration > 0 && <LyricSyncSection lines={lines} selectedCueId={selectedCue?.id}
+                duration={alignmentSource?.durationSeconds || duration}
+                playhead={currentPlayhead} disabled={!canSyncLyrics} onSync={section => void alignLyrics(section)} />}
+            </div>}
             {shiftOpen && <div className="stack shift-timings" id="shift-timings">
               <div className="row">
                 <label className="field-label grow">Cues
@@ -1409,18 +1451,30 @@ export function App() {
               const canSplit = !timing && !busy && !words.length && Boolean(line.text.trim());
               const split = canSplit ? () => splitCue(line.id) : undefined;
               const selectCue = () => setSelectedCueId(line.id);
+              const canSyncSelection = Boolean(cueSelection.size > 1 && selectedSyncScope && cueSelection.has(line.id));
               return <article className={'cue-block' + ((timing ? index === timingTarget?.line : index === activeCue) ? ' active' : '')}
                 ref={timelineCue?.id === line.id ? timelineCueRef : undefined}
                 data-selected={selectedCue?.id === line.id} key={line.id} onFocusCapture={selectCue} onClick={selectCue}
                 onContextMenu={event => {
-                  if (!split || event.target instanceof HTMLInputElement) return;
+                  const input = event.target instanceof HTMLInputElement ? event.target : null;
+                  const textEditing = input?.classList.contains('cue-text') === true;
+                  if ((!split && !canSyncLyrics) || input && !textEditing) return;
                   event.preventDefault(); selectCue();
-                  void window.studio.timingContextMenu('line').then(action => { if (action === 'split-words') split(); })
-                    .catch(cause => setError(preferenceError(cause)));
+                  void window.studio.timingContextMenu({ kind: 'cue-line', split: canSplit, sync: canSyncLyrics,
+                    selection: canSyncSelection, textEditing })
+                    .then(action => {
+                      if (action === 'split-words') split?.();
+                      if (action === 'sync-cue') void alignLyrics({ startIndex: index, endIndex: index });
+                      if (action === 'sync-selection' && selectedSyncScope) void alignLyrics(selectedSyncScope);
+                      if (action === 'sync-to-end') syncCueToEnd(index);
+                    }).catch(cause => setError(preferenceError(cause)));
                 }}>
-                {shiftOpen && shiftScope === 'selection'
-                  ? <input type="checkbox" aria-label={'Select cue ' + (index + 1)} checked={shiftSelection.has(line.id)}
-                    disabled={busy || timing} onChange={() => {}} onClick={event => selectShiftCue(line.id, event.shiftKey)} />
+                {syncSectionOpen || shiftOpen && shiftScope === 'selection'
+                  ? <label className="cue-selection">
+                    <input type="checkbox" aria-label={'Select cue ' + (index + 1)} checked={cueSelection.has(line.id)}
+                      disabled={busy || timing} onChange={() => {}} onClick={event => selectCueRange(line.id, event.shiftKey)} />
+                    <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                  </label>
                   : <button type="button" className="cue-number" disabled={busy || timing} onClick={() => seek(line.startSeconds)} aria-label={'Seek to cue ' + (index + 1)}>
                     {String(index + 1).padStart(2, '0')}
                   </button>}

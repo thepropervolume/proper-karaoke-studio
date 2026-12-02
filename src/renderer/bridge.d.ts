@@ -8,6 +8,7 @@ import type { StudioModelLibrary } from '../domain/model-library';
 import type { StudioShortcuts } from '../domain/studio-shortcuts';
 import type { StudioUpdateMode } from '../domain/desktop-update-preference';
 import type { AlignmentEngine } from '../domain/alignment-engines';
+import type { LyricSyncRepair } from '../domain/lyric-sync-scope';
 declare global {
   type SeparatorAdapter = 'audio-separator' | 'demucs' | 'dango' | 'mvsep' | 'gaudio';
   type PreferenceScope = 'session' | 'default';
@@ -113,12 +114,15 @@ declare global {
     disarmVoiceRecording(): Promise<void>;
     saveVoiceRecording(input: { name: string; wav: Uint8Array }): Promise<string | null>;
     saveText(input: { name: string; extension: string; content: string }): Promise<string | null>;
-    timingContextMenu(context: 'field' | 'field-with-split' | 'line'): Promise<'playhead' | 'split-words' | null>;
+    timingContextMenu(context: 'field' | 'field-with-split' | { kind: 'cue-line'; split: boolean; sync: boolean; selection: boolean; textEditing: boolean }):
+      Promise<'playhead' | 'split-words' | 'sync-cue' | 'sync-selection' | 'sync-to-end' | null>;
     exportKit(input: { name: string; manifest: string; lyrics: Record<string, string>; stems: ExportStem[]; cdgPath?: string | null; backgroundPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation }): Promise<string | null>;
     exportVideo(input: VideoExportOptions & { name: string; duration: number; artist: string; title: string; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle }): Promise<string | null>;
     separate(input: { job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;
     onSeparationProgress(listener: (value: StudioSeparationProgress) => void): () => void;
-    alignLyrics(input: { audioPath: string; language: string; lyrics: string[]; range?: { startSeconds: number; endSeconds: number } }): Promise<{ duration: number; words: { word: string; start: number; end: number; confidence?: number }[]; reviewLineIndexes?: number[] } | null>;
+    alignLyrics(input: { audioPath: string; language: string; lyrics: string[]; range?: { startSeconds: number; endSeconds: number }; repair?: LyricSyncRepair }):
+      Promise<{ duration: number; words: { word: string; start: number; end: number; confidence?: number }[]; reviewLineIndexes?: number[];
+        repairedLineCount?: number; usedDiscoveredLead?: boolean } | null>;
   };
   type StudioSeparationProgress = { job: string; message: string; progress?: number; remainingSeconds?: number };
   type StudioShortcutState = { value: StudioShortcuts; warning: string };

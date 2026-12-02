@@ -133,7 +133,14 @@ For cloud synchronization, set `VULTR_INFERENCE_API_KEY` or `AUDIOSHAKE_API_KEY`
 
 Use `--language en` to select a language for one run. AudioShake detects it automatically. WhisperX downloads its acoustic model the first time you use a language. Qwen downloads one model for its supported languages. Pass `--python <executable>` to use a compatible external environment with either local engine. The `lyricAlignerExecutable` setting selects the external interpreter for WhisperX. Managed CPU runtimes support Windows x64, Linux x64, and Apple silicon Mac.
 
-Repair a contiguous cue range in an existing project by supplying one-based cue numbers and the audio bounds in seconds. You can use `--audio` to select an isolated vocal stem.
+For an existing project, KaraStudio prefers an available isolated lead-vocal stem. It also checks the project's stems folder for a matching lead before using the original recording. Use `--audio` to choose the recording explicitly. With a local engine, whole-song alignment also checks for drift and tries to repair suspicious timing after lyric gaps. Review any cue numbers it reports.
+
+Repair a contiguous cue range using one-based cue numbers. KaraStudio locates the section from the existing lyric timings and preserves cues outside the selection. Use `--from-cue` or omit `--last-cue` to begin at a cue and continue through the end.
+
+    tpv-karastudio lyrics align --project "Song.tpv.json" --first-cue 12 --last-cue 17
+    tpv-karastudio lyrics align --project "Song.tpv.json" --from-cue 12
+
+If you know the exact audio bounds, give both times in seconds along with the first and last cue. A cloud engine makes one request for a selected range and asks for audio bounds if it cannot infer a section.
 
     tpv-karastudio lyrics align --project "Song.tpv.json" --first-cue 12 --last-cue 17 --audio-start 48.5 --audio-end 65
 
