@@ -90,3 +90,26 @@ test('title media and tint, independent footer, and shifted lyrics are composite
   assert.ok(redPixels('2.75'), 'the line highlights after the shifted onset');
   assert.equal(lyrics[0].startSeconds, 1.4, 'export does not modify the project cues');
 });
+
+test('a zero-onset lyric after a title gets a silent count-in on the output clock', { skip: !hasLibass, timeout: 90000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'tpv-zero-onset-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const song = join(root, 'song.wav'), output = join(root, 'count-in.mp4');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=330:duration=8', song]);
+  const lyrics = [line(.5, 1.5)];
+  const presentation = normalizeVideoPresentation({ titleCard: {
+    enabled: true, placement: 'opening', duration: 1, exit: 'cross-dissolve',
+  } });
+  await exportVideo({ title: 'Song', artist: '', duration: 8, stems: [{ path: song, volume: 1 }], ffmpegPath: 'ffmpeg',
+    resolution: '720p', lyricOffsetMs: -500, videoPresentation: presentation, lyrics }, output);
+  const hasAccent = (time: string) => frame(output, time, '1280:160:0:280')
+    .some((channel, index, rgb) => index % 3 === 0 && channel > 145 && rgb[index + 1] < 65 && rgb[index + 2] > 70);
+  assert.ok(hasAccent('2.46'), 'the cursor is visible on the last frame before onset');
+  assert.ok(!hasAccent('2.50'), 'the cursor is gone on the onset frame');
+  assert.ok(hasAccent('2.53'), 'lyric fill begins on the next frame');
+  const audio = (time: string) => ffmpeg(['-ss', time, '-i', output, '-vn', '-t', '0.02', '-ac', '1', '-f', 's16le', '-']);
+  const before = audio('2.40');
+  assert.ok(before.length && before.every(sample => sample === 0), 'the full count-in is silent');
+  assert.ok(audio('2.53').some(sample => sample !== 0), 'the audio starts just after the cursor reaches the lyric');
+  assert.equal(lyrics[0].startSeconds, .5);
+});

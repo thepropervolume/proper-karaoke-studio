@@ -6,6 +6,7 @@ const { videoScenes } = require('../domain/video-scene-transitions.ts');
 const decimal = value => Number(value.toFixed(6)).toString();
 const colorValue = color => '0x' + color.slice(1);
 const frameFilters = ({ width, height }) => `fps=30:start_time=0,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1`;
+const frameAt = seconds => Math.ceil(seconds * 30 - 1e-7);
 
 async function readVideoPresentation(input, duration, openAsset, probe) {
   const presentation = normalizeVideoPresentation(input.videoPresentation);
@@ -94,7 +95,7 @@ function appendVideoPresentation({ args, filters, presentation, timeline, titleF
         const footer = footerFonts ? `,subtitles=filename=footer.ass:fontsdir=${footerFonts}` : '';
         visual = `[${nextInput++}:v:0]${media}${tint},subtitles=filename=title.ass:fontsdir=${titleFonts}${footer}`;
       } else if (kind === 'song') {
-        visual = `[songVideo]trim=start=${decimal(mediaStart)},setpts=PTS-STARTPTS`;
+        visual = `[songVideo]trim=start_frame=${frameAt(mediaStart)},setpts=PTS-STARTPTS`;
       } else {
         visual = `color=c=black:s=${size}:r=30:d=${decimal(span)}`;
       }
@@ -103,11 +104,14 @@ function appendVideoPresentation({ args, filters, presentation, timeline, titleF
       if (kind !== 'black') {
         const before = decimal(mediaStart - visibleStart);
         const after = decimal(Math.max(0, span - length - Number(before)));
-        visual += `,trim=duration=${decimal(length)},tpad=start_mode=clone:start_duration=${before}:stop_mode=clone:stop_duration=${after}`;
+        // Keep subtitles on their absolute output frames through fractional song transitions.
+        const lead = kind === 'song' ? `start=${frameAt(mediaStart) - frameAt(visibleStart)}` : `start_duration=${before}`;
+        visual += `,trim=duration=${decimal(length)},tpad=start_mode=clone:${lead}:stop_mode=clone:stop_duration=${after}`;
       }
       const duration = entrance && (entrance.kind === 'fade' || entrance.kind === 'cross-dissolve') ? entrance.end - entrance.start : 0;
       const fade = duration ? `,fade=t=in:st=0:d=${decimal(duration)}:alpha=1` : '';
-      filters.push(`${visual},format=yuva420p${fade},setpts=PTS-STARTPTS+${decimal(visibleStart)}/TB[${kind}Layer]`);
+      const startPts = kind === 'song' ? `round(${frameAt(visibleStart)}/(30*TB))` : `${decimal(visibleStart)}/TB`;
+      filters.push(`${visual},format=yuva420p${fade},setpts=PTS-STARTPTS+${startPts}[${kind}Layer]`);
       const active = `enable='gte(t,${decimal(visibleStart)})*lt(t,${decimal(visibleEnd)})'`;
       const next = kind + 'Mix';
       filters.push(`[${video}][${kind}Layer]overlay=x=${motionX(entrance)}:y=0:eof_action=pass:repeatlast=0:${active}[${next}]`);

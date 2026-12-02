@@ -132,12 +132,13 @@ export function toAss(title: string, artist: string, duration: number, lines: re
     // A transparent copy of the line anchors the drawing to the actual shaped text width.
     // Move the whole event so the cursor's destination stays attached to that same edge.
     const x = width / 2 - advance / 2, size = assFontSize(fontSize, presentation?.fontSizeScale);
+    const y = centerY + Math.round(fontSize * .1);
     const near = radius - control, far = radius + control;
     const path = `m 0 ${radius} b 0 ${near} ${near} 0 ${radius} 0 ${far} 0 ${pill} ${near} ${pill} ${radius}`
       + ` l ${pill} ${bottom} b ${pill} ${bottom + control} ${far} ${height} ${radius} ${height} ${near} ${height} 0 ${bottom + control} 0 ${bottom} l 0 ${radius}`
       + ` m ${advance} 1 l ${advance} 2 ${advance} 1`;
     const border = Math.max(.5, pill * .1).toFixed(2);
-    const marker = `{\\an5\\move(${x - travel},${centerY},${x},${centerY})\\fs${size}\\bord${border}\\shad0`
+    const marker = `{\\an5\\move(${x - travel},${y},${x},${y})\\fs${size}\\bord${border}\\shad0`
       + `\\1c&H${bgr(style.highlightColor)}&\\3c&H${bgr(style.outlineColor)}&\\p1}${path}`
       + '{\\p0\\alpha&HFF&}' + escapeAss(words.map(word => word.text).join(''));
     events.push(assDialogue(1, startSeconds + offset, endSeconds + offset, marker));

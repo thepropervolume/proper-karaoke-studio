@@ -201,7 +201,8 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
       lastVisibleEnd = Math.max(lastVisibleEnd, hideAt);
       const shortFade = Math.min(transition, (hideAt - showAt) / 3);
       const fadeOut = hideAt > fadeAt ? Math.min(transition, hideAt - fadeAt) : shortFade;
-      const fadeIn = Math.min(shortFade, hideAt - showAt - fadeOut);
+      // The opening cursor needs its destination to be readable from its first frame.
+      const fadeIn = openingLine ? 0 : Math.min(shortFade, hideAt - showAt - fadeOut);
       const highlightEnd = Math.min(end, hideAt);
       const words: TimedWord[] = timedWords.map(word => ({ ...word,
         startSeconds: Math.min(highlightEnd, word.startSeconds), endSeconds: Math.min(highlightEnd, word.endSeconds),

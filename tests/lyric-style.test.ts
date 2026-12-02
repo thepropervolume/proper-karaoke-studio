@@ -25,7 +25,7 @@ test('preview and exports share centered lyric rows with independent visibility 
   assert.equal(pages[0].lines[0].syllables[0].text, 'FIRST LINE');
   const ass = toAss('Song', 'Artist', 12, lines, 'video', style);
   assert.match(ass, /Liberation Mono,64,&H00332211,&H00ffffff/);
-  assert.match(ass, /\\pos\(960,470\.5\).+\\fad\(180,180\).+\\kt150\\kf200\}FIRST LINE/);
+  assert.match(ass, /\\pos\(960,470\.5\).+\\fad\(0,180\).+\\kt150\\kf200\}FIRST LINE/);
   assert.match(ass, /\\pos\(960,609\.5\)/);
   assert.match(toLrc('Song', 'Artist', lines), /First line/);
 });
@@ -50,7 +50,7 @@ test('four lyric rows roll independently and long breaks show a countdown', () =
   assert.equal(karaFunLyricFrame(timing, 21).pages.length, 0);
   assert.deepEqual(timing.bars.map(({ start, end }) => [start, end]), [[0, 32], [0, 6.5], [17.68, 26.75]]);
   const ass = toAss('Song', 'Artist', 32, lines, 'video', style);
-  assert.match(ass, /Dialogue: 0,0:00:06\.50,0:00:10\.93,.+\\fad\(180,180\).+\\kt150\\kf150\}Line 0/);
+  assert.match(ass, /Dialogue: 0,0:00:06\.50,0:00:10\.93,.+\\fad\(0,180\).+\\kt150\\kf150\}Line 0/);
   assert.match(ass, /\\t\(0,9070,\\clip/);
 });
 
