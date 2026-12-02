@@ -1,6 +1,6 @@
 # KaraStudio installers
 
-KaraStudio preview installers are served from [the KaraStudio download page](https://release.thepropervolume.com/studio). Each version links its corresponding source commit and SHA-256 checksums. Compare the checksum file in that version directory with the file you downloaded.
+KaraStudio preview installers are served from [the KaraStudio download page](https://release.thepropervolume.com/studio). Each version links its corresponding source commit and SHA-256 checksums. Compare the checksum from the version page with the file you downloaded. Run `Get-FileHash -Algorithm SHA256 -LiteralPath <installer>` on Windows, `sha256sum <installer>` on Linux, or `shasum -a 256 <installer>` on macOS before opening it. On platforms with a signed release feed, `tpv-karastudio update status` verifies the release information before it reports a compatible version.
 
 ## Install a preview
 

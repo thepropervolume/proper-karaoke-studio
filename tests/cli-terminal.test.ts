@@ -1,0 +1,78 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { buildSync } from 'esbuild';
+
+const work = mkdtempSync(join(tmpdir(), 'karastudio-cli-'));
+const cli = join(work, 'cli.cjs');
+const settings = join(work, 'test-settings.json');
+buildSync({
+  entryPoints: ['src/cli/cli.mjs'],
+  outfile: cli,
+  bundle: true,
+  platform: 'node',
+  target: 'node24',
+  define: { __STUDIO_BUILD_INFO__: JSON.stringify({ commit: 'abc123', buildDate: '2026-12-02T17:00:00Z' }) },
+});
+after(() => rmSync(work, { recursive: true, force: true }));
+
+function run(...args: string[]) {
+  const result = spawnSync(process.execPath, [cli, ...args], {
+    cwd: work,
+    env: { ...process.env, KARASTUDIO_SETTINGS: settings },
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  assert.ifError(result.error);
+  return result;
+}
+
+test('CLI prints contextual help and reports build metadata to automation', () => {
+  const group = run('lyrics', '-h');
+  assert.equal(group.status, 0);
+  assert.match(group.stdout, /Usage:[\r\n]+ {2}tpv-karastudio lyrics import/);
+  const command = run('help', 'lyrics', 'align');
+  assert.match(command.stdout, /--first-cue/);
+  assert.match(command.stdout, /Example:/);
+  const version = run('-v', '-F', 'json');
+  assert.equal(version.status, 0);
+  assert.deepEqual(Object.keys(JSON.parse(version.stdout)), ['version', 'commit', 'buildDate']);
+  assert.equal(JSON.parse(version.stdout).commit, 'abc123');
+  assert.equal(version.stderr, '');
+});
+
+test('CLI preserves output paths, supports scripted JSON and reports usable exit codes', () => {
+  assert.equal(run('project', 'init', '--title', 'Test Song', '-q').status, 0);
+  const info = run('project', 'info', '--output', 'json');
+  assert.equal(info.status, 0);
+  assert.match(info.stdout, /"title":"Test Song"/);
+  assert.equal(info.stderr, '');
+  const text = run('project', 'info', '--debug');
+  assert.match(text.stdout, /Title  Test Song/);
+  assert.match(text.stderr, /Running project info/);
+  assert.doesNotMatch(text.stdout, /\u001b/);
+  const file = run('export', 'lyrics', 'json', '--output', 'lyrics.json', '--json');
+  assert.equal(file.status, 0);
+  assert.match(file.stdout, /lyrics\.json/);
+  const missing = run('project', 'info', '--project', 'missing.tpv.json', '-F', 'json');
+  assert.equal(missing.status, 66);
+  assert.equal(missing.stdout, '');
+  assert.equal(JSON.parse(missing.stderr).exitCode, 66);
+  const unknown = run('project', 'info', '--bogus', '--json');
+  assert.equal(unknown.status, 2);
+  assert.equal(JSON.parse(unknown.stderr).exitCode, 2);
+  assert.equal(run('lyrics', 'word').status, 2);
+});
+
+test('CLI completion command passes through script and candidate output', () => {
+  const script = run('completion', 'generate', 'powershell');
+  assert.equal(script.status, 0);
+  assert.match(script.stdout, /Register-ArgumentCompleter/);
+  const candidates = run('completion', 'candidates', '--', 'lyrics', 'al');
+  assert.equal(candidates.status, 0);
+  assert.equal(candidates.stdout.trim(), 'align');
+});

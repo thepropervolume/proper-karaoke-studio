@@ -46,7 +46,7 @@ Formatting preserves lyric words and stanza breaks while wrapping lines. The def
 
 Audio processing creates a unique output subfolder. Use `audio models` to see available models and supported options for the chosen separator.
 
-With `--lyrics`, alignment can create the named project after it succeeds. For a timed lyric file, use `--output timed.lrc`, `timed.srt`, or `timed.json`. Omit both destinations for timed JSON on stdout. With an existing project, alignment updates the cue timings and checks for concurrent edits.
+With `--lyrics`, alignment can create the named project after it succeeds. For a timed lyric file, use `--output timed.lrc`, `timed.srt`, or `timed.json`. Omit both destinations and add `--json` for timed JSON on stdout. With an existing project, alignment updates the cue timings and checks for concurrent edits.
 
 ## Projects
 
@@ -164,11 +164,57 @@ Download using explicit song details or the current project's artist, title and 
 
 Supply `--album` or `--duration` to help distinguish versions. ktools chooses the best candidate and returns the generated file paths, its manifest, and any version warnings. Downloads use your selected ktools provider and send song lookup metadata. Review warnings before using provider timestamps. Automatic import prefers verified synchronized lyrics when available and otherwise uses plain text. Choose `--use synced` to use provider timing explicitly. Choose `--use plain` to align the supplied text to your own recording. An import replaces the project's current cues.
 
-## Scripts and settings
+## Output and automation
 
-Commands return structured JSON. Use `--json` for compact output and JSON errors on stderr. Exit code `0` means success, `2` means a command or option syntax error, and `1` means the operation failed. Exports preserve existing files unless you pass `--force`.
+Run `tpv-karastudio --help` for command groups, `tpv-karastudio lyrics --help` for the group, and `tpv-karastudio lyrics align --help` for usage and examples.
+
+Results go to stdout as readable text by default. Existing scripts that parse JSON should add `--json` (equivalent to `--format json` or `-F json`). Commands without an output-file option also accept `--output json`. On file-producing commands, `--output` still names the destination.
+
+    tpv-karastudio --version --json
+    tpv-karastudio project info --project "Song.tpv.json" -F json
+    tpv-karastudio export video --output "Karaoke.mp4" --json
+
+Errors and progress go to stderr. JSON mode emits a compact error object on stderr, and automation can use `-q`/`--quiet` to suppress progress or `--verbose`/`--debug` to trace command execution. Output is plain text or JSON and works with `--no-color` and `NO_COLOR`. Redirected runs do not prompt or emit interactive progress. Use `--force` where documented to allow replacing an existing file.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | The operation failed |
+| 2 | Invalid command or options |
+| 66 | An input file is missing |
+| 69 | A required service is unavailable |
+| 73 | An output file could not be created |
+| 75 | A temporary connection failure occurred |
+| 77 | Permission was denied |
+| 78 | Configuration or update verification failed |
+
+## Settings
+
+CLI settings resolve in this order from highest to lowest priority.
+
+1. Command flags, such as `--engine qwen`.
+2. Environment variables, such as `KARASTUDIO_ALIGNMENT_ENGINE=whisperx`.
+3. `.karastudiorc.json` beside the selected project or in the working directory. Use `--project-config` for another location.
+4. The CLI user profile in Windows AppData, macOS Application Support, or the Linux XDG config directory. Use `--settings` or `KARASTUDIO_SETTINGS` to choose a different profile.
+5. KaraStudio defaults.
+
+Project configuration supports `separatorAdapter`, `alignmentEngine`, `alignmentLanguage`, and `lyricFormat`. Tool paths and secrets belong in their existing user or environment configuration. The CLI profile is independent of desktop preferences.
 
     tpv-karastudio settings show
+    tpv-karastudio settings get alignmentLanguage
     tpv-karastudio settings set alignmentLanguage en
+    tpv-karastudio settings explain alignmentEngine
+    tpv-karastudio settings toggle updateMode
 
-`settings show` displays the file used by the CLI. Its default profile is separate from the desktop editor. To use a specific settings file, pass `--settings <file>`. Command-specific options override the stored tool settings for a single run.
+Set and toggle update only the CLI profile. `explain` reports the effective value, its source, and available override names. The manual `update status` command reads the signed release feed for this platform and prints the latest compatible release without installing it.
+
+## Shell completion
+
+Generate completions for your shell and load the result through that shell's startup configuration.
+
+    tpv-karastudio completion generate bash > tpv-karastudio.bash
+    tpv-karastudio completion generate zsh > tpv-karastudio.zsh
+    tpv-karastudio completion generate fish > ~/.config/fish/completions/tpv-karastudio.fish
+    tpv-karastudio completion generate powershell > tpv-karastudio.ps1
+
+Source the Bash or Zsh script from your shell profile (run `autoload -Uz compinit && compinit` first in Zsh). Dot-source the PowerShell script from `$PROFILE`. Completions include command groups, actions, option values, and local paths. The legacy CLI names continue to work.

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { access, copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import operations from '../main/studio-operations.cjs';
@@ -25,6 +25,10 @@ import { normalizeVideoExportOptions, offsetExportLyrics } from '../domain/video
 import { applyProjectVisuals, projectVisuals } from './project-visuals.mjs';
 import { createSong, renderProjectVideo } from './song-create.mjs';
 import { separatedStemRole } from '../domain/separated-stem-role.ts';
+import { commandHelp, diagnosticText, errorStatus, globalOptions, hasFileOutput, outputFormat, resultText } from './terminal.mjs';
+import { resolveSettings, settingsCommand, settingsFile } from './settings.mjs';
+import { completionCandidates, generateCompletion } from './completion.mjs';
+import { checkStudioUpdate } from './update-status.mjs';
 
 const separationFlags = ' [--adapter <audio-separator|demucs|dango|mvsep|gaudio>] [--executable <exe>] [--model <model>] [--model-options <key=value,...>]';
 const alignmentFlags = ' [--engine <whisperx|qwen|vultr|audioshake>] [--language <code>] [--python <exe>]';
@@ -71,18 +75,27 @@ const commands = {
   'export video': ' --output <file>' + videoFlags + ' [--ffmpeg <exe>] [--force]',
   'export kit': ' --output <file> [--force]',
   'settings show': '',
+  'settings get': ' <key>',
   'settings set': ' <key> <value>',
+  'settings toggle': ' <key>',
+  'settings explain': ' <key>',
+  'completion generate': ' <bash|zsh|fish|powershell>',
+  'update status': '',
 };
 
 const booleanOptions = new Set(['help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'clear', 'original', 'status', 'approve-cloud']);
-const standaloneCommands = new Set(['audio download', 'audio process', 'lyrics format', 'models list', 'models download', 'song create']);
-const settingsKeys = Object.keys(operations.defaultSettings);
+const standaloneCommands = new Set([
+  'audio download', 'audio process', 'audio models', 'stems models', 'lyrics format',
+  'lyrics setup', 'lyrics languages', 'models list', 'models download', 'song create',
+  'completion generate', 'update status',
+]);
 const productName = 'KaraStudio';
 const commandName = 'tpv-karastudio';
-const help = productName + ' ' + version + '\n\n' +
-  'Usage: ' + commandName + ' [--project <file>] [--settings <file>] [--json] <command>\n\n' +
-  Object.entries(commands).map(([command, syntax]) => '  ' + command + syntax).join('\n') + '\n\n' +
-  'Project commands default to studio.tpv.json in the current directory. Use --help after a command for its options.\n';
+const grammar = { commandName, aliases: ['tpv-karaoke-studio', 'tpv-studio'], commands, globalOptions };
+const helpContext = { ...grammar, productName, version, standaloneCommands };
+const buildInfo = typeof __STUDIO_BUILD_INFO__ === 'undefined'
+  ? { commit: null, buildDate: null }
+  : __STUDIO_BUILD_INFO__;
 
 function parse(argv, options) {
   try {
@@ -110,16 +123,6 @@ function requiredOption(options, name) {
 
 function positionals(args, count) {
   if (args.positional.length !== count) usage('Use --help after the command for its arguments.');
-}
-
-function settingsFile(options) {
-  if (options.settings) return path.resolve(options.settings);
-  const directory = process.platform === 'win32'
-    ? process.env.APPDATA || path.join(homedir(), 'AppData', 'Roaming')
-    : process.platform === 'darwin' ? path.join(homedir(), 'Library', 'Application Support')
-      : process.env.XDG_CONFIG_HOME || path.join(homedir(), '.config');
-  // Keep the same profile directory when the command name changes.
-  return path.join(directory, 'tpv-karaoke-studio-cli', 'settings.json');
 }
 
 function lyricContents(project, lyrics = project.lyrics) {
@@ -292,7 +295,7 @@ async function prepareAlignment(args, settings) {
   const legacyDefault = /^python3?(?:\.exe)?$/i.test(configured);
   const packagedScript = path.join(__dirname, 'scripts', 'align_lyrics.py');
   const script = await access(packagedScript).then(() => packagedScript, () => path.join(__dirname, '..', 'scripts', 'align_lyrics.py'));
-  const prepare = () => options.python || (engine === 'whisperx' && !legacyDefault && configured)
+  const prepare = () => options.python || (!legacyDefault && configured)
     || alignmentRuntime.ensureAlignmentRuntime(alignmentRuntime.alignmentRuntimeRoot(), alignmentProgress(args), engine);
   return { engine, language, run: input => operations.alignLyrics(input, script, prepare, engine) };
 }
@@ -304,7 +307,7 @@ function selectedAlignmentEngine(options, settings) {
 }
 
 function alignmentProgress(args) {
-  return args.options.json ? undefined : progress => console.error(progress.message);
+  return args.reportProgress ? progress => console.error(diagnosticText(progress.message)) : undefined;
 }
 
 async function alignmentSetup(args, settings) {
@@ -338,7 +341,7 @@ function separationOptions(args, settings) {
 }
 
 function studioModels() {
-  const root = path.join(path.dirname(path.dirname(settingsFile({}))), 'proper-karaoke-studio', 'models');
+  const root = path.join(path.dirname(path.dirname(settingsFile({}, { env: { APPDATA: process.env.APPDATA, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME } }))), 'proper-karaoke-studio', 'models');
   return modelLibrary.createModelLibrary(root);
 }
 
@@ -477,7 +480,7 @@ async function produceSong(args, settings) {
     directory, title, artist, audio, lyricFile, timing, alignSource, backingVolume, videoOptions, ffmpegPath,
     backgroundPath, backgroundLoop: !options['no-loop'],
   }, {
-    acquire, separate, align, progress: options.json ? undefined : message => console.error(message),
+    acquire, separate, align, progress: args.reportProgress ? message => console.error(diagnosticText(message)) : undefined,
     styleProject: project => applyProjectVisuals(project, {
       presentationFile, styleFile, ffmpegPath, fontDirectory: path.join(path.dirname(settingsFile(options)), 'preset-fonts'),
     }),
@@ -519,33 +522,14 @@ async function openDesktop(args) {
 
 async function dispatch(command, args) {
   const [group, action] = command.split(' ');
-  const preferences = settingsFile(args.options);
-  const settings = operations.loadSettings(preferences);
-  const dependencies = { probeAudio: (file, executable) => operations.probeAudio(file, executable || settings.ffmpegPath) };
-  if (group === 'settings') {
-    positionals(args, action === 'show' ? 0 : 2);
-    if (action === 'show') return { path: preferences, settings };
-    const [key, value] = args.positional;
-    if (!settingsKeys.includes(key)) usage('Choose a setting: ' + settingsKeys.join(', '));
-    const next = { ...settings, [key]: value };
-    if (key === 'lyricFormat') {
-      try { next.lyricFormat = validateLyricFormatOptions(JSON.parse(value)); }
-      catch { usage('Use an ordered lyric format JSON object such as {"minLength":10,"targetLength":19,"maxLength":26}.'); }
-    }
-    if (key === 'ensembleModels') {
-      try { next.ensembleModels = JSON.parse(value); }
-      catch { usage('Use a JSON array of model filenames for ensembleModels.'); }
-    }
-    if (key === 'separatorAdapter' && value !== settings.separatorAdapter) {
-      if (!Object.hasOwn(operations.separationDefaults, value)) usage('Choose a separator: ' + Object.keys(operations.separationDefaults).join(', ') + '.');
-      next.separatorExecutable = operations.separationDefaults[value].executable;
-      next.separatorModel = operations.separationDefaults[value].model;
-    }
-    if (key === 'alignmentEngine' && isAlignmentEngine(value) && !alignmentLanguageFor(value, settings.alignmentLanguage)) {
-      next.alignmentLanguage = 'en';
-    }
-    return { path: preferences, settings: operations.saveSettings(preferences, next) };
+  if (command === 'update status') {
+    positionals(args, 0);
+    return checkStudioUpdate({ version });
   }
+  const state = resolveSettings(args.options, command);
+  const { path: preferences, settings } = state;
+  const dependencies = { probeAudio: (file, executable) => operations.probeAudio(file, executable || settings.ffmpegPath) };
+  if (group === 'settings') return settingsCommand(action, args, state);
   if (group === 'export') return exportProject(action, args, settings);
   if (command === 'project open') return openDesktop(args);
   if (command === 'project style' || command === 'project presentation') {
@@ -596,31 +580,93 @@ async function dispatch(command, args) {
   return projectCommand(group, action, args, dependencies);
 }
 
+function commandOptions(syntax) {
+  return [...syntax.matchAll(/--([a-z-]+)/g)].map(match => match[1]);
+}
+
+function discover(argv) {
+  return parseArgs({
+    args: argv,
+    options: { ...optionDefinitions(Object.values(commands).flatMap(commandOptions)), ...globalOptions },
+    strict: false,
+    allowPositionals: true,
+  });
+}
+
 async function main(argv) {
-  if (argv.length === 1 && argv[0] === '--version') { console.log(version); return; }
-  if (!argv.length || (argv.length === 1 && ['--help', 'help', '-h'].includes(argv[0]))) { console.log(help); return; }
-  // Discover command position while leaving validation to the command-specific parser.
-  const [group, action] = parseArgs({ args: argv, options: optionDefinitions([
-    'project', 'settings', 'json', 'help',
-    ...Object.values(commands).flatMap(syntax => [...syntax.matchAll(/--([a-z-]+)/g)].map(match => match[1])),
-  ]), strict: false, allowPositionals: true }).positionals;
-  const command = group + ' ' + action;
-  if (!Object.hasOwn(commands, command)) usage('Unknown command. Run ' + commandName + ' --help.');
-  const names = [...commands[command].matchAll(/--([a-z-]+)/g)].map(match => match[1]);
-  const parsed = parse(argv, optionDefinitions(['project', 'settings', 'json', 'help', ...names]));
-  if (parsed.values.help) {
-    const project = standaloneCommands.has(command) ? '' : ' [--project <file>]';
-    console.log('Usage: ' + commandName + ' ' + command + commands[command] + project + ' [--settings <file>] [--json]');
+  if (argv[0] === 'completion' && argv[1] === 'candidates' && argv[2] === '--') {
+    const candidates = completionCandidates(argv.slice(3), grammar);
+    if (candidates.length) process.stdout.write(candidates.join('\n') + '\n');
     return;
   }
-  const result = await dispatch(command, { positional: parsed.positionals.slice(2), options: parsed.values });
-  console.log(JSON.stringify(result, null, parsed.values.json ? undefined : 2));
+
+  const discovery = discover(argv);
+  const [first, second, third] = discovery.positionals;
+  const [group, action] = first === 'help' ? [second, third] : [first, second];
+  const command = action ? group + ' ' + action : group;
+  const knownCommand = Object.hasOwn(commands, command);
+  const knownGroup = group && Object.keys(commands).some(name => name.startsWith(group + ' '));
+
+  if (discovery.values.version) {
+    const { values } = parse(argv, knownCommand
+      ? { ...optionDefinitions(commandOptions(commands[command])), ...globalOptions }
+      : globalOptions);
+    console.log(resultText({ version, ...buildInfo }, outputFormat(values, knownCommand && hasFileOutput(commands[command]))));
+    return;
+  }
+  if (group && (!knownGroup || (action && !knownCommand))) {
+    usage('Unknown command. Run ' + commandName + ' --help.');
+  }
+  if (!group && (!argv.length || discovery.values.help || first === 'help')) {
+    parse(argv, globalOptions);
+    console.log(commandHelp(helpContext));
+    return;
+  }
+  if ((knownGroup && !action) || first === 'help') {
+    const { values } = parse(first === 'help' ? argv.slice(1) : argv, globalOptions);
+    if (values.help || first === 'help' || argv.length === 1) {
+      console.log(commandHelp(helpContext, command));
+      return;
+    }
+  }
+  if (!knownCommand) usage('Provide a command. Run ' + commandName + ' --help.');
+  const parsed = parse(argv, { ...optionDefinitions(commandOptions(commands[command])), ...globalOptions });
+  if (parsed.values.help) {
+    console.log(commandHelp(helpContext, command));
+    return;
+  }
+
+  const args = { positional: parsed.positionals.slice(2), options: parsed.values };
+  const fileOutput = hasFileOutput(commands[command]);
+  const format = outputFormat(args.options, fileOutput);
+  if (!fileOutput) delete args.options.output;
+  args.reportProgress = Boolean(process.stdout.isTTY && !args.options.quiet && format === 'text');
+
+  if (command === 'completion generate') {
+    positionals(args, 1);
+    process.stdout.write(generateCompletion(args.positional[0], grammar));
+    return;
+  }
+  const log = !args.options.quiet && (args.options.verbose || args.options.debug);
+  const start = performance.now();
+  if (log) console.error('Running ' + command + (args.options.debug ? ' (' + process.platform + ' ' + process.arch + ')' : '') + '.');
+  try {
+    console.log(resultText(await dispatch(command, args), format));
+  } finally {
+    if (log && args.options.debug) console.error('Command finished in ' + Math.round(performance.now() - start) + ' ms.');
+  }
 }
 
 const argv = process.argv.slice(2);
 main(argv).catch(error => {
-  const exitCode = error.exitCode || (error.code?.startsWith('ERR_PARSE_ARGS_') ? 2 : 1);
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(argv.includes('--json') ? JSON.stringify({ error: message, exitCode }) : productName + ': ' + message);
+  const exitCode = errorStatus(error);
+  const message = diagnosticText(error instanceof Error ? error.message : error);
+  let json = false;
+  try {
+    const { values, positionals } = discover(argv);
+    const syntax = commands[positionals.slice(0, 2).join(' ')] ?? '';
+    json = values.json || values.format === 'json' || (!hasFileOutput(syntax) && values.output === 'json');
+  } catch {}
+  console.error(json ? JSON.stringify({ error: message, exitCode }) : productName + ': ' + message);
   process.exitCode = exitCode;
 });

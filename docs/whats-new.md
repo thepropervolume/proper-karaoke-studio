@@ -1,5 +1,10 @@
 # What’s New in KaraStudio
 
+## 0.16.0
+
+- The CLI has contextual help, readable text output, and explicit JSON output for scripts. Use --version --json for version, commit, and build date.
+- Generate completions for Bash, Zsh, Fish, and PowerShell. Inspect settings with settings explain and check the signed release feed with update status.
+
 ## 0.15.0
 
 - Fetch and format lyrics by artist and title in the Lyrics workspace using your installed ktools. Review the new draft before building cues.

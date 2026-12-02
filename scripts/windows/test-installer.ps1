@@ -156,12 +156,12 @@ foreach ($scope in 'User', 'Machine') {
                 if ($command.Source -ne (Join-Path $cliDirectory "$name.exe")) {
                     throw "The installed $name command did not resolve inside the CLI folder."
                 }
-                $version = & $command.Source --version
-                if ($LASTEXITCODE -ne 0 -or "$version".Trim() -ne $package.version) {
+                $version = & $command.Source --version --json | ConvertFrom-Json
+                if ($LASTEXITCODE -ne 0 -or $version.version -ne $package.version -or !$version.buildDate) {
                     throw "The installed $name command did not return version $($package.version)."
                 }
                 $usage = & $command.Source project info --help
-                if ($LASTEXITCODE -ne 0 -or "$usage" -cnotmatch '^Usage: tpv-karastudio project info\b') {
+                if ($LASTEXITCODE -ne 0 -or ($usage -join "`n") -cnotmatch '(?m)^  tpv-karastudio project info\b') {
                     throw "The installed $name command did not show the expected project help."
                 }
             }

@@ -30,7 +30,7 @@ function flag(options, name) {
 
 function count(positionals, min, max, usage) {
   if (positionals.length < min || positionals.length > max) {
-    throw new Error(`Usage: ${usage}`);
+    throw Object.assign(new Error(`Usage: ${usage}`), { exitCode: 2 });
   }
 }
 

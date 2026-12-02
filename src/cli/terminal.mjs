@@ -1,0 +1,176 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+import { stripVTControlCharacters } from 'node:util';
+
+const commandsByGroup = {
+  project: 'Create, open, inspect, and style karaoke projects.',
+  song: 'Create a karaoke project and video from a recording and lyrics.',
+  audio: 'Download source audio or separate it into stems.',
+  stems: 'Inspect, edit, and separate the tracks that make up a project.',
+  lyrics: 'Fetch, format, edit, shift, and synchronize lyrics.',
+  export: 'Render a video, timed lyric file, or portable kit.',
+  models: 'Inspect and download verified separation models.',
+  settings: 'Read, change, and explain CLI preferences.',
+  completion: 'Generate tab completion for your shell.',
+  update: 'Check for signed KaraStudio releases.',
+};
+
+const examples = {
+  'project init': 'project init --title "First Song" --artist "Artist"',
+  'project info': 'project info --project "Song.tpv.json"',
+  'project open': 'project open --project "Song.tpv.json"',
+  'project import-kit': 'project import-kit "Song.tpvkit" --project "Song.tpv.json"',
+  'project metadata': 'project metadata --title "New Title"',
+  'project backdrop': 'project backdrop "Stage Loop.mp4"',
+  'project style': 'project style --set "countdownBar.enabled=true"',
+  'project presentation': 'project presentation --set "titleCard.enabled=true"',
+  'song create': 'song create --audio "Song.wav" --lyrics "Song.txt" --artist "Artist" --title "Song" --output-dir "Song-karaoke"',
+  'audio process': 'audio process --audio "Song.wav" --output "stems"',
+  'audio download': 'audio download --url "https://example.com/recording.mp4" --output "Song.wav"',
+  'audio models': 'audio models --adapter demucs',
+  'stems edit': 'stems edit 1 --volume 0.5',
+  'stems remove': 'stems remove 1',
+  'stems separate': 'stems separate "Song.wav" --output-dir "stems"',
+  'stems models': 'stems models --adapter audio-separator',
+  'stems add': 'stems add "Instrumental.wav" --role instrumental',
+  'stems list': 'stems list --format json',
+  'lyrics import': 'lyrics import "Song.lrc"',
+  'lyrics show': 'lyrics show 1',
+  'lyrics set': 'lyrics set "Song.txt"',
+  'lyrics line': 'lyrics line 1 --start 3.25 --end 7',
+  'lyrics word': 'lyrics word 1 2 --start 4 --end 4.5',
+  'lyrics download': 'lyrics download --artist "Artist" --title "Song" --output-dir "lyrics"',
+  'lyrics setup': 'lyrics setup --engine whisperx --status',
+  'lyrics languages': 'lyrics languages --engine qwen',
+  'lyrics align': 'lyrics align --audio "Song.wav" --lyrics "Song.txt" --project "Song.tpv.json"',
+  'lyrics format': 'lyrics format --lyrics "Song.txt" --output "Formatted.txt"',
+  'lyrics shift': 'lyrics shift 2 3 --offset-ms=-250',
+  'export video': 'export video --output "Karaoke.mp4" --resolution 1080p',
+  'export lyrics': 'export lyrics lrc --output "Song.lrc"',
+  'export kit': 'export kit --output "Song.tpvkit"',
+  'models download': 'models download "UVR-MDX-NET-Inst_HQ_3.onnx"',
+  'settings show': 'settings show --format json',
+  'models list': 'models list --format json',
+  'settings set': 'settings set alignmentLanguage en',
+  'settings get': 'settings get alignmentLanguage',
+  'settings toggle': 'settings toggle updateMode',
+  'settings explain': 'settings explain alignmentEngine',
+  'completion generate': 'completion generate powershell',
+  'update status': 'update status',
+};
+
+export const globalOptions = {
+  help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' },
+  quiet: { type: 'boolean', short: 'q' },
+  format: { type: 'string', short: 'F' },
+  output: { type: 'string' },
+  json: { type: 'boolean' },
+  verbose: { type: 'boolean' },
+  debug: { type: 'boolean' },
+  'no-color': { type: 'boolean' },
+  project: { type: 'string' },
+  settings: { type: 'string' },
+  'project-config': { type: 'string' },
+};
+
+export const hasFileOutput = syntax => /--output(?=[ =]|$)/.test(syntax);
+
+function usage(commandName, command, syntax, standaloneCommands) {
+  const project = standaloneCommands.has(command) ? '' : ' [--project <file>]';
+  return commandName + ' ' + command + syntax + project + ' [--settings <file>] [options]';
+}
+
+export function commandHelp({ commandName, productName, version, commands, standaloneCommands }, target = '') {
+  const globals = [
+    'Options:',
+    '  -h, --help           Show help for this command or group.',
+    '  -v, --version        Show version, commit, and build date.',
+    '  -F, --format <mode>  Format the result as text or json. [default: text]',
+    '      --json           Shortcut for --format json.',
+    '  -q, --quiet          Suppress progress messages.',
+    '      --verbose        Log command execution on stderr.',
+    '      --debug          Include diagnostic details on stderr.',
+    '      --no-color       Suppress ANSI color. Respects NO_COLOR.',
+    '      --settings <file>  Use this CLI preferences file.',
+    '      --project-config <file>  Use this project configuration.',
+  ];
+  if (Object.hasOwn(commands, target)) {
+    const project = standaloneCommands.has(target) ? [] : ['      --project <file>   Use this project file. [default: studio.tpv.json]'];
+    const output = hasFileOutput(commands[target]) ? [] : ['      --output <mode>    Alias for --format.'];
+    return [commandsByGroup[target.split(' ')[0]], '', 'Usage:', '  ' + usage(commandName, target, commands[target], standaloneCommands),
+      '', ...globals, ...project, ...output, '', 'Example:', '  ' + commandName + ' ' + (examples[target] ?? target)].join('\n');
+  }
+  if (target) {
+    const members = Object.entries(commands).filter(([name]) => name.startsWith(target + ' '));
+    return [commandsByGroup[target], '', 'Usage:', ...members.map(([name, syntax]) => '  ' + usage(commandName, name, syntax, standaloneCommands)),
+      '', ...globals, '', 'Examples:', ...members.filter(([name]) => examples[name]).slice(0, 3).map(([name]) => '  ' + commandName + ' ' + examples[name])].join('\n');
+  }
+  const groups = [...new Set(Object.keys(commands).map(name => name.split(' ')[0]))];
+  return [productName + ' ' + version, '', 'Usage:', '  ' + commandName + ' <group> <command> [options]',
+    '  ' + commandName + ' <group> --help', '', 'Groups:', ...groups.map(group => '  ' + group.padEnd(12) + commandsByGroup[group]),
+    '', ...globals, '', 'Example:', '  ' + commandName + ' ' + examples['song create']].join('\n');
+}
+
+export function outputFormat(options, hasFileOutput) {
+  const mode = options.format ?? (!hasFileOutput ? options.output : undefined);
+  if (mode !== undefined && mode !== 'text' && mode !== 'json') {
+    throw Object.assign(new Error('Choose text or json for --format.'), { exitCode: 2 });
+  }
+  if (options.json && mode && mode !== 'json') {
+    throw Object.assign(new Error('Use --json or --format text.'), { exitCode: 2 });
+  }
+  return options.json ? 'json' : mode ?? 'text';
+}
+
+const label = key => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, first => first.toUpperCase());
+
+function printable(value) {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'string') return stripVTControlCharacters(value).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
+  return String(value);
+}
+
+function lines(value, depth = 0) {
+  const indent = '  '.repeat(depth);
+  if (value === null || typeof value !== 'object') return [indent + printable(value)];
+  if (Array.isArray(value)) {
+    if (!value.length) return [indent + '(none)'];
+    return value.flatMap(item => {
+      const [first, ...rest] = lines(item, depth + 1);
+      return [indent + '- ' + first.slice(indent.length + 2), ...rest];
+    });
+  }
+  return Object.entries(value).flatMap(([key, item]) =>
+    item !== null && typeof item === 'object'
+      ? [indent + label(key), ...lines(item, depth + 1)]
+      : [indent + label(key) + '  ' + printable(item).replaceAll('\n', '\n' + indent + '  ')]);
+}
+
+export function resultText(value, format) {
+  return format === 'json' ? JSON.stringify(value) : lines(value).join('\n');
+}
+
+export function errorStatus(error) {
+  if (error?.exitCode) return error.exitCode;
+  const code = error?.code ?? error?.cause?.code;
+  if (typeof code === 'string' && code.startsWith('ERR_PARSE_ARGS_')) return 2;
+  if (code === 'ENOENT' || code === 'ENOTDIR') return 66;
+  if (code === 'configuration' || code === 'trust') return 78;
+  if (code === 'network') return 75;
+  if (code === 'EACCES' || code === 'EPERM') return 77;
+  if (['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND'].includes(code)) return 69;
+  if (['EAGAIN', 'ETIMEDOUT', 'ECONNRESET'].includes(code)) return 75;
+  if (code === 'EEXIST' || code === 'ENOSPC') return 73;
+  return 1;
+}
+
+export function diagnosticText(value, env = process.env) {
+  const secrets = Object.entries(env)
+    .filter(([key, secret]) => /(?:TOKEN|API_KEY|APP_KEY|SECRET|PASSWORD|CREDENTIAL)$/i.test(key) && typeof secret === 'string' && secret.trim().length >= 4)
+    .map(([, secret]) => secret.trim()).sort((first, second) => second.length - first.length);
+  let message = stripVTControlCharacters(String(value)).replace(/https?:\/\/[^\s<>'"]+/gi, '[URL]');
+  for (const secret of secrets) message = message.replaceAll(secret, '[redacted]');
+  return message.replace(/\b(Authorization|Cookie|Set-Cookie)\s*:[^\r\n]*/gi, '$1: [redacted]')
+    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').slice(-10_000);
+}
