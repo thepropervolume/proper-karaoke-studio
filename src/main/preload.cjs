@@ -82,6 +82,13 @@ contextBridge.exposeInMainWorld('studio', {
   disarmVoiceRecording: () => ipcRenderer.invoke('studio:disarm-voice-recording'),
   saveVoiceRecording: input => ipcRenderer.invoke('studio:save-voice-recording', input),
   chooseImageFile: () => ipcRenderer.invoke('studio:choose-image'),
+  lookupLyrics: input => ipcRenderer.invoke('studio:lookup-lyrics', input),
+  cancelLyricLookup: job => ipcRenderer.invoke('studio:cancel-lyric-lookup', job),
+  onLyricLookupProgress: listener => {
+    const onProgress = (_event, progress) => listener(progress);
+    ipcRenderer.on('studio:lyric-lookup-progress', onProgress);
+    return () => ipcRenderer.removeListener('studio:lyric-lookup-progress', onProgress);
+  },
   saveText: input => ipcRenderer.invoke('studio:save-text', input),
   timingContextMenu: context => ipcRenderer.invoke('studio:timing-context-menu', context),
   exportKit: input => ipcRenderer.invoke('studio:export-kit', input),

@@ -20,6 +20,8 @@ declare global {
   type SeparatorCatalog = { models: SeparatorModel[]; source: 'installed' | 'fallback' | 'provider' };
   type AlignmentStatus = { state: 'ready' | 'missing' | 'installing' | 'unsupported'; message: string; pythonVersion?: string };
   type AlignmentProgress = { phase: 'downloading-tool' | 'installing-python' | 'installing-packages' | 'checking' | 'aligning'; message: string };
+  type StudioLyricLookupCandidate = { text: string; formatted: boolean; source: string; artist: string; track: string; album: string; duration?: number };
+  type StudioLyricLookup = { candidates: StudioLyricLookupCandidate[]; editionCount: number };
   type StudioIntegrationKind = 'dango' | 'mvsep' | 'gaudio' | 'vultr' | 'audioshake' | 'custom';
   type StudioIntegration = { id: string; name: string; website: string | null; kind: StudioIntegrationKind; configured: boolean; storageAvailable: boolean };
   type ExportStem = { path: string; name: string; role: string; voice: string; volume: number };
@@ -104,6 +106,9 @@ declare global {
     readCdg(filePath: string): Promise<Uint8Array>;
     exportCdg(input: { name: string; cdgPath: string } | { name: string; ass: string; duration: number; ffmpegPath: string; customFontPath?: string }): Promise<string | null>;
     chooseAudioFiles(): Promise<string[]>; chooseImageFile(): Promise<string | null>;
+    lookupLyrics(input: { job: string; artist: string; title: string; format: LyricFormatOptions }): Promise<StudioLyricLookup | null>;
+    cancelLyricLookup(job: string): Promise<void>;
+    onLyricLookupProgress(listener: (value: { job: string; phase: 'finding' | 'formatting' }) => void): () => void;
     armVoiceRecording(): Promise<void>;
     disarmVoiceRecording(): Promise<void>;
     saveVoiceRecording(input: { name: string; wav: Uint8Array }): Promise<string | null>;
@@ -113,7 +118,7 @@ declare global {
     exportVideo(input: VideoExportOptions & { name: string; duration: number; artist: string; title: string; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle }): Promise<string | null>;
     separate(input: { job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;
     onSeparationProgress(listener: (value: StudioSeparationProgress) => void): () => void;
-    alignLyrics(input: { audioPath: string; language: string; lyrics: string[] }): Promise<{ duration: number; words: { word: string; start: number; end: number; confidence?: number }[]; reviewLineIndexes?: number[] } | null>;
+    alignLyrics(input: { audioPath: string; language: string; lyrics: string[]; range?: { startSeconds: number; endSeconds: number } }): Promise<{ duration: number; words: { word: string; start: number; end: number; confidence?: number }[]; reviewLineIndexes?: number[] } | null>;
   };
   type StudioSeparationProgress = { job: string; message: string; progress?: number; remainingSeconds?: number };
   type StudioShortcutState = { value: StudioShortcuts; warning: string };

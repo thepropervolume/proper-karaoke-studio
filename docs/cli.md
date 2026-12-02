@@ -133,6 +133,10 @@ For cloud synchronization, set `VULTR_INFERENCE_API_KEY` or `AUDIOSHAKE_API_KEY`
 
 Use `--language en` to select a language for one run. AudioShake detects it automatically. WhisperX downloads its acoustic model the first time you use a language. Qwen downloads one model for its supported languages. Pass `--python <executable>` to use a compatible external environment with either local engine. The `lyricAlignerExecutable` setting selects the external interpreter for WhisperX. Managed CPU runtimes support Windows x64, Linux x64, and Apple silicon Mac.
 
+Repair a contiguous cue range in an existing project by supplying one-based cue numbers and the audio bounds in seconds. You can use `--audio` to select an isolated vocal stem.
+
+    tpv-karastudio lyrics align --project "Song.tpv.json" --first-cue 12 --last-cue 17 --audio-start 48.5 --audio-end 65
+
 ## List separation models and use cloud separation
 
     tpv-karastudio models list

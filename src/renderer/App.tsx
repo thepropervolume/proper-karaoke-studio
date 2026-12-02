@@ -9,7 +9,7 @@ import { shiftLyricTimings } from '../domain/shift-lyrics';
 import { separatedStemRole } from '../domain/separated-stem-role';
 import { parseLyricsFile, toAss, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
 import { formatLyricText, MAXIMUM_LYRIC_TEXT_BYTES, readLyricVersions, type LyricFormatOptions, type LyricVersion } from '../domain/lyric-format';
-import { applyForcedAlignment } from '../domain/forced-alignment';
+import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-alignment';
 import { alignmentEngines } from '../domain/alignment-engines';
 import { defaultLyricStyle, lyricFonts, normalizeLyricStyle } from '../domain/lyric-style';
 import { defaultTitleCard, normalizeVideoPresentation } from '../domain/video-presentation';
@@ -35,6 +35,8 @@ import { VideoPresentationDialog, type PresentationAsset } from './VideoPresenta
 import { PreviewLogo, VideoPreview } from './VideoPreview';
 import { animationDuration, usePresentationUrl } from './video-media';
 import { LyricFormatFields } from './LyricFormatFields';
+import { LyricLookup } from './LyricLookup';
+import { LyricSyncSection, type LyricSyncSectionValue } from './LyricSyncSection';
 import { version } from '../../package.json';
 import markDark from '../../assets/branding/icon-dark.svg';
 import markLight from '../../assets/branding/icon-light.svg';
@@ -133,6 +135,7 @@ export function App() {
   const [wordTimingDrafts, setWordTimingDrafts] = useState<WordTimingDrafts>({});
   const [selectedCueId, setSelectedCueId] = useState<string>();
   const [shiftOpen, setShiftOpen] = useState(false);
+  const [syncSectionOpen, setSyncSectionOpen] = useState(false);
   const [shiftAmount, setShiftAmount] = useState(0.25);
   const [shiftScope, setShiftScope] = useState<'all' | 'line' | 'selection'>('line');
   const [shiftSelection, setShiftSelection] = useState(new Set<string>());
@@ -145,6 +148,7 @@ export function App() {
   const [draftPending, setDraftPending] = useState(false);
   const [lyricFormatOverride, setLyricFormatOverride] = useState<LyricFormatOptions | null>(null);
   const [lyricVersions, setLyricVersions] = useState<{ name: string; items: LyricVersion[] } | null>(null);
+  const [lyricLookupProject, setLyricLookupProject] = useState(0);
   const lyricFileRequest = useRef(0);
   const lyricPicker = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState('Create a project by importing audio stems.');
@@ -357,6 +361,7 @@ export function App() {
     setLines(project.lyrics);
     setWordTimingDrafts(project.wordTimingDrafts ?? {});
     setSelectedCueId(undefined);
+    setSyncSectionOpen(false);
     setShiftSelection(new Set());
     shiftAnchor.current = undefined;
     setUndoShift(undefined);
@@ -364,6 +369,7 @@ export function App() {
     setTimelineCue(undefined);
     setLyricFormatOverride(null);
     setLyricVersions(null);
+    setLyricLookupProject(current => current + 1);
     setLyricStyle(normalizeLyricStyle(project.lyricStyle));
     setLyricsDraft(draft ?? project.lyrics.map(lyricTimingInput).join('\n'));
     setDraftPending(draft !== null);
@@ -611,27 +617,38 @@ export function App() {
       setError(preferenceError(cause));
     }
   };
-  const alignLyrics = async () => {
+  const alignLyrics = async (section?: LyricSyncSectionValue) => {
     const source = stems.find(stem => stem.id === alignmentStemId);
     if (!source?.path) { setError('Choose an audio file with a local path for lyric synchronization.'); return; }
     if (!lines.length) { setError('Add or import the lyrics before synchronizing.'); return; }
+    const first = section ? section.first - 1 : 0;
+    const last = section?.last ?? lines.length;
+    const selected = lines.slice(first, last);
     const lyricsAtStart = JSON.stringify(lines);
     setBusy(true); setError(''); setStatus('Preparing ' + aligner.label + '…');
     const stopProgress = window.studio.onAlignmentProgress(progress => setStatus(progress.message));
     try {
       const result = await window.studio.alignLyrics({
         audioPath: source.path,
-        language: settings.alignmentLanguage, lyrics: lines.map(line => line.text),
+        language: settings.alignmentLanguage, lyrics: selected.map(line => line.text),
+        ...(section ? { range: { startSeconds: section.startSeconds, endSeconds: section.endSeconds } } : {}),
       });
       if (!result) { setStatus('Lyric synchronization canceled.'); return; }
       if (JSON.stringify(linesRef.current) !== lyricsAtStart) throw new Error('The lyric cues changed while synchronization was running. The new timings were discarded; run synchronization again.');
-      const alignedLines = applyForcedAlignment(lines, result.words, Math.max(duration, result.duration));
-      setLines(alignedLines);
-      setWordTimingDrafts({});
-      setDuration(Math.max(duration, result.duration));
-      const review = result.reviewLineIndexes ?? [];
-      const summary = `Synchronized ${result.words.length} supplied lyric words.`;
-      if (review.length) {
+      const alignedLines = applyForcedAlignment(selected, result.words, Math.max(duration, result.duration));
+      setLines(section ? [...lines.slice(0, first), ...alignedLines, ...lines.slice(last)] : alignedLines);
+      const syncedIds = new Set(selected.map(line => line.id));
+      setWordTimingDrafts(current => Object.fromEntries(Object.entries(current).filter(([id]) => !syncedIds.has(id))));
+      if (!section) setDuration(Math.max(duration, result.duration));
+      const review = alignmentLinesToReview(alignedLines, result.reviewLineIndexes).map(index => index + first);
+      const startsOutOfOrder = section && (
+        lines[first - 1]?.startSeconds > alignedLines[0].startSeconds
+        || lines[last]?.words.length > 0 && lines[last].startSeconds < alignedLines.at(-1)!.startSeconds
+      );
+      const summary = section ? `Synchronized cues ${first + 1}–${last}.` : `Synchronized ${result.words.length} supplied lyric words.`;
+      if (startsOutOfOrder) {
+        setStatus(summary + ' Check the cue immediately before or after this section for ordering.');
+      } else if (review.length) {
         const shown = review.slice(0, 8).map(index => index + 1).join(', ');
         const more = review.length > 8 ? ` and ${review.length - 8} more` : '';
         setStatus(`${summary} Check ${review.length === 1 ? 'line' : 'lines'} ${shown}${more}.`);
@@ -1302,6 +1319,13 @@ export function App() {
               onClick={formatLyrics}>Format Lyrics</button>
             {cdgPath && <button type="button" disabled={busy} onClick={() => { setCdgPath(null); setDecodedCdg(null); setStatus('CD+G graphics removed.'); }}>Remove CD+G</button>}
           </div>
+          <LyricLookup key={lyricLookupProject} artist={artist} title={title} format={formatterOptions} disabled={busy || timing}
+            hasDraft={draftPending} hasCues={Boolean(lines.length)} changeArtist={setArtist} changeTitle={setTitle} apply={candidate => {
+              setLyricVersions(null);
+              setLyricText(candidate.text.replaceAll('/', '\\/'));
+              setDraftOpen(true);
+              setStatus(candidate.formatted ? 'Formatted lyrics added to the draft.' : 'Unformatted lyrics added to the draft.');
+            }} />
           <details className="workspace-details" open={draftOpen} onToggle={event => setDraftOpen(event.currentTarget.open)}>
             <summary>Lyrics Text {draftPending && <span className="summary-pill">Draft</span>}</summary>
             <div className="stack detail-content">
@@ -1340,10 +1364,18 @@ export function App() {
                 disabled={!lines.length || !alignmentStemId || !settingsLoaded || busy || timing}
                 data-tip={aligner.cloud ? 'Upload the selected audio and lyrics after approval.' : 'Align the supplied lyrics to the selected audio on this computer.'}
                 onClick={() => void alignLyrics()}>AI Sync</button>
+              <button type="button" aria-expanded={syncSectionOpen} aria-controls="lyric-sync-section"
+                disabled={!lines.length || !alignmentStemId || !duration || !settingsLoaded || busy || timing}
+                data-tip="Resync selected cues within a time range and keep the rest of the song."
+                onClick={() => setSyncSectionOpen(open => !open)}>Sync Section…</button>
               <button type="button" data-tip={shortcutHint('Play from the current position and tap each line as it begins.', 'time-lines')} disabled={!canStartTiming} onClick={() => void beginTiming('line')}>Time Lines</button>
               <button type="button" data-tip={shortcutHint('Play from the current position and tap each word as it begins.', 'time-words')} disabled={!canStartTiming} onClick={() => void beginTiming('word')}>Time Words</button>
               <button type="button" aria-expanded={shiftOpen} aria-controls="shift-timings" disabled={!lines.length || busy || timing} onClick={() => setShiftOpen(value => !value)}>Shift Timings…</button>
             </div>
+            {syncSectionOpen && lines.length > 0 && duration > 0 && <LyricSyncSection lines={lines} selectedCueId={selectedCueId}
+              duration={stems.find(stem => stem.id === alignmentStemId)?.durationSeconds || duration}
+              playhead={currentPlayhead} disabled={busy || timing || !alignmentStemId}
+              onSync={section => void alignLyrics(section)} onClose={() => setSyncSectionOpen(false)} />}
             {shiftOpen && <div className="stack shift-timings" id="shift-timings">
               <div className="row">
                 <label className="field-label grow">Cues

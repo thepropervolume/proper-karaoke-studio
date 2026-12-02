@@ -346,6 +346,11 @@ a { color: var(--accent); }
 .workspace-details summary { padding: 8px 10px; font-weight: 700; }
 .workspace-details summary .summary-pill { margin-left: 4px; }
 .detail-content { padding: 0 10px 10px; }
+.lyric-lookup { padding: 10px; background: var(--panel-soft); border: 1px solid var(--line); border-radius: 7px; }
+.lyric-lookup-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.lyric-lookup-fields input { width: 100%; min-width: 0; }
+.lyric-lookup-result { border-top: 1px solid var(--line); padding-top: 10px; }
+.lyric-lookup-preview { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; }
 .lyric-format-lengths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; min-width: 0; margin: 0; padding: 5px 0 2px; border: 0; }
 .lyric-format-lengths legend { padding: 0; }
 .lyric-format-lengths input { padding-inline: 6px; }

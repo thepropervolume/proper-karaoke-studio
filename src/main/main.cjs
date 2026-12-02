@@ -4,7 +4,7 @@ const { readFileSync, rmSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { AUDIO_EXTENSIONS, BACKGROUND_EXTENSIONS, cloudAdapter, text, localFile, readCdg, exportKit, exportVideo, exportCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runCloudAlignment, writeOutput } = require('./studio-operations.cjs');
+const { AUDIO_EXTENSIONS, BACKGROUND_EXTENSIONS, cloudAdapter, text, localFile, readCdg, exportKit, exportVideo, exportCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runAlignmentRange, runCloudAlignment, writeOutput } = require('./studio-operations.cjs');
 const { validateVoiceRecording } = require('../domain/voice-recording.ts');
 const { loadProject, projectRevision, saveProject } = require('../domain/project-file.mjs');
 const { createRecoveryStore } = require('./recovery.cjs');
@@ -32,6 +32,7 @@ const { createDesktopUpdater } = require('@thepropervolume/karaoke-core/desktop-
 const { createStudioUpdates } = require('./studio-updates.cjs');
 const { VIDEO_LOGO_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS, TITLE_BACKGROUND_EXTENSIONS } = require('../domain/video-presentation.ts');
 const { projectStemDirectory } = require('./stem-separation.cjs');
+const { lookupLyricDraft } = require('./ktools.cjs');
 
 // Files are served to the renderer through random one-session URLs, never file:// URLs.
 protocol.registerSchemesAsPrivileged([{
@@ -515,6 +516,34 @@ app.whenReady().then(() => {
       filters: [{ name: 'Backdrop Media', extensions: [...BACKGROUND_EXTENSIONS].map(ext => ext.slice(1)) }] });
     return result.canceled ? null : result.filePaths[0];
   });
+  let lyricLookup;
+  handleEditor('studio:lookup-lyrics', async (event, input) => {
+    const job = text(input?.job, 'lyric lookup job', 36);
+    if (!/^[a-f0-9-]{36}$/.test(job)) throw new Error('Could not identify this lyric lookup.');
+    lyricLookup?.controller.abort();
+    const controller = new AbortController();
+    const operation = { job, controller };
+    lyricLookup = operation;
+    const abort = () => controller.abort();
+    event.sender.once('destroyed', abort);
+    try {
+      return await lookupLyricDraft({
+        artist: input.artist, title: input.title, format: input.format, signal: controller.signal,
+        onProgress: phase => {
+          if (isEditorFrame(event)) event.sender.send('studio:lyric-lookup-progress', { job, phase });
+        },
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return null;
+      throw error;
+    } finally {
+      event.sender.removeListener('destroyed', abort);
+      if (lyricLookup === operation) lyricLookup = undefined;
+    }
+  });
+  handleEditor('studio:cancel-lyric-lookup', (_event, job) => {
+    if (lyricLookup?.job === job) lyricLookup.controller.abort();
+  });
   ipcMain.handle('studio:save-text', async (_event, input) => {
     const extension = text(input?.extension, 'file extension', 12).replace(/^\./, '');
     if (!['json', 'lrc', 'srt'].includes(extension)) throw new Error('Unsupported lyrics file format.');
@@ -580,25 +609,28 @@ app.whenReady().then(() => {
     try {
       const { alignmentEngine: engine, ffmpegPath } = preferences.get();
       const report = alignmentProgress(event);
+      const request = await prepareAlignmentInput(input, engine);
       if (isCloudAlignmentEngine(engine)) {
-        const request = await prepareAlignmentInput(input, engine);
         const key = await integrationCredentials(engine);
         const service = engine === 'vultr' ? 'Vultr Aligner 1' : 'AudioShake';
+        const area = request.range ? 'the selected section of ' : '';
+        const window = request.range ? 'Audio section: ' + request.range.startSeconds + ' to ' + request.range.endSeconds + ' seconds.\n\n' : '';
         const { response } = await dialog.showMessageBox(mainWindow, {
           type: 'warning', buttons: ['Cancel', 'Upload and Sync'], defaultId: 0, cancelId: 0,
-          title: service + ' Lyric Synchronization', message: 'Upload ' + path.basename(request.audioPath) + ' and its lyrics to ' + service + '?',
-          detail: 'The service processes the audio and supplied lyric text online. This request may incur a charge on your account.',
+          title: service + ' Lyric Synchronization', message: 'Upload ' + area + path.basename(request.audioPath) + ' and its lyrics to ' + service + '?',
+          detail: window + 'The service processes the audio and supplied lyric text online. This request may incur a charge on your account.',
         });
         if (response !== 1 || !isEditorFrame(event)) return null;
         report({ phase: 'aligning', message: 'Synchronizing your supplied lyrics with ' + service + '…' });
-        return await runCloudAlignment(request, key, ffmpegPath);
+        return await runAlignmentRange(request, ffmpegPath, clip => runCloudAlignment(clip, key, ffmpegPath));
       }
       const script = path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'scripts', 'align_lyrics.py');
-      return await alignLyrics(input, script, async () => {
+      if (request.range) report({ phase: 'aligning', message: 'Preparing the selected audio section…' });
+      return await runAlignmentRange(request, ffmpegPath, clip => alignLyrics(clip, script, async () => {
         const executable = await ensureAlignmentRuntime(alignmentRuntimeRoot(), report, engine);
         report({ phase: 'aligning', message: 'Synchronizing lyrics with ' + alignmentEngines[engine].label + '. The first run downloads the model…' });
         return executable;
-      }, engine);
+      }, engine));
     } finally { alignmentBusy = false; }
   }));
   const startupSplash = createStartupSplash(new URL('src/splash/index.html', editorUrl()).href, brandIcon());
