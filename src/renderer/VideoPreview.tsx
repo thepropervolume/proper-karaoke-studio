@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toRenderTiming, type LyricLine, type StudioStem } from '../domain/project';
+import type { StudioSinger } from '../domain/singers';
 import { lyricFonts, type LyricStyle } from '../domain/lyric-style';
 import { titleCardLayout, videoCountdownBar, videoTimeline,
   type VideoAnimation, type VideoLogo, type VideoPresentation } from '../domain/video-presentation';
@@ -44,16 +45,16 @@ function AnimationPreview({ url, settings, elapsed, playing, opacity, translateX
 
 type Props = {
   lines: readonly LyricLine[]; duration: number; stems: StudioStem[]; volume: number; title: string; artist: string;
-  style: LyricStyle; font: string; footerCustomFamily: string; value: VideoPresentation;
+  style: LyricStyle; font: string; footerCustomFamily: string; value: VideoPresentation; singers: StudioSinger[];
   assets: { logo?: string; openingAnimation?: string; closingAnimation?: string; titleBackground?: { url: string; motion: boolean } };
   backdrop: { url: string; motion: boolean } | null; loop: boolean; cdg: CdgPlayer | null;
 };
 const labelTime = (time: number) => Math.floor(time / 60) + ':' + (time % 60).toFixed(1).padStart(4, '0');
 
 /** The presentation clock leaves the editor playhead on the original audio timeline. */
-export function VideoPreview({ lines, duration, stems, volume, title, artist, style, font, footerCustomFamily, value, assets, backdrop, loop, cdg }: Props) {
+export function VideoPreview({ lines, duration, stems, volume, title, artist, style, font, footerCustomFamily, value, singers, assets, backdrop, loop, cdg }: Props) {
   const plan = useMemo(() => videoTimeline(lines, duration, value, style), [lines, duration, value, style]);
-  const lyrics = useMemo(() => toRenderTiming(lines, duration, style), [lines, duration, style]);
+  const lyrics = useMemo(() => toRenderTiming(lines, duration, style, singers), [lines, duration, style, singers]);
   const openingCountdown = useMemo(() => videoCountdownBar(plan, style), [plan, style]);
   const [position, setPosition] = useState(0), [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
@@ -144,7 +145,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
     const paint = () => {
       const hasSong = songAt >= plan.audioStart;
       paintKaraFunLyrics(layer, lyrics, Math.min(duration, songAt - plan.audioStart), {
-        fontFamily: `"${font}", sans-serif`, primarySingerColor: style.highlightColor, outlineColor: style.outlineColor,
+        fontFamily: `"${font}", sans-serif`, respectPageColors: true, outlineColor: style.outlineColor,
       });
       if (hasSong) paintStudioBars(layer, openingCountdown ? lyrics.bars.filter((bar, index) => bar.start !== 0 || index === 0 && style.progressBar.enabled) : lyrics.bars, songPosition);
       if (openingCountdown) paintStudioBars(layer, [openingCountdown], songAt);

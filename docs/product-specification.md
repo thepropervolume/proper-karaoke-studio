@@ -4,12 +4,13 @@
 
 KaraStudio is a desktop authoring tool for creating karaoke tracks from audio stems and timed lyrics. It previews the result with the same lyric renderer used in KaraBooth, then exports a video or a portable TPV kit.
 
-## Prototype 0.20.0
+## Prototype 0.21.0
 
 ### Implemented
 
 - Import multiple local audio files and label each as instrumental, lead, backing, or other; voice names are editable.
 - Preview synchronized stems with independent stem gain and master volume.
+- Assign lyric cues to up to four singers with their own colors and optional names. Cues can overlap in the preview and authored graphics, with one font shared across all singers.
 - Capture line or word starts at the playhead, with undo, redo, and session cancellation. Set individual timing fields from the context menu or split a line into an editable word draft.
 - Shift all lyric cues, a selection, or one line by a shared offset that also moves its word timings. Undo the most recent shift.
 - Scrub, pan, and zoom at the pointer in a resizable waveform. Move a cue to the playhead while retaining word offsets. Transport can skip back 5 seconds or ahead 10 seconds.

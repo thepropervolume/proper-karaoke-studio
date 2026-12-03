@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CdgPlayer, cdgHeight, cdgPacketBytes, cdgPacketsPerSecond, cdgWidth } from '../src/domain/cdg';
-import { CdgEncoder, cdgRgbFrameBytes } from '../src/domain/cdg-encode';
+import { CdgEncoder, cdgRgbFrameBytes, cdgSingerRasterColors } from '../src/domain/cdg-encode';
+import { singerSlots } from '../src/domain/singers';
 
 function packet(instruction: number, payload: number[]) {
   const bytes = Buffer.alloc(cdgPacketBytes);
@@ -141,4 +142,33 @@ test('a tile with both ink colors waits until both drawing packets fit', () => {
   assert.deepEqual(pixel(player, 60, 12), white);
   assert.deepEqual(pixel(player, 61, 12), magenta);
   assert.deepEqual(pixel(player, 62, 12), black);
+});
+
+test('authored four-singer graphics decode all inactive and active palette slots', () => {
+  const singers = [
+    { inactiveColor: '#ffbbbb', activeColor: '#ff0000' },
+    { inactiveColor: '#bbffbb', activeColor: '#00ff00' },
+    { inactiveColor: '#bbbbff', activeColor: '#0000ff' },
+    { inactiveColor: '#bbffff', activeColor: '#00ffff' },
+  ];
+  const encoder = new CdgEncoder(0.08, singers);
+  const raster = new Uint8Array(cdgRgbFrameBytes);
+  const channels = (color: string) => [1, 3, 5].map(at => Number.parseInt(color.slice(at, at + 2), 16));
+  for (const [i, singer] of singerSlots.entries()) {
+    const { inactiveColor, activeColor } = cdgSingerRasterColors(singer);
+    raster.set(channels(inactiveColor), (12 * cdgWidth + 6 + i * 6) * 3);
+    raster.set(channels(activeColor), (12 * cdgWidth + 7 + i * 6) * 3);
+  }
+  encoder.pushFrame(raster);
+  encoder.pushFrame(raster);
+
+  const bytes = encoder.finish();
+  assert.equal(bytes[cdgPacketBytes + 1], 31, 'fourth singer uses the upper CD+G color table');
+  const player = new CdgPlayer(bytes);
+  player.seek(0.079);
+  for (const [i, singer] of singers.entries()) {
+    assert.deepEqual(pixel(player, 6 + i * 6, 12), [...channels(singer.inactiveColor), 255]);
+    assert.deepEqual(pixel(player, 7 + i * 6, 12), [...channels(singer.activeColor), 255]);
+    assert.deepEqual(pixel(player, 8 + i * 6, 12), black);
+  }
 });

@@ -373,12 +373,36 @@ a { color: var(--accent); }
 .sync-scopes { padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
 .manual-sync summary { color: var(--muted); cursor: pointer; font-size: 12px; }
 .manual-sync[open] summary { margin-bottom: 8px; }
-.cue-sheet { min-width: 0; }
+.cue-sheet { min-width: 0; container-type: inline-size; }
 .shift-timings input { width: 88px; }
 .cue-selection { display: grid; justify-items: center; gap: 2px; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 .cue-selection input { margin: 0; accent-color: var(--accent); }
 .cue-selection:has(input:checked) { color: var(--text); }
 .cue-columns, .cue-block { display: grid; grid-template-columns: 31px minmax(0, 1fr) 110px; gap: 6px; align-items: center; }
+.cue-sheet[data-singers] :is(.cue-columns, .cue-block) { grid-template-columns: 31px minmax(0, 1fr) 110px 59px; }
+.singer-settings-head, .singer-settings-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 126px); gap: 6px; align-items: center;
+}
+.singer-settings-head { margin-bottom: 4px; }
+.singer-settings-row + .singer-settings-row { margin-top: 5px; }
+.singer-settings-row input { min-width: 0; padding: 4px 6px; font-size: 12px; }
+.singer-color-controls { gap: 4px; }
+.singer-color-controls input[type="color"] { width: 30px; flex: none; padding: 3px; }
+.singer-color-controls input[type="text"] { width: 100%; font-family: monospace; }
+.singer-color-controls input[aria-invalid="true"] { border-color: var(--danger); }
+.singer-assign-selected { flex-wrap: wrap; }
+.cue-singer-select select { max-width: 100%; }
+.cue-singer-select.compact { min-width: 0; position: relative; }
+.cue-singer-select.compact::before {
+  content: ''; position: absolute; inset-inline-start: 5px; top: 50%; transform: translateY(-50%); pointer-events: none;
+  width: 6px; height: 6px; border-radius: 50%; background: var(--singer-color);
+}
+.cue-singer-select.compact select { width: 100%; min-width: 0; padding: 5px 0 5px 14px; font-size: 12px; }
+@container (max-width: 273px) {
+  .cue-sheet[data-singers] :is(.cue-columns, .cue-block) { grid-template-columns: 31px minmax(0, 1fr) 110px; }
+  .cue-columns > span:nth-child(4) { display: none; }
+  .cue-singer-select.compact { grid-column: 2 / -1; justify-self: end; width: min(100%, 130px); }
+}
 .cue-columns { padding: 0 6px 5px; font-size: 11px; font-weight: 700; }
 .cue-block { padding: 7px 5px; border-top: 1px solid var(--line); }
 .cue-block.active { background: var(--panel-selected); box-shadow: inset 3px 0 var(--accent); }

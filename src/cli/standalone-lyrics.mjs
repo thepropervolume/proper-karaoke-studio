@@ -73,8 +73,8 @@ export async function formatLyricsFile({ lyricsFile, output, formatting, width, 
 
 function getLyricOutput(output, project) {
   const ext = path.extname(output).toLowerCase();
-  const { title, artist, lyrics, durationSeconds } = project;
-  if (ext === '.json') return toLyricsJson(title, artist, durationSeconds, lyrics);
+  const { title, artist, lyrics, durationSeconds, singers } = project;
+  if (ext === '.json') return toLyricsJson(title, artist, durationSeconds, lyrics, singers);
   if (ext === '.srt') return toSrt(lyrics);
   return toLrc(title, artist, lyrics);
 }
@@ -152,6 +152,7 @@ export async function alignLyricsFromFiles({
     ...prior, schema: projectSchema, version: 1, durationSeconds, lyrics, stems: prior?.stems ?? [],
     title: prior?.title ?? (input?.title || path.parse(audioPath).name),
     artist: prior?.artist ?? (input?.artist || ''),
+    ...(input?.singers ? { singers: input.singers } : {}),
   };
   if (section && updated.wordTimingDrafts) {
     const syncedIds = new Set(selected.map(line => line.id));
@@ -173,5 +174,5 @@ export async function alignLyricsFromFiles({
     await writeText(output, getLyricOutput(output, updated), Boolean(force));
     return { ...summary, output };
   }
-  return { ...summary, durationSeconds, lyrics };
+  return { ...summary, durationSeconds, lyrics, ...(updated.singers ? { singers: updated.singers } : {}) };
 }

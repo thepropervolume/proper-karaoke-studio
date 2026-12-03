@@ -151,6 +151,7 @@ async function importLyrics(project, source, mapping) {
     title: imported.title || project.title,
     artist: imported.artist || project.artist,
     lyrics: imported.lines,
+    ...(imported.singers ? { singers: imported.singers } : {}),
   };
 }
 

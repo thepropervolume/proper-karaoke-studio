@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { LyricLine } from '../domain/project';
+import { defaultLyricStyle } from '../domain/lyric-style';
+import { activeSingerCount, getLyricSinger, getStudioSinger, type StudioSinger } from '../domain/singers';
 import { clamp, maxWaveformZoom, panWaveform, waveformZoomSteps, zoomWaveform, type WaveformViewport } from '../domain/waveform-viewport';
 import { StudioIcon } from './StudioIcon';
 
@@ -8,6 +10,8 @@ type Props = {
   duration: number;
   position: number;
   lines: readonly LyricLine[];
+  singers?: readonly StudioSinger[];
+  highlightColor?: string;
   disabled: boolean;
   appearance?: string;
   seek(value: number): void;
@@ -16,8 +20,6 @@ type Props = {
 };
 
 const width = 1024;
-const cueTop = .73;
-const cueHeight = .2;
 const defaultHeight = 108;
 const minHeight = 52;
 const storedHeightKey = 'tpv-studio-waveform-height';
@@ -30,7 +32,8 @@ function savedHeight() {
   return defaultHeight;
 }
 
-export function WaveformTimeline({ overview, duration, position, lines, disabled, seek, moveCue, appearance, onCueSelection }: Props) {
+export function WaveformTimeline({ overview, duration, position, lines, singers, highlightColor = defaultLyricStyle.highlightColor,
+  disabled, seek, moveCue, appearance, onCueSelection }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const resizeStart = useRef<{ pointer: number; y: number; height: number } | null>(null);
   const [viewport, setViewport] = useState<WaveformViewport>({ zoom: 1, offset: 0 });
@@ -45,6 +48,10 @@ export function WaveformTimeline({ overview, duration, position, lines, disabled
   const end = start + span;
   const maximumHeight = Math.max(minHeight, Math.min(350, Math.floor(windowHeight * .43)));
   const drawHeight = clamp(height, minHeight, maximumHeight);
+  const lanes = activeSingerCount(lines, singers);
+  const cueTop = lanes > 1 ? .64 : .73;
+  const cueHeight = lanes > 1 ? .33 : .2;
+  const laneHeight = cueHeight / lanes;
   const xFor = (time: number) => (time - start) / span * width;
   const selectCue = (id: string) => { select(id); onCueSelection?.(id || undefined); };
   const visibleCues = useMemo(() => {
@@ -52,9 +59,11 @@ export function WaveformTimeline({ overview, duration, position, lines, disabled
     return lines.filter(line => line.endSeconds >= start && line.startSeconds < end).map(line => {
       const left = Math.max(0, (line.startSeconds - start) / span * width);
       const right = Math.min(width, (line.endSeconds - start) / span * width);
-      return { id: line.id, left, width: Math.max(right - left - 1, 2) };
+      const singer = getLyricSinger(line);
+      return { id: line.id, left, width: Math.max(right - left - 1, 2), lane: singer - 1,
+        color: getStudioSinger(singer, singers, highlightColor).color };
     });
-  }, [lines, span, start, end]);
+  }, [lines, span, start, end, singers, highlightColor]);
 
   useEffect(() => {
     const resizeWindow = () => setWindowHeight(window.innerHeight);
@@ -109,18 +118,24 @@ export function WaveformTimeline({ overview, duration, position, lines, disabled
     const visibleLast = Math.min(overview.peaks.length, Math.ceil(end / secondsPerPeak));
     for (let index = visibleFirst; index < visibleLast; index++) {
       const x = (index * secondsPerPeak - start) / span * width;
-      const amplitude = Math.min(overview.peaks[index], 1) * drawHeight * .32;
-      context.fillRect(x, drawHeight * .37 - amplitude, Math.max(2, secondsPerPeak / span * width), Math.max(1, amplitude * 2));
+      const amplitude = Math.min(overview.peaks[index], 1) * drawHeight * (lanes > 1 ? .27 : .32);
+      context.fillRect(x, drawHeight * (lanes > 1 ? .32 : .37) - amplitude, Math.max(2, secondsPerPeak / span * width), Math.max(1, amplitude * 2));
     }
     for (const cue of visibleCues) {
-      context.fillStyle = cue.id === selectedId ? accent : color('--waveform-cue', '#405b72');
-      context.fillRect(cue.left, drawHeight * cueTop, cue.width, drawHeight * cueHeight);
+      const top = drawHeight * (cueTop + laneHeight * cue.lane);
+      const height = Math.max(2, drawHeight * laneHeight - (lanes > 1 ? 1 : 0));
+      context.fillStyle = lanes > 1 ? cue.color : cue.id === selectedId ? accent : color('--waveform-cue', '#405b72');
+      context.fillRect(cue.left, top, cue.width, height);
+      if (lanes > 1 && cue.id === selectedId) {
+        context.strokeStyle = color('--text', '#fff');
+        context.strokeRect(cue.left + .5, top + .5, Math.max(1, cue.width - 1), height - 1);
+      }
     }
     if (position >= start && position <= end) {
       context.fillStyle = color('--text', '#fff');
       context.fillRect((position - start) / span * width, 0, 2, drawHeight);
     }
-  }, [appearance, drawHeight, end, overview, position, selectedId, span, start, visibleCues]);
+  }, [appearance, cueTop, drawHeight, end, laneHeight, lanes, overview, position, selectedId, span, start, visibleCues]);
 
   const zoomTo = (value: number) => {
     const cursor = position >= start && position <= end ? (position - start) / span : .5;
@@ -169,7 +184,7 @@ export function WaveformTimeline({ overview, duration, position, lines, disabled
           }
         }}>
           <option value="">Select a lyric cue</option>
-          {lines.map((line, index) => <option key={line.id} value={line.id}>{index + 1}. {line.text.slice(0, 90)}</option>)}
+          {lines.map((line, index) => <option key={line.id} value={line.id}>{index + 1}. {lanes > 1 && getStudioSinger(getLyricSinger(line), singers, highlightColor).name + ' · '}{line.text.slice(0, 90)}</option>)}
         </select>
         <button type="button" disabled={disabled || !cueIsMovable} onClick={() => {
           if (selected) moveCue(selected.id, clamp(position, 0, duration - (selected.endSeconds - selected.startSeconds)));
@@ -206,10 +221,11 @@ export function WaveformTimeline({ overview, duration, position, lines, disabled
       const relativeY = (event.clientY - bounds.top - event.currentTarget.clientTop) / event.currentTarget.clientHeight;
       if (relativeY >= cueTop && relativeY <= cueTop + cueHeight) {
         const x = (event.clientX - bounds.left - event.currentTarget.clientLeft) / event.currentTarget.clientWidth * width;
-        // Match the topmost painted block, including the minimum width for short cues.
+        const lane = Math.min(lanes - 1, Math.floor((relativeY - cueTop) / laneHeight));
+        // Match the topmost painted block in this lane, including its minimum width.
         for (let index = visibleCues.length - 1; index >= 0; index--) {
           const cue = visibleCues[index];
-          if (x >= cue.left && x < cue.left + cue.width) {
+          if (cue.lane === lane && x >= cue.left && x < cue.left + cue.width) {
             selectCue(cue.id);
             break;
           }

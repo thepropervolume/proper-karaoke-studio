@@ -1,11 +1,12 @@
 import type { LyricLine as CoreLyricLine, TimedWord } from '@thepropervolume/karaoke-core';
-import { layoutLyrics, portableLyricFontPath, type LyricStyle } from './lyric-style';
+import { layoutLyrics, portableLyricFontPath, singerLyricColors, type LyricStyle } from './lyric-style';
 import { lyricTextFields, lyricTimingTokens } from './lyric-timing-text';
 import type { WordTimingDrafts } from './manual-timing';
+import { getStudioSinger, singerSlots, type LyricSinger, type StudioSinger } from './singers';
 import { normalizeVideoPresentation, portableVideoPath, type VideoPresentation } from './video-presentation';
 
 export type { TimedWord } from '@thepropervolume/karaoke-core';
-export type LyricLine = CoreLyricLine & { timingText?: string };
+export type LyricLine = CoreLyricLine & { timingText?: string; singer?: LyricSinger };
 
 export type StudioRole = 'instrumental' | 'lead' | 'backing' | 'other';
 export type StudioStem = {
@@ -18,6 +19,7 @@ export type StudioProject = {
   backgroundPath?: string | null; backgroundLoop?: boolean; lyricStyle?: LyricStyle;
   videoPresentation?: VideoPresentation;
   wordTimingDrafts?: WordTimingDrafts;
+  singers?: StudioSinger[];
 };
 
 export function newLyricLines(text: string, duration: number): LyricLine[] {
@@ -153,17 +155,22 @@ export function portableBackgroundPath(source: string): string {
 
 // Adapt editor cues to the Booth canvas renderer so preview and playback share
 // the same drawing path instead of growing a second lyric renderer.
-export function toRenderTiming(lines: readonly LyricLine[], duration: number, style?: LyricStyle) {
-  const { width, height, side, style: palette, entries, bars } = layoutLyrics(lines, duration, style);
+export function toRenderTiming(lines: readonly LyricLine[], duration: number, style?: LyricStyle, singers?: readonly StudioSinger[]) {
+  const { width, height, side, style: palette, entries, bars, multiple } = layoutLyrics(lines, duration, style, 'video', singers);
+  const usedSingers = new Set(entries.map(entry => entry.singer));
+  const tracks = multiple ? singerSlots.filter(slot => usedSingers.has(slot)).map(slot => ({
+    id: slot, caption: getStudioSinger(slot, singers, palette.highlightColor).name, fileIndex: null,
+  })) : [];
   return {
     durationSeconds: Math.max(1, duration), bounds: { x: 0, y: 0, width, height },
-    rightToLeft: false, tracks: [], files: [], countIns: [], bars,
-    pages: entries.map(({ showAt: startSeconds, hideAt: endSeconds, fadeIn, fadeOut, words: syllables, leadInCue, centerY, fontSize }, index) => {
+    rightToLeft: false, tracks, files: [], countIns: [], bars,
+    pages: entries.map(({ showAt: startSeconds, hideAt: endSeconds, fadeIn, fadeOut, words: syllables, leadInCue, centerY, fontSize, singer }, index) => {
       const lineHeight = fontSize / .8;
       return {
         id: index, startSeconds, endSeconds, fadeIn: { startSeconds, durationSeconds: fadeIn },
-        fadeOut: { startSeconds: endSeconds - fadeOut, durationSeconds: fadeOut }, activeColor: palette.highlightColor, inactiveColor: palette.textColor,
-        rightToLeft: false, trackId: null, voice: 'Lead',
+        fadeOut: { startSeconds: endSeconds - fadeOut, durationSeconds: fadeOut },
+        ...singerLyricColors(palette, singer, singers, multiple),
+        rightToLeft: false, trackId: multiple ? singer : null, voice: getStudioSinger(singer, singers, palette.highlightColor).name,
         lines: [{
           id: index, box: { x: side, y: centerY - lineHeight / 2, width: width - side * 2, height: lineHeight }, leadIn: null,
           ...(leadInCue ? { leadInCue } : {}),

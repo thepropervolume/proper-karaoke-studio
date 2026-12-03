@@ -1,4 +1,5 @@
-import type { LyricLine, TimedWord } from '@thepropervolume/karaoke-core';
+import type { LyricLine, TimedWord } from './project';
+import { activeSingerCount, getLyricSinger, getStudioSinger, type LyricSinger, type StudioSinger } from './singers';
 
 // (Windows ascent + descent) / units per em in the three bundled bold faces.
 export const lyricFonts = {
@@ -122,13 +123,68 @@ export function timedBar(style: LyricBarStyle, width: number, height: number, st
   return { start, end, x, y, width: w, height: h, border: Math.min(Math.max(1, Math.round(h * .055)), Math.floor((h - 1) / 2)), style };
 }
 
+export function singerLyricColors(style: Pick<LyricStyle, 'highlightColor' | 'textColor'>, singer: LyricSinger,
+  singers?: readonly StudioSinger[], multiple = (singers?.length ?? 0) > 1 || singer > 1) {
+  const activeColor = getStudioSinger(singer, singers, style.highlightColor).color;
+  if (!multiple) return { activeColor, inactiveColor: style.textColor };
+  // Carry the singer's hue before the sweep starts. The shared text color
+  // lightens the upcoming words enough to distinguish them from sung words.
+  const inactiveColor = '#' + [1, 3, 5].map(offset => {
+    const base = Number.parseInt(style.textColor.slice(offset, offset + 2), 16);
+    const voice = Number.parseInt(activeColor.slice(offset, offset + 2), 16);
+    return Math.round(base * .45 + voice * .55).toString(16).padStart(2, '0');
+  }).join('');
+  return { activeColor, inactiveColor };
+}
+
+function lyricRowPlan(cues: readonly { start: number; end: number }[], rows: number, multiple: boolean) {
+  let count = Math.min(rows, cues.length);
+  let active: number[] = [];
+  if (multiple) {
+    const maximum = Math.min(lyricLineCounts.at(-1)!, cues.length);
+    for (const cue of cues) {
+      if (count >= maximum) break;
+      active = active.filter(end => end > cue.start);
+      active.push(cue.end);
+      count = Math.max(count, active.length);
+    }
+  }
+  const available = Array<number>(count).fill(0);
+  let next = 0;
+  const slots = cues.map((cue, index) => {
+    if (!multiple) return index % count;
+    // Continue cycling through rows, skipping any row that is still being sung.
+    const first = next;
+    for (let offset = 0; offset < count; offset++) {
+      const row = (first + offset) % count;
+      if (available[row] > cue.start) continue;
+      available[row] = cue.end;
+      next = (row + 1) % count;
+      return row;
+    }
+    const row = available.indexOf(Math.min(...available));
+    available[row] = cue.end;
+    next = (row + 1) % count;
+    return row;
+  });
+  const incoming: (number | undefined)[] = [];
+  const swapAt: (number | undefined)[] = [];
+  for (let index = cues.length - 1; index >= 0; index--) {
+    const slot = slots[index];
+    swapAt[index] = incoming[slot];
+    incoming[slot] = cues[index].start;
+  }
+  return { count, slots, swapAt };
+}
+
 /** One timing and geometry plan for Chromium preview and FFmpeg export. */
-export function layoutLyrics(lines: readonly LyricLine[], duration: number, input?: Partial<LyricStyle>, target: 'video' | 'cdg' = 'video') {
+export function layoutLyrics(lines: readonly LyricLine[], duration: number, input?: Partial<LyricStyle>, target: 'video' | 'cdg' = 'video', singers?: readonly StudioSinger[]) {
   const style = normalizeLyricStyle(input);
   const { width, height } = lyricFrames[target];
   const cdg = target === 'cdg';
   const side = cdg ? 14 : Math.round(width * 0.065);
   const rows = style.linesPerScreen;
+  const multiple = activeSingerCount(lines, singers) > 1;
   const endOfVideo = Number.isFinite(duration) && duration > 0 ? duration
     : lines.reduce((last, line) => Number.isFinite(line.endSeconds) ? Math.max(last, line.endSeconds) : last, 1);
   const cues = lines
@@ -145,7 +201,7 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
         cursor = Math.min(end, Math.max(startSeconds, word.endSeconds));
         return { text: style.allCaps ? word.text.toUpperCase() : word.text, startSeconds, endSeconds: cursor };
       });
-      return { start, end, words };
+      return { start, end, words, singer: getLyricSinger(line) };
     })
     .sort((first, second) => first.start - second.start);
   type Phrase = (typeof cues[number] & { showLeadIn: boolean })[];
@@ -179,7 +235,7 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
     // The output clock makes room for negative lyric time when the recording starts on a vocal.
     const normalStart = Math.max(lastPhraseEnd, group[0].start - lyricLeadInSeconds);
     const phraseStart = firstPhrase ? Math.min(normalStart, firstOnset - firstLeadInSeconds) : normalStart;
-    const slotCount = Math.min(rows, group.length);
+    const { count: slotCount, slots, swapAt } = lyricRowPlan(group, rows, multiple);
     const rowHeight = Math.min(Math.round(fontHeight * style.leading / 100), Math.floor((cdg ? height - 36 : height * .90) / slotCount));
     const slotEnds: number[] = [];
     const countdownStart = Math.max(lastPhraseEnd, lastVisibleEnd);
@@ -188,14 +244,14 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
     }
     // Keep each on-screen line in its row. A completed row is reused for the
     // next unsung cue, including when the current lyric wraps to the top.
-    for (const [index, { end, words: timedWords, showLeadIn }] of group.entries()) {
-      const row = index % slotCount;
+    for (const [index, { end, words: timedWords, showLeadIn, singer }] of group.entries()) {
+      const row = slots[index];
       const openingLine = firstPhrase && index === 0;
       const showAt = slotEnds[row] ?? phraseStart;
       const next = group[index + 1];
       const fadeAt = next ? Math.max(end, next.start + (next.end - next.start) / 2) : end;
       // During closely spaced cues, free the row in time for its next sung lyric.
-      const hideAt = Math.min(fadeAt + transition, group[index + slotCount]?.start ?? endOfVideo);
+      const hideAt = Math.min(fadeAt + transition, swapAt[index] ?? endOfVideo);
       if (hideAt <= showAt) continue;
       slotEnds[row] = hideAt;
       lastVisibleEnd = Math.max(lastVisibleEnd, hideAt);
@@ -222,9 +278,9 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
       const leadInCue = showLeadIn && cueEnd < hideAt && cueEnd > cueStart ? {
         startSeconds: cueStart, endSeconds: cueEnd, width: markerWidth, height: Math.round(fontSize * .92), gap, travel, inset,
       } : null;
-      entries.push({ showAt, hideAt, fadeIn, fadeOut, words, leadInCue, centerY: height / 2 + (row - (slotCount - 1) / 2) * rowHeight, fontSize });
+      entries.push({ showAt, hideAt, fadeIn, fadeOut, words, leadInCue, singer, centerY: height / 2 + (row - (slotCount - 1) / 2) * rowHeight, fontSize });
     }
     lastPhraseEnd = group.reduce((latest, cue) => Math.max(latest, cue.end), lastPhraseEnd);
   }
-  return { width, height, side, style, entries, bars };
+  return { width, height, side, style, entries, bars, multiple };
 }

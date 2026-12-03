@@ -9,6 +9,7 @@ import type { StudioShortcuts } from '../domain/studio-shortcuts';
 import type { StudioUpdateMode } from '../domain/desktop-update-preference';
 import type { AlignmentEngine } from '../domain/alignment-engines';
 import type { LyricSyncRepair } from '../domain/lyric-sync-scope';
+import type { StudioSinger } from '../domain/singers';
 declare global {
   type SeparatorAdapter = 'audio-separator' | 'demucs' | 'dango' | 'mvsep' | 'gaudio';
   type PreferenceScope = 'session' | 'default';
@@ -105,7 +106,7 @@ declare global {
     addLyricFont(): Promise<CustomLyricFont | null>;
     registerLyricFont(filePath: string): Promise<CustomLyricFont & { url: string }>;
     readCdg(filePath: string): Promise<Uint8Array>;
-    exportCdg(input: { name: string; cdgPath: string } | { name: string; ass: string; duration: number; ffmpegPath: string; customFontPath?: string }): Promise<string | null>;
+    exportCdg(input: { name: string; cdgPath: string } | { name: string; title: string; artist: string; lyrics: readonly LyricLine[]; duration: number; ffmpegPath: string; lyricStyle?: LyricStyle; singers?: StudioSinger[]; customFontPath?: string }): Promise<string | null>;
     chooseAudioFiles(): Promise<string[]>; chooseImageFile(): Promise<string | null>;
     lookupLyrics(input: { job: string; artist: string; title: string; format: LyricFormatOptions }): Promise<StudioLyricLookup | null>;
     cancelLyricLookup(job: string): Promise<void>;
@@ -117,7 +118,7 @@ declare global {
     timingContextMenu(context: 'field' | 'field-with-split' | { kind: 'cue-line'; split: boolean; sync: boolean; selection: boolean; textEditing: boolean }):
       Promise<'playhead' | 'split-words' | 'sync-cue' | 'sync-selection' | 'sync-to-end' | null>;
     exportKit(input: { name: string; manifest: string; lyrics: Record<string, string>; stems: ExportStem[]; cdgPath?: string | null; backgroundPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation }): Promise<string | null>;
-    exportVideo(input: VideoExportOptions & { name: string; duration: number; artist: string; title: string; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle }): Promise<string | null>;
+    exportVideo(input: VideoExportOptions & { name: string; duration: number; artist: string; title: string; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle; singers?: StudioSinger[] }): Promise<string | null>;
     separate(input: { job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;
     onSeparationProgress(listener: (value: StudioSeparationProgress) => void): () => void;
     alignLyrics(input: { audioPath: string; language: string; lyrics: string[]; range?: { startSeconds: number; endSeconds: number }; repair?: LyricSyncRepair }):

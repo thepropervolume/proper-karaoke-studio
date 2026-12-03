@@ -54,6 +54,8 @@ Project commands use `studio.tpv.json` in the current directory unless you suppl
 
 Projects store nearby and same-Dropbox media as relative references. KaraStudio saves custom fonts from other locations in a sibling project assets folder. Use a TPV kit to package the stems, lyrics, and referenced assets for transfer. Desktop saves and CLI edits check whether someone else changed the project since it was read. If a save reports a newer revision, reopen the project or use **Save As** to keep a separate copy.
 
+KaraStudio lyric JSON carries the singer roster and assignments through `lyrics import`, `export lyrics json`, and `song create`. MP4 and authored CD+G exports use the singers' saved colors.
+
     tpv-karastudio project init --title "Song Title" --artist "Artist Name"
     tpv-karastudio stems add "Original Song.mp3" --role lead
     tpv-karastudio project backdrop "Cover.png"

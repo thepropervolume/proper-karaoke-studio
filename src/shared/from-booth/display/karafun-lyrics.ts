@@ -23,7 +23,7 @@ export function karaFunLyricFrame(timing: KaraFunTiming, position: number): Kara
 
 export type KaraFunLyricsOptions = {
   width?: number; height?: number; pixelRatio?: number; fontFamily?: string;
-  activeColor?: string; inactiveColor?: string; outlineColor?: string; primarySingerColor?: string;
+  activeColor?: string; inactiveColor?: string; outlineColor?: string; primarySingerColor?: string; respectPageColors?: boolean;
 };
 export const KARAFUN_PRIMARY_SINGER_COLOR = '#d5167a';
 
@@ -117,12 +117,12 @@ export function paintKaraFunLyrics(canvas: HTMLCanvasElement, timing: KaraFunTim
   const primaryProviderColor = timing.pages.find(page => primary.has(page) && page.activeColor)?.activeColor?.toLowerCase();
   for (const { page, opacity } of frame.pages) {
     context.globalAlpha = opacity;
-    const activeColor = primary.has(page) ? primaryColor : page.activeColor || options.activeColor || '#0EB7FF';
+    const activeColor = !options.respectPageColors && primary.has(page) ? primaryColor : page.activeColor || options.activeColor || '#0EB7FF';
     for (let index = 0; index < page.lines.length; index++) paintLine(context, page.lines[index], page, index, timing, position, options, activeColor);
   }
   context.globalAlpha = 1;
   for (const { cue, progress } of frame.countIns) {
-    const cueColor = !cue.activeColor || cue.activeColor.toLowerCase() === primaryProviderColor ? primaryColor : cue.activeColor;
+    const cueColor = !cue.activeColor || !options.respectPageColors && cue.activeColor.toLowerCase() === primaryProviderColor ? primaryColor : cue.activeColor;
     const box = cue.box ?? { x: timing.bounds.width * .3, y: timing.bounds.height * .8, width: timing.bounds.width * .4, height: timing.bounds.height * .06 };
     const steps = Math.max(1, Math.min(32, cue.steps || 4)), gap = box.width / steps * .18, stepWidth = box.width / steps;
     for (let index = 0; index < steps; index++) {

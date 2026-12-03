@@ -14,7 +14,7 @@ import cloud from '../main/cloud-separators.cjs';
 import modelLibrary from '../main/model-library.cjs';
 import songSource from '../main/song-source.cjs';
 import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isCloudAlignmentEngine } from '../domain/alignment-engines.ts';
-import { toAss, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats.ts';
+import { toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats.ts';
 import { toPortableKitProject } from '../domain/project.ts';
 import { addProjectStems, loadProject, projectCommand, projectFile, projectRevision, saveProject } from './project-commands.mjs';
 import { alignLyricsFromFiles, formatLyricsFile } from './standalone-lyrics.mjs';
@@ -127,9 +127,9 @@ function positionals(args, count) {
 }
 
 function lyricContents(project, lyrics = project.lyrics) {
-  const { title, artist, durationSeconds } = project;
+  const { title, artist, durationSeconds, singers } = project;
   return {
-    json: toLyricsJson(title, artist, durationSeconds, lyrics),
+    json: toLyricsJson(title, artist, durationSeconds, lyrics, singers),
     lrc: toLrc(title, artist, lyrics),
     srt: toSrt(lyrics),
   };
@@ -177,7 +177,11 @@ async function exportProject(action, args, settings) {
         const duration = project.durationSeconds || shifted.reduce((end, line) => Math.max(end, line.endSeconds), 0);
         await operations.exportCdg({
           duration,
-          ass: toAss(project.title, project.artist, duration, shifted, 'cdg', project.lyricStyle),
+          title: project.title,
+          artist: project.artist,
+          lyrics: shifted,
+          lyricStyle: project.lyricStyle,
+          singers: project.singers,
           customFontPath,
           ffmpegPath: args.options.ffmpeg || settings.ffmpegPath,
         }, destination, overwrite);

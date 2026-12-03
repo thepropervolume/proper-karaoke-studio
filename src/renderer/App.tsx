@@ -9,7 +9,7 @@ import { DEFAULT_SYLLABLE_MARKER } from '../domain/syllable-marker';
 import { suggestLyricSyllables } from '../domain/lyric-syllables';
 import { shiftLyricTimings } from '../domain/shift-lyrics';
 import { separatedStemRole } from '../domain/separated-stem-role';
-import { parseLyricsFile, toAss, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
+import { parseLyricsFile, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
 import { formatLyricText, MAXIMUM_LYRIC_TEXT_BYTES, readLyricVersions, type LyricFormatOptions, type LyricVersion } from '../domain/lyric-format';
 import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-alignment';
 import { alignmentReviewCues, pruneAlignmentReview, reviewAuditionSpan, updateAlignmentReview, type AlignmentReview } from '../domain/alignment-review';
@@ -17,6 +17,7 @@ import { chooseAlignmentStem, isIsolatedAlignmentStem } from '../domain/alignmen
 import { contiguousCueSelection, cueFromPlayhead, type LyricSyncSelection } from '../domain/lyric-sync-scope';
 import { alignmentEngines } from '../domain/alignment-engines';
 import { defaultLyricStyle, lyricFonts, normalizeLyricStyle } from '../domain/lyric-style';
+import { activeSingerCount, getLyricSinger, getStudioSinger, normalizeSingers, singerSlots, type LyricSinger, type StudioSinger } from '../domain/singers';
 import { defaultTitleCard, normalizeVideoPresentation } from '../domain/video-presentation';
 import { defaultVideoExportOptions, maxLyricOffsetMs, normalizeVideoExportOptions, offsetExportLyrics,
   videoQualities, videoResolutions, type VideoExportOptions } from '../domain/video-export-options';
@@ -33,6 +34,7 @@ import { PreferencesDialog, preferenceError, type StudioPreferenceSection } from
 import { StudioUpdateNotice, useStudioUpdates } from './StudioUpdates';
 import { useStudioShortcuts } from './useStudioShortcuts';
 import { LyricAppearance } from './LyricAppearance';
+import { CueSingerSelect, SingersControl } from './SingersControl';
 import { appearanceKey, readAppearance, type Appearance } from './studio-appearance';
 import { paintStudioBars } from './lyric-bars';
 import { BackdropPreview } from './BackdropPreview';
@@ -149,6 +151,12 @@ export function App() {
   const alignmentSources = useMemo(() => stems.filter(stem => stem.path && stem.url), [stems]);
   const alignmentSource = chooseAlignmentStem(alignmentSources, alignmentStemOverride);
   const [lines, setLines] = useState<LyricLine[]>([]);
+  const [singers, setSingers] = useState<StudioSinger[]>([]);
+  const [singersOpen, setSingersOpen] = useState(false);
+  const singerCount = activeSingerCount(lines, singers);
+  const editableSingers = singerCount > 1 && singerCount > singers.length
+    ? singerSlots.slice(0, singerCount).map(slot => getStudioSinger(slot, singers, lyricStyle.highlightColor))
+    : singers;
   const [alignmentReview, setAlignmentReview] = useState<AlignmentReview>(() => new Map());
   const reviewCues = useMemo(() => alignmentReviewCues(lines, alignmentReview), [lines, alignmentReview]);
   const reviewPanelRef = useRef<HTMLElement>(null);
@@ -300,7 +308,7 @@ export function App() {
   useLayoutEffect(() => {
     if (timing) captureBar.current?.focus({ preventScroll: true });
   }, [timing]);
-  const renderTiming = useMemo(() => toRenderTiming(lines, duration, lyricStyle), [lines, duration, lyricStyle]);
+  const renderTiming = useMemo(() => toRenderTiming(lines, duration, lyricStyle, singers), [lines, duration, lyricStyle, singers]);
   const videoPreviewLines = useMemo(() => {
     const offset = Number(lyricOffset);
     return Number.isInteger(offset) && Math.abs(offset) <= maxLyricOffsetMs ? offsetExportLyrics(lines, offset) : lines;
@@ -339,7 +347,7 @@ export function App() {
       if (!layer) return;
       paintKaraFunLyrics(layer, renderTiming, countIn?.position ?? position, {
         fontFamily: '"' + previewFont + '", sans-serif',
-        primarySingerColor: lyricStyle.highlightColor, outlineColor: lyricStyle.outlineColor,
+        respectPageColors: true, outlineColor: lyricStyle.outlineColor,
       });
       paintStudioBars(layer, renderTiming.bars, position);
     };
@@ -404,6 +412,8 @@ export function App() {
     setTitle(project.title);
     setArtist(project.artist);
     setLines(project.lyrics);
+    setSingers(project.singers ?? []);
+    setSingersOpen(false);
     setAlignmentReview(new Map());
     setWordTimingDrafts(project.wordTimingDrafts ?? {});
     setSelectedCueId(undefined);
@@ -858,6 +868,33 @@ export function App() {
       return { ...line, ...patch, startSeconds, endSeconds };
     }));
   };
+  const changeCueSingers = (getSlot: (line: LyricLine) => LyricSinger) => {
+    const next = lines.map(line => {
+      const slot = getSlot(line);
+      if (getLyricSinger(line) === slot) return line;
+      const { singer: _singer, ...cue } = line;
+      return slot === 1 ? cue : { ...cue, singer: slot };
+    });
+    setLines(next);
+    // Singer assignment does not invalidate a timing review.
+    setAlignmentReview(current => current.size
+      ? new Map(lines.flatMap((line, index) => current.get(line.id) === line ? [[line.id, next[index]]] : []))
+      : current);
+  };
+  const changeSingerCount = (count: LyricSinger) => {
+    if (count < singerCount) {
+      const reassigned = lines.filter(line => getLyricSinger(line) > count).length;
+      if (reassigned && !window.confirm('Assign the removed singers’ cues to Singer 1?')) return;
+      if (reassigned) changeCueSingers(line => getLyricSinger(line) > count ? 1 : getLyricSinger(line));
+    }
+    if (count === 1 && editableSingers[0]) {
+      setLyricStyle(current => ({ ...current, highlightColor: editableSingers[0].color }));
+    }
+    setSingers(count === 1 ? [] : singerSlots.slice(0, count).map(slot => getStudioSinger(slot, singers, lyricStyle.highlightColor)));
+  };
+  const assignSinger = (slot: LyricSinger, ids: ReadonlySet<string>) => {
+    changeCueSingers(line => ids.has(line.id) ? slot : getLyricSinger(line));
+  };
   const updateCueText = (line: LyricLine, input: string) => {
     const canonical = canonicalTimingMarker(input, splitMarker);
     let next = editLyricTimingText(line, canonical, 'even');
@@ -986,6 +1023,7 @@ export function App() {
       }
       const imported = parseLyricsFile(file.name, contents);
       setLines(imported.lines);
+      if (imported.singers) setSingers(imported.singers);
       setWordTimingDrafts({});
       setSelectedCueId(undefined);
       if (imported.title) setTitle(imported.title);
@@ -1000,7 +1038,7 @@ export function App() {
     setBusy(true); setError('');
     try {
       const exportedLines = offsetExportLyrics(lines, exportOptions().lyricOffsetMs);
-      const content = format === 'json' ? toLyricsJson(title, artist, duration, exportedLines)
+      const content = format === 'json' ? toLyricsJson(title, artist, duration, exportedLines, singers)
         : format === 'lrc' ? toLrc(title, artist, exportedLines) : toSrt(exportedLines);
       const file = await window.studio.saveText({ name: safeName(title), extension: format, content });
       if (file) setStatus('Saved ' + basename(file) + '.');
@@ -1137,16 +1175,21 @@ export function App() {
   const projectLines = timingSession?.frames[0].lines ?? lines;
   const currentProject = useMemo<StudioProject>(() => {
     const drafts = normalizeWordTimingDrafts(wordTimingDrafts, projectLines);
+    const roster = normalizeSingers(singers, lyricStyle.highlightColor);
     return {
       schema: 'com.thepropervolume.karaoke-studio', version: 1, title, artist, durationSeconds: duration,
-      stems: stems.map(({ file: _file, url: _url, ...stem }) => stem), lyrics: projectLines, importedCdg: cdgPath, backgroundPath: background?.path ?? null,
-      backgroundLoop, lyricStyle, videoPresentation, ...(Object.keys(drafts).length ? { wordTimingDrafts: drafts } : {}),
+      stems: stems.map(({ file: _file, url: _url, ...stem }) => stem),
+      lyrics: projectLines.map(({ id, text, startSeconds, endSeconds, timingText, singer, words }) => (
+        { id, text, startSeconds, endSeconds, timingText, singer, words }
+      )),
+      importedCdg: cdgPath, backgroundPath: background?.path ?? null, backgroundLoop, lyricStyle, videoPresentation,
+      ...(roster.length ? { singers: roster } : {}), ...(Object.keys(drafts).length ? { wordTimingDrafts: drafts } : {}),
     };
-  }, [title, artist, duration, stems, projectLines, cdgPath, background?.path, backgroundLoop, lyricStyle, videoPresentation, wordTimingDrafts]);
+  }, [title, artist, duration, stems, projectLines, cdgPath, background?.path, backgroundLoop, lyricStyle, videoPresentation, wordTimingDrafts, singers]);
   const projectChanged = useMemo(() => openedProject ? openedProject.snapshot !== JSON.stringify(currentProject)
-    : Boolean(stems.length || lines.length || background || cdgPath || title || artist || JSON.stringify(lyricStyle) !== JSON.stringify(freshLyricStyle)
+    : Boolean(stems.length || lines.length || singers.length || background || cdgPath || title || artist || JSON.stringify(lyricStyle) !== JSON.stringify(freshLyricStyle)
       || JSON.stringify(videoPresentation) !== JSON.stringify(normalizeVideoPresentation({ titleCard: freshTitle }))),
-  [openedProject, currentProject, stems.length, lines.length, background, cdgPath, title, artist, lyricStyle, freshLyricStyle, videoPresentation, freshTitle]);
+  [openedProject, currentProject, stems.length, lines.length, singers.length, background, cdgPath, title, artist, lyricStyle, freshLyricStyle, videoPresentation, freshTitle]);
   const pendingLyrics = draftPending ? lyricsDraft : null;
 
   useEffect(() => {
@@ -1215,6 +1258,7 @@ export function App() {
       if (!saved) return;
       setLyricStyle(normalizeLyricStyle(saved.project.lyricStyle));
       setVideoPresentation(normalizeVideoPresentation(saved.project.videoPresentation));
+      setSingers(saved.project.singers ?? []);
       setOpenedProject({ file: saved.file, revision: saved.revision, snapshot: JSON.stringify(saved.project) });
       setStatus('Saved ' + basename(saved.file) + '.');
       return { file: saved.file, revision: saved.revision };
@@ -1234,7 +1278,7 @@ export function App() {
       const kitProject = toPortableKitProject(currentProject);
       const saved = await window.studio.exportKit({
         name: safeName(title), manifest: JSON.stringify(kitProject, null, 2),
-        lyrics: { 'lyrics.json': toLyricsJson(title, artist, duration, lines), 'lyrics.enhanced.lrc': toLrc(title, artist, lines), 'lyrics.srt': toSrt(lines) },
+        lyrics: { 'lyrics.json': toLyricsJson(title, artist, duration, lines, singers), 'lyrics.enhanced.lrc': toLrc(title, artist, lines), 'lyrics.srt': toSrt(lines) },
         stems: stems.map(stem => ({ path: stem.path, name: stem.name, role: stem.role, voice: stem.voice, volume: stem.volume })),
         cdgPath, backgroundPath: background?.path, customFontPath, videoPresentation,
       });
@@ -1264,7 +1308,7 @@ export function App() {
         backgroundPath: background?.path, backgroundLoop, backgroundColor: lyricStyle.backgroundColor, customFontPath,
         cdgPath: lines.length ? null : cdgPath,
         stems: stems.map(stem => ({ path: stem.path, name: stem.name, role: stem.role, voice: stem.voice, volume: stem.volume })),
-        lyrics: lines, lyricStyle, videoPresentation,
+        lyrics: lines, lyricStyle, singers, videoPresentation,
       });
       if (saved) setStatus('Rendered video: ' + saved.split(/[\\/]/).at(-1) + '.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); setStatus('Video export failed.'); }
@@ -1279,7 +1323,7 @@ export function App() {
       const exportedLines = original ? lines : offsetExportLyrics(lines, exportOptions().lyricOffsetMs);
       const exportDuration = duration || exportedLines.reduce((end, line) => Math.max(end, line.endSeconds), 0);
       const saved = await window.studio.exportCdg(original && cdgPath ? { name, cdgPath }
-        : { name, duration: exportDuration, ass: toAss(title, artist, exportDuration, exportedLines, 'cdg', lyricStyle),
+        : { name, title, artist, duration: exportDuration, lyrics: exportedLines, lyricStyle, singers,
           customFontPath, ffmpegPath: settings.ffmpegPath });
       if (saved) setStatus('Exported CD+G graphics: ' + basename(saved) + '.');
     } catch (cause) { setError(preferenceError(cause)); }
@@ -1406,6 +1450,9 @@ export function App() {
     if (!extend || anchor < 0) cueSelectionAnchor.current = id;
   }
   const splitSelectedCue = () => { if (selectedCue) splitCue(selectedCue.id); };
+  const multipleSingers = singerCount > 1;
+  const showCueSelection = syncSectionOpen || shiftOpen && shiftScope === 'selection' || singersOpen && multipleSingers;
+  const selectedSingerCueCount = singersOpen && multipleSingers ? lines.filter(line => cueSelection.has(line.id)).length : 0;
   const projectTitle = title.trim() || 'Untitled Project';
   const fileName = openedProject ? basename(openedProject.file) : undefined;
   const projectActionsDisabled = busy || timing;
@@ -1565,6 +1612,9 @@ export function App() {
             <div><div className="eyebrow">Lyric Editor</div><h2>Cue Sheet</h2></div>
             <span className="summary-pill">{lines.length} {lines.length === 1 ? 'cue' : 'cues'}</span>
           </div>
+          <SingersControl singers={editableSingers} open={singersOpen} setOpen={setSingersOpen} disabled={busy || timing}
+            setCount={changeSingerCount} selectedCount={selectedSingerCueCount} assign={slot => assignSinger(slot, cueSelection)}
+            update={(slot, patch) => setSingers(editableSingers.map((singer, index) => index + 1 === slot ? { ...singer, ...patch } : singer))} />
           {reviewCues.length > 0 && <section ref={reviewPanelRef} className="sync-review" aria-label="AI Sync timing review">
             <div className="row spaced">
               <strong>Timing Review</strong>
@@ -1690,8 +1740,8 @@ export function App() {
             </div>}
             <small className="muted">AI Sync engine · {aligner.label}</small>
           </div>
-          {lines.length > 0 ? <div className="cue-sheet">
-            <div className="cue-columns muted" aria-hidden="true"><span>Cue</span><span>Lyrics</span><span>Start / End</span></div>
+          {lines.length > 0 ? <div className="cue-sheet" data-singers={multipleSingers || undefined}>
+            <div className="cue-columns muted" aria-hidden="true"><span>Cue</span><span>Lyrics</span><span>Start / End</span>{multipleSingers && <span>Singer</span>}</div>
             {lines.map((line, index) => {
               const needsReview = alignmentReview.get(line.id) === line;
               const draft = Object.hasOwn(wordTimingDrafts, line.id) ? wordTimingDrafts[line.id] : undefined;
@@ -1708,6 +1758,7 @@ export function App() {
                 data-review={needsReview || undefined} data-selected={selectedCue?.id === line.id}
                 key={line.id} onFocusCapture={selectCue} onClick={selectCue}
                 onContextMenu={event => {
+                  if (event.target instanceof Element && event.target.closest('select')) return;
                   const input = event.target instanceof HTMLInputElement ? event.target : null;
                   const textEditing = input?.classList.contains('cue-text') === true;
                   if ((!split && !canSyncLyrics) || input && !textEditing) return;
@@ -1721,7 +1772,7 @@ export function App() {
                       if (action === 'sync-to-end') syncCueToEnd(index);
                     }).catch(cause => setError(preferenceError(cause)));
                 }}>
-                {syncSectionOpen || shiftOpen && shiftScope === 'selection'
+                {showCueSelection
                   ? <label className="cue-selection">
                     <input type="checkbox" aria-label={'Select cue ' + (index + 1)} checked={cueSelection.has(line.id)}
                       disabled={busy || timing} onChange={() => {}} onClick={event => selectCueRange(line.id, event.shiftKey)} />
@@ -1740,6 +1791,8 @@ export function App() {
                     onChange={event => updateLine(line.id, { [field]: event.target.valueAsNumber })}
                     onContextMenu={event => void timingFieldMenu(event, time => updateLine(line.id, { [field]: time }), split)} />)}
                 </div>
+                {multipleSingers && <CueSingerSelect singers={editableSingers} value={getLyricSinger(line)} compact
+                  label={'Singer for cue ' + (index + 1)} disabled={busy || timing} change={slot => assignSinger(slot, new Set([line.id]))} />}
                 {needsReview && <div className="cue-review-actions toolbar">
                   <span className="cue-review-badge">Check timing</span>
                   <button type="button" aria-label={auditionedCueId === line.id ? `Stop listening to cue ${index + 1}` : `Listen to cue ${index + 1}`}
@@ -1827,7 +1880,7 @@ export function App() {
 
       <section className="transport" aria-label="Playback and timeline">
         {separationProgress && <StemSeparationProgress job={separationProgress} />}
-        {waveform && <WaveformTimeline overview={waveform} duration={previewDuration} position={position} lines={lines}
+        {waveform && <WaveformTimeline overview={waveform} duration={previewDuration} position={position} lines={lines} singers={singers} highlightColor={lyricStyle.highlightColor}
           disabled={busy || timing} seek={seek} moveCue={moveCue} onCueSelection={revealTimelineCue} appearance={appearance.theme + ':' + appearance.accent} />}
         {timingSession && <div ref={captureBar} className="capture-bar row" role="group" aria-label="Manual lyric timing" tabIndex={-1}>
           <span className="status-dot live" aria-hidden="true" />
@@ -1892,13 +1945,14 @@ export function App() {
     {videoPresentationOpen && <VideoPresentationDialog value={videoPresentation} change={setVideoPresentation} titleDefault={setFreshTitle}
       pick={choosePresentationAsset} close={() => setVideoPresentationOpen(false)} songTitle={title} artist={artist}
       missing={projectFileIssues.some(issue => ['logo', 'openingAnimation', 'closingAnimation', 'titleBackground', 'footerFont'].includes(issue.kind))}
-      preview={<VideoPreview value={videoPresentation} lines={videoPreviewLines} duration={previewDuration} stems={stems} volume={volume} title={title} artist={artist}
+      preview={<VideoPreview value={videoPresentation} lines={videoPreviewLines} duration={previewDuration} stems={stems} volume={volume} title={title} artist={artist} singers={singers}
         style={lyricStyle} font={previewFont} footerCustomFamily={footerPreviewFont.family} backdrop={background?.url ? background : null} loop={backgroundLoop} cdg={cdgPlayer}
         assets={{ logo: presentationLogo?.url, openingAnimation: openingAnimation?.url, closingAnimation: closingAnimation?.url,
           titleBackground: titleBackground?.url ? { url: titleBackground.url, motion: titleBackground.motion === true } : undefined }} />} />}
     {projectFilesOpen && <ProjectFilesDialog issues={projectFileIssues} busy={projectSwitchDisabled} error={projectFilesError}
       close={() => setProjectFilesOpen(false)} locate={issue => void locateProjectFile(issue)} />}
     {lyricAppearanceOpen && <LyricAppearance value={lyricStyle} change={setLyricStyle} onDefaultSaved={setFreshLyricStyle} close={() => setLyricAppearanceOpen(false)}
+      showHighlight={!editableSingers.length}
       backdrop={background?.path} busy={busy} chooseBackdrop={() => void chooseBackground()}
       clearBackdrop={() => { setBackground(null); setBackgroundLoop(true); }} />}
     {voiceRecorderOpen && <VoiceRecorder title={title} roles={roles} onSaved={addVoiceRecording} onClose={() => setVoiceRecorderOpen(false)} />}

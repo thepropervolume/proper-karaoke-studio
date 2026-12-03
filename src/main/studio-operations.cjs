@@ -10,7 +10,7 @@ const yazl = require('yazl');
 const { CdgPlayer, cdgByteLimit, cdgHeight, cdgPacketBytes, cdgWidth } = require('../domain/cdg.ts');
 const { CdgEncoder, cdgExportFrameRate, cdgRgbFrameBytes } = require('../domain/cdg-encode.ts');
 const { portableBackgroundPath } = require('../domain/project.ts');
-const { toAss, toTitleAss, toTitleFooterAss } = require('../domain/lyrics-formats.ts');
+const { cdgLyricColors, toAss, toTitleAss, toTitleFooterAss } = require('../domain/lyrics-formats.ts');
 const { normalizeVideoPresentation, portableVideoPath, TITLE_BACKGROUND_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS, VIDEO_LOGO_EXTENSIONS, videoCountdownBar, videoPresentationAssets } = require('../domain/video-presentation.ts');
 const { appendVideoPresentation, backdropInput, readVideoPresentation, decimal } = require('./video-export.cjs');
 const { normalizeVideoExportOptions, offsetExportLyrics, videoResolutions, videoQualities } = require('../domain/video-export-options.ts');
@@ -242,8 +242,8 @@ async function stageLyricFonts(directory, customFontPath, customDirectory = 'fon
   throw new Error('KaraStudio’s lyric fonts could not be found. Reinstall the app and try again.');
 }
 
-async function rasterizeCdg(ass, duration, ffmpeg, customFontPath) {
-  const encoder = new CdgEncoder(duration);
+async function rasterizeCdg(ass, duration, ffmpeg, customFontPath, singers) {
+  const encoder = new CdgEncoder(duration, singers);
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tpv-studio-cdg-'));
   try {
     await fs.writeFile(path.join(directory, 'lyrics.ass'), text(ass, 'subtitle data', 8 * 1024 * 1024), 'utf8');
@@ -290,8 +290,17 @@ async function rasterizeCdg(ass, duration, ffmpeg, customFontPath) {
 }
 
 async function exportCdg(input, destination, overwrite = true) {
-  const bytes = input.cdgPath ? await readCdg(input.cdgPath)
-    : await rasterizeCdg(input.ass, input.duration, text(input.ffmpegPath, 'FFmpeg executable', 4096).trim() || 'ffmpeg', input.customFontPath);
+  if (input.cdgPath) {
+    const bytes = await readCdg(input.cdgPath);
+    return writeOutput(destination, overwrite, file => fs.writeFile(file, bytes));
+  }
+  const singers = Array.isArray(input.singers) ? input.singers : undefined;
+  const lyrics = Array.isArray(input.lyrics) ? input.lyrics : null;
+  const style = normalizeLyricStyle(input.lyricStyle);
+  const ass = lyrics ? toAss(text(input.title, 'song title', 300), text(input.artist, 'song artist', 300),
+    input.duration, lyrics, 'cdg', style, undefined, singers) : input.ass;
+  const ffmpeg = text(input.ffmpegPath, 'FFmpeg executable', 4096).trim() || 'ffmpeg';
+  const bytes = await rasterizeCdg(ass, input.duration, ffmpeg, input.customFontPath, lyrics ? cdgLyricColors(lyrics, style, singers) : undefined);
   return writeOutput(destination, overwrite, file => fs.writeFile(file, bytes));
 }
 
@@ -417,7 +426,7 @@ async function exportVideo(input, destination, overwrite = true) {
     } else {
       const ass = lyrics ? toAss(title, artist, duration, lyrics, 'video', renderedStyle, {
         offset: timeline.audioStart, openingCountdown: videoCountdownBar(timeline, renderedStyle), fontSizeScale,
-      }) : input.ass;
+      }, Array.isArray(input.singers) ? input.singers : undefined) : input.ass;
       await fs.writeFile(assPath, text(ass, 'subtitle data', 8 * 1024 * 1024), 'utf8');
       base = backdropInput(args, frame, { ...backdrop, length: duration });
     }

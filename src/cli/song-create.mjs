@@ -14,13 +14,13 @@ export async function renderProjectVideo(project, videoOptions, ffmpegPath, dest
     title: project.title, artist: project.artist, duration: project.durationSeconds, stems: project.stems,
     backgroundPath: project.backgroundPath, backgroundLoop: project.backgroundLoop, backgroundColor: project.lyricStyle?.backgroundColor,
     cdgPath: project.lyrics.length ? null : project.importedCdg,
-    ffmpegPath, lyrics: project.lyrics, lyricStyle: project.lyricStyle, videoPresentation: project.videoPresentation,
+    ffmpegPath, lyrics: project.lyrics, lyricStyle: project.lyricStyle, singers: project.singers, videoPresentation: project.videoPresentation,
   }, destination, overwrite);
 }
 
 export async function createSong(request, { acquire, separate, align, styleProject, progress, render = renderProjectVideo }) {
   const { directory, title, artist, audio, lyricFile, timing, videoOptions, ffmpegPath, alignSource, backingVolume } = request;
-  const { lines } = await suppliedLyrics(lyricFile, timing === 'keep');
+  const { lines, singers } = await suppliedLyrics(lyricFile, timing === 'keep');
   if (!lines.length || lines.some(line => !line.text.trim())) throw new Error('Provide a lyric file with nonempty lyric lines.');
   if (timing === 'keep' && !lines.some(line => line.endSeconds > line.startSeconds))
     throw new Error('The lyric file does not contain usable timings. Choose --timing align.');
@@ -28,7 +28,8 @@ export async function createSong(request, { acquire, separate, align, styleProje
       || Buffer.byteLength(JSON.stringify(lines.map(line => line.text))) > 256 * 1024))
     throw new Error('Provide up to 500 nonempty lyric lines (maximum 256 KB total).');
   const project = await styleProject({ schema: projectSchema, version: 1, durationSeconds: 0, title, artist,
-    lyrics: lines, stems: [], backgroundPath: request.backgroundPath, backgroundLoop: request.backgroundLoop });
+    lyrics: lines, stems: [], backgroundPath: request.backgroundPath, backgroundLoop: request.backgroundLoop,
+    ...(singers ? { singers } : {}) });
   const input = audio && await operations.localFile(audio, operations.AUDIO_EXTENSIONS);
   await mkdir(path.dirname(directory), { recursive: true });
   // Reserve a fresh directory before expensive jobs. Never replace an earlier production.

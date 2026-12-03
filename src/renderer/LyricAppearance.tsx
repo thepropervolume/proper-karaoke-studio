@@ -81,10 +81,10 @@ function BarControls<Style extends LyricBarStyle>({ title, description, value, d
   </details>;
 }
 
-export function LyricAppearance({ value, change, close, backdrop, chooseBackdrop, clearBackdrop, busy, onDefaultSaved }: {
+export function LyricAppearance({ value, change, close, backdrop, chooseBackdrop, clearBackdrop, busy, onDefaultSaved, showHighlight = true }: {
   value: LyricStyle; change(next: LyricStyle): void; close(): void;
   backdrop?: string; chooseBackdrop(): void; clearBackdrop(): void; busy: boolean;
-  onDefaultSaved(value: LyricStyle): void;
+  onDefaultSaved(value: LyricStyle): void; showHighlight?: boolean;
 }) {
   const [fonts, setFonts] = useState<CustomLyricFont[]>([]);
   const [fontBusy, setFontBusy] = useState(false);
@@ -138,7 +138,7 @@ export function LyricAppearance({ value, change, close, backdrop, chooseBackdrop
         <button type="button" className="field-reset" aria-label="Reset All Caps" onClick={() => change({ ...value, allCaps: defaultLyricStyle.allCaps })}>Reset</button>
       </div>
       <div className="preferences-fields">
-        {palette.map(([key, label, hint]) => <ColorControl key={key} label={label} hint={hint} value={value[key]}
+        {palette.filter(([key]) => showHighlight || key !== 'highlightColor').map(([key, label, hint]) => <ColorControl key={key} label={label} hint={hint} value={value[key]}
           change={color => change({ ...value, [key]: color })} reset={() => change({ ...value, [key]: defaultLyricStyle[key] })} />)}
       </div>
       <div className="settings-group">

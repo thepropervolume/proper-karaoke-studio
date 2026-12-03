@@ -4,6 +4,7 @@ import { basename, dirname, resolve } from 'node:path';
 import { normalizeLyricStyle } from './lyric-style.ts';
 import { normalizeWordTimingDrafts } from './manual-timing.ts';
 import { savedLyricTimingText } from './lyric-timing-text.ts';
+import { normalizeSinger, normalizeSingers } from './singers.ts';
 import { normalizeVideoPresentation } from './video-presentation.ts';
 import { projectMediaPath, resolveProjectMedia } from './project-media.mjs';
 import { portableProjectMedia } from './project-portability.mjs';
@@ -86,16 +87,19 @@ export function validateProject(input, projectPath) {
     const label = `Lyric line ${index + 1}`;
     const fields = cue(line, label);
     const timingText = savedLyricTimingText(fields.text, line.timingText);
+    const singer = normalizeSinger(line.singer);
     if (!Array.isArray(line.words)) throw new Error(`${label} is missing its word timings array.`);
     return {
       id: string(line.id, `${label} ID`),
       ...fields,
       ...(timingText === undefined ? {} : { timingText }),
+      ...(singer === undefined ? {} : { singer }),
       words: line.words.map((word, wordIndex) => cue(word, `${label}, word ${wordIndex + 1}`)),
     };
   });
   const wordTimingDrafts = normalizeWordTimingDrafts(value.wordTimingDrafts, lyrics);
   const lyricStyle = normalizeLyricStyle(value.lyricStyle);
+  const singers = normalizeSingers(value.singers, lyricStyle.highlightColor);
   if (lyricStyle.customFont) lyricStyle.customFont.path = mediaPath(lyricStyle.customFont.path, 'Lyric font');
   const videoPresentation = normalizeVideoPresentation(value.videoPresentation);
   for (const kind of ['logo', 'openingAnimation', 'closingAnimation']) {
@@ -118,6 +122,7 @@ export function validateProject(input, projectPath) {
     backgroundLoop: value.backgroundLoop !== false,
     lyricStyle,
     videoPresentation,
+    ...(singers.length ? { singers } : {}),
     ...(Object.keys(wordTimingDrafts).length ? { wordTimingDrafts } : {}),
   };
 }

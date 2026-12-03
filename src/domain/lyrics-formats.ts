@@ -1,7 +1,9 @@
 import { parseLrc, parseSrt, toLrc as writeLrc, toSrt as writeSrt } from '@thepropervolume/karaoke-core';
 import type { LyricLine, TimedWord } from './project';
-import { layoutLyrics, lyricFontFamily, lyricFonts, normalizeLyricStyle, type LyricBar, type LyricStyle } from './lyric-style';
+import { cdgSingerRasterColors } from './cdg-encode';
+import { layoutLyrics, lyricFontFamily, lyricFonts, normalizeLyricStyle, singerLyricColors, type LyricBar, type LyricStyle } from './lyric-style';
 import { savedLyricTimingText } from './lyric-timing-text';
+import { activeSingerCount, getStudioSinger, normalizeSinger, normalizeSingers, singerSlots, type StudioSinger } from './singers';
 import { titleCardLayout, type TitleCardStyle } from './video-presentation';
 
 export { parseLrc, parseSrt, parseStamp } from '@thepropervolume/karaoke-core';
@@ -11,7 +13,7 @@ const asLine = (text: string, startSeconds: number, endSeconds: number, words: T
   id: crypto.randomUUID(), text, startSeconds, endSeconds, words,
 });
 
-export function parseLyricsFile(name: string, content: string): { title?: string; artist?: string; lines: LyricLine[] } {
+export function parseLyricsFile(name: string, content: string): { title?: string; artist?: string; lines: LyricLine[]; singers?: StudioSinger[] } {
   const extension = name.toLowerCase().split('.').at(-1);
   if (extension === 'lrc' || extension === 'elrc') return parseLrc(content);
   if (extension === 'srt') return { lines: parseSrt(content) };
@@ -20,13 +22,20 @@ export function parseLyricsFile(name: string, content: string): { title?: string
     if (!value || value.schema !== 'com.thepropervolume.karaoke-studio' || value.version !== 1 || !Array.isArray(value.lyrics))
       throw new Error('This is not a supported KaraStudio lyrics JSON file.');
     const lines = value.lyrics.map((line: any) => {
-      if (typeof line.text !== 'string' || !Number.isFinite(line.startSeconds) || !Number.isFinite(line.endSeconds))
+      if (typeof line?.text !== 'string' || !Number.isFinite(line.startSeconds) || !Number.isFinite(line.endSeconds))
         throw new Error('The JSON file contains an invalid lyric line.');
       const cue = asLine(line.text, line.startSeconds, line.endSeconds, Array.isArray(line.words) ? line.words : []);
       const timingText = savedLyricTimingText(cue.text, line.timingText);
-      return timingText === undefined ? cue : { ...cue, timingText };
+      const singer = normalizeSinger(line.singer);
+      return { ...cue, ...(timingText === undefined ? {} : { timingText }), ...(singer === undefined ? {} : { singer }) };
     });
-    return { title: typeof value.title === 'string' ? value.title : undefined, artist: typeof value.artist === 'string' ? value.artist : undefined, lines };
+    const singers = normalizeSingers(value.singers, normalizeLyricStyle(value.lyricStyle).highlightColor);
+    return {
+      title: typeof value.title === 'string' ? value.title : undefined,
+      artist: typeof value.artist === 'string' ? value.artist : undefined,
+      lines,
+      ...(singers.length ? { singers } : {}),
+    };
   }
   throw new Error('Choose a TPV lyrics JSON, Enhanced LRC, or SRT file.');
 }
@@ -49,8 +58,11 @@ export function toSrt(lines: readonly LyricLine[]): string {
     return { ...line, startSeconds, endSeconds: Math.max(startSeconds, line.endSeconds) };
   }));
 }
-export function toLyricsJson(title: string, artist: string, durationSeconds: number, lines: readonly LyricLine[]): string {
-  return JSON.stringify({ schema: 'com.thepropervolume.karaoke-studio', version: 1, title, artist, durationSeconds, lyrics: lines }, null, 2) + '\n';
+export function toLyricsJson(title: string, artist: string, durationSeconds: number, lines: readonly LyricLine[], singers?: readonly StudioSinger[]): string {
+  return JSON.stringify({
+    schema: 'com.thepropervolume.karaoke-studio', version: 1, title, artist, durationSeconds, lyrics: lines,
+    ...(singers?.length ? { singers } : {}),
+  }, null, 2) + '\n';
 }
 
 const escapeAss = (value: string) => value.replace(/\\/g, '\\\\').replace(/{/g, '\\{').replace(/}/g, '\\}').replace(/\r\n?|\n/g, '\\N');
@@ -96,9 +108,24 @@ export function toTitleFooterAss(card: TitleCardStyle, appearance: LyricStyle, f
 }
 
 type AssVideoTiming = { offset: number; openingCountdown: LyricBar | null; fontSizeScale?: number };
+
+function exportSingers(lines: readonly LyricLine[], style: LyricStyle, configured?: readonly StudioSinger[]) {
+  const count = activeSingerCount(lines, configured);
+  if (!configured?.length && count === 1) return;
+  return singerSlots.slice(0, count)
+    .map(singer => getStudioSinger(singer, configured, style.highlightColor));
+}
+
+export function cdgLyricColors(lines: readonly LyricLine[], appearance?: LyricStyle, configured?: readonly StudioSinger[]) {
+  const style = normalizeLyricStyle(appearance);
+  const singers = exportSingers(lines, style, configured);
+  return singers?.map((_, index) => singerLyricColors(style, singerSlots[index], singers));
+}
+
 export function toAss(title: string, artist: string, duration: number, lines: readonly LyricLine[], target: 'video' | 'cdg' = 'video',
-  appearance?: LyricStyle, presentation?: AssVideoTiming): string {
-  const { width, height, style, entries, bars } = layoutLyrics(lines, duration, appearance, target);
+  appearance?: LyricStyle, presentation?: AssVideoTiming, configuredSingers?: readonly StudioSinger[]): string {
+  const { width, height, style, entries, bars, multiple } = layoutLyrics(lines, duration, appearance, target, configuredSingers);
+  const singers = exportSingers(lines, style, configuredSingers);
   const cdg = target === 'cdg';
   const resolution = 'PlayResX: ' + width + '\nPlayResY: ' + height + '\nScaledBorderAndShadow: yes\nWrapStyle: 2';
   // libass uses the secondary color before a karaoke syllable's time.
@@ -110,10 +137,12 @@ export function toAss(title: string, artist: string, duration: number, lines: re
   const header = '[Script Info]\nTitle: ' + escapeAss(title) + ' - ' + escapeAss(artist) + '\nScriptType: v4.00+\n' + resolution + '\n\n' +
     assStyles + styleLine + assEvents;
   const offset = presentation?.offset ?? Math.max(0, -(entries[0]?.showAt ?? 0));
-  const events = entries.map(({ showAt, hideAt, fadeIn, fadeOut, words, centerY, fontSize }) => {
+  const events = entries.map(({ showAt, hideAt, fadeIn, fadeOut, words, centerY, fontSize, singer }) => {
     const border = cdg ? 0 : Math.max(.5, fontSize * .0425).toFixed(2);
     const size = assFontSize(fontSize, cdg ? undefined : presentation?.fontSizeScale);
-    const position = '{\\an5\\pos(' + width / 2 + ',' + centerY + ')\\fs' + size + '\\bord' + border + '}';
+    const colors = singers ? cdg ? cdgSingerRasterColors(singer) : singerLyricColors(style, singer, singers, multiple) : null;
+    const ink = colors ? '\\1c&H' + bgr(colors.activeColor) + '&\\2c&H' + bgr(colors.inactiveColor) + '&' : '';
+    const position = '{\\an5\\pos(' + width / 2 + ',' + centerY + ')\\fs' + size + '\\bord' + border + ink + '}';
     const cueStart = assCentiseconds(showAt + offset);
     const lyrics = words.map(word => {
       // Round on the output clock so the cursor ends on the same tick as the first sweep.
@@ -124,7 +153,7 @@ export function toAss(title: string, artist: string, duration: number, lines: re
     const fade = cdg ? '' : '{\\fad(' + Math.round(fadeIn * 1000) + ',' + Math.round(fadeOut * 1000) + ')}';
     return assDialogue(0, showAt + offset, hideAt + offset, position + fade + lyrics);
   });
-  for (const { leadInCue, centerY, words, fontSize } of entries) {
+  for (const { leadInCue, centerY, words, fontSize, singer } of entries) {
     if (cdg || !leadInCue) continue;
     const { width: pill, height, gap, travel, startSeconds, endSeconds } = leadInCue;
     const radius = pill / 2, control = Math.round(radius * .5523 * 10) / 10;
@@ -138,8 +167,9 @@ export function toAss(title: string, artist: string, duration: number, lines: re
       + ` l ${pill} ${bottom} b ${pill} ${bottom + control} ${far} ${height} ${radius} ${height} ${near} ${height} 0 ${bottom + control} 0 ${bottom} l 0 ${radius}`
       + ` m ${advance} 1 l ${advance} 2 ${advance} 1`;
     const border = Math.max(.5, pill * .1).toFixed(2);
+    const { activeColor } = singerLyricColors(style, singer, singers, multiple);
     const marker = `{\\an5\\move(${x - travel},${y},${x},${y})\\fs${size}\\bord${border}\\shad0`
-      + `\\1c&H${bgr(style.highlightColor)}&\\3c&H${bgr(style.outlineColor)}&\\p1}${path}`
+      + `\\1c&H${bgr(activeColor)}&\\3c&H${bgr(style.outlineColor)}&\\p1}${path}`
       + '{\\p0\\alpha&HFF&}' + escapeAss(words.map(word => word.text).join(''));
     events.push(assDialogue(1, startSeconds + offset, endSeconds + offset, marker));
   }

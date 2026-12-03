@@ -1,5 +1,10 @@
 # What’s New in KaraStudio
 
+## 0.21.0
+
+- Assign lyric cues to up to four singers. Each singer has a color and optional name, and everyone shares one lyric font.
+- See each singer's cues on the waveform and in the singer preview. Overlapping cues let singers sing together. MP4 and authored CD+G exports preserve singer colors.
+
 ## 0.20.0
 
 - Open projects moved between Windows, Linux, and macOS. KaraStudio reconnects files inside a matching Dropbox folder and restores cached fonts by exact file hash.
