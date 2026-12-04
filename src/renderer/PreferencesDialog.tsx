@@ -157,12 +157,12 @@ export function PreferencesDialog({ settings, section, setSection, updates, shor
   const modelReset = adapter === saved.separatorAdapter ? saved.separatorModel : separatorModels[adapter][0].id;
   const backingChoices = library?.models.filter(model => model.purpose === 'backing') ?? [];
   const saveControl = <SplitAction emphasized upward disabled={saving} menuLabel="Show settings save options" primary={{
-    label: 'Save Session Settings',
-    help: 'Apply these changes now, until KaraStudio closes. Your startup defaults stay the same.',
+    label: 'Save Preferences',
+    help: 'Use these settings now and next time you open KaraStudio. Individual resets still use your saved defaults.',
     run: () => void save('session'),
   }} alternatives={[{
     label: 'Save as Default Settings',
-    help: 'Apply these changes now and load them automatically each time KaraStudio starts.',
+    help: 'Save these preferences and use them as the values for individual resets.',
     run: () => void save('default'),
   }]} />;
 

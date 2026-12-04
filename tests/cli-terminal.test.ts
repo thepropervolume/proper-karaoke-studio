@@ -16,7 +16,8 @@ buildSync({
   bundle: true,
   platform: 'node',
   target: 'node24',
-  define: { __STUDIO_BUILD_INFO__: JSON.stringify({ commit: 'abc123', buildDate: '2026-12-02T17:00:00Z' }) },
+  loader: { '.wasm': 'binary' },
+  define: { __STUDIO_EMBED_WASM__: 'true', __STUDIO_BUILD_INFO__: JSON.stringify({ commit: 'abc123', buildDate: '2026-12-02T17:00:00Z' }) },
 });
 after(() => rmSync(work, { recursive: true, force: true }));
 

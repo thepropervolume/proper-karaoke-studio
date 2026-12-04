@@ -4,7 +4,7 @@
 
 KaraStudio is a desktop authoring tool for creating karaoke tracks from audio stems and timed lyrics. It previews the result with the same lyric renderer used in KaraBooth, then exports a video or a portable TPV kit.
 
-## Prototype 0.21.0
+## Prototype 0.22.0
 
 ### Implemented
 
@@ -19,6 +19,7 @@ KaraStudio is a desktop authoring tool for creating karaoke tracks from audio st
 - Save a bundled or custom lyric font, font size, leading, casing, colors, and two to six rows. Four rows are the default. Finished lines hold until halfway through the next sung line when the row is available. The preview and MP4 share lyric and bar timing. Authored CD+G uses the lyric timing with a format-specific layout and palette.
 - A moving lead-in cursor meets the first lyric at its sung onset, with 1.5 seconds of approach. Preview and MP4 add only the silent time needed to show it. Repeats after later lyric gaps are optional and default to gaps of at least four seconds.
 - Save defaults and reusable presets for lyric appearance and title cards. Export and import presets between computers, with optional inclusion of custom lyric fonts.
+- Edit lyric appearance and video presentation beside the live preview with Save and Cancel. Retain each look's preset name and transfer separate brand palettes of up to 15 colors.
 - Format imported or pasted lyrics with adjustable minimum, target, and maximum line lengths. The formatter leaves timed cues available until the user rebuilds them. [Formatting guide](workspace.md)
 - Fetch and format a draft by artist and title through the installed ktools scripts. Preview the result before applying the draft. [Lyric workspace](workspace.md)
 - Force-align supplied lyrics to a selected audio track with WhisperX or Qwen locally, or with Vultr or AudioShake after upload approval. Studio retains supplied words and line breaks, limits Qwen timestamps to the selected audio, and handles missing WhisperX tokenizer data without a shared-directory download. [Lyric Sync](lyric-synchronization.md)
@@ -36,7 +37,7 @@ KaraStudio is a desktop authoring tool for creating karaoke tracks from audio st
 - Download verified model weights or reuse local Ultimate Vocal Remover models. Audio Separator ensembles can combine models and split the result into lead, backing, and instrumental tracks. [Model library](models.md)
 - Save the project before separating stems. Continue editing lyrics while separation runs. Outputs go to the project’s stem folder, and the transport reports progress and time remaining when available. [Stem separation](audio-separation.md)
 - Manage encrypted credentials for Dango AI, MVSEP, and GAUDIO. Review and approve each cloud stem-separation request. Custom entries store credentials for other services.
-- Apply Preferences for this session or save them as defaults. Reset individual fields to the saved defaults. Assign keyboard shortcuts and open the JSON preferences and keybindings files from Studio.
+- Retain Preferences across launches and keep separate defaults for individual field resets. Assign keyboard shortcuts and open the JSON preferences and keybindings files from Studio.
 - Open bundled documentation and keyboard-shortcut preferences from Help. Check for desktop updates from Help using Karaoke Core's signed release feed. Studio shows a startup notice when an automatic check finds a new version. Preferences can download and verify updates, prepare installation at normal quit, or turn off automatic checks. Studio finishes its project-recovery write before handing off a prepared installer. [Update behavior](releases.md#update-karastudio)
 - Provide application search terms in Windows Start shortcut, macOS Spotlight, and Linux desktop launcher metadata. [Desktop search](releases.md#find-studio-in-desktop-search)
 - Show the running version and bundled release notes in **Help → About** and **Help → What’s New**.

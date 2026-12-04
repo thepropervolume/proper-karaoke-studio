@@ -10,20 +10,20 @@ import { suggestLyricSyllables } from '../domain/lyric-syllables';
 import { shiftLyricTimings } from '../domain/shift-lyrics';
 import { separatedStemRole } from '../domain/separated-stem-role';
 import { parseLyricsFile, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
-import { formatLyricText, MAXIMUM_LYRIC_TEXT_BYTES, readLyricVersions, type LyricFormatOptions, type LyricVersion } from '../domain/lyric-format';
+import { formatLyricText, readLyricVersions, type LyricFormatOptions, type LyricVersion } from '../domain/lyric-format';
 import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-alignment';
 import { alignmentReviewCues, pruneAlignmentReview, reviewAuditionSpan, updateAlignmentReview, type AlignmentReview } from '../domain/alignment-review';
 import { chooseAlignmentStem, isIsolatedAlignmentStem } from '../domain/alignment-source';
 import { contiguousCueSelection, cueFromPlayhead, type LyricSyncSelection } from '../domain/lyric-sync-scope';
 import { alignmentEngines } from '../domain/alignment-engines';
-import { defaultLyricStyle, lyricFonts, normalizeLyricStyle } from '../domain/lyric-style';
+import { defaultLyricStyle, lyricFonts, normalizeLyricStyle, type LyricStyle } from '../domain/lyric-style';
 import { activeSingerCount, getLyricSinger, getStudioSinger, normalizeSingers, singerSlots, type LyricSinger, type StudioSinger } from '../domain/singers';
-import { defaultTitleCard, normalizeVideoPresentation } from '../domain/video-presentation';
+import { defaultTitleCard, normalizeVideoPresentation, type VideoPresentation } from '../domain/video-presentation';
 import { defaultVideoExportOptions, maxLyricOffsetMs, normalizeVideoExportOptions, offsetExportLyrics,
   videoQualities, videoResolutions, type VideoExportOptions } from '../domain/video-export-options';
 import { DEFAULT_LYRIC_FORMAT_OPTIONS } from '../domain/lyric-format';
 import { studioShortcutForEvent, studioShortcutHint, type StudioShortcutAction } from '../domain/studio-shortcuts';
-import { CdgPlayer, cdgByteLimit } from '../domain/cdg';
+import { CdgPlayer } from '../domain/cdg';
 import { CdgPreview } from './CdgPreview';
 import { WaveformTimeline } from './WaveformTimeline';
 import { StudioIcon, type StudioIconName } from './StudioIcon';
@@ -68,6 +68,8 @@ const workspaces = [
   { id: 'export', label: 'Export', icon: 'export' },
 ] as const;
 type Workspace = typeof workspaces[number]['id'];
+type SongBackdrop = { url: string; path: string; motion: boolean };
+type LyricAppearanceDraft = { style: LyricStyle; backdrop: SongBackdrop | null; loop: boolean };
 const panelWidthKey = 'tpv-studio-inspector-width';
 
 function readInspectorWidth() {
@@ -141,8 +143,9 @@ export function App() {
   const [storedInspectorWidth, setInspectorWidth] = useState(readInspectorWidth);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [lyricAppearanceOpen, setLyricAppearanceOpen] = useState(false);
-  const [lyricStyle, setLyricStyle] = useState(defaultLyricStyle);
+  const [lyricAppearanceDraft, setLyricAppearanceDraft] = useState<LyricAppearanceDraft | null>(null);
+  const [projectLyricStyle, setLyricStyle] = useState(defaultLyricStyle);
+  const lyricStyle = lyricAppearanceDraft?.style ?? projectLyricStyle;
   const [freshLyricStyle, setFreshLyricStyle] = useState(defaultLyricStyle);
   const [draftOpen, setDraftOpen] = useState(true);
   const inspectorMaximum = inspectorMax(viewportWidth);
@@ -189,8 +192,6 @@ export function App() {
   const [lyricFormatOverride, setLyricFormatOverride] = useState<LyricFormatOptions | null>(null);
   const [lyricVersions, setLyricVersions] = useState<{ name: string; items: LyricVersion[] } | null>(null);
   const [lyricLookupProject, setLyricLookupProject] = useState(0);
-  const lyricFileRequest = useRef(0);
-  const lyricPicker = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState('Create a project by importing audio stems.');
   const [error, setError] = useState('');
   const [settings, setSettings] = useState<StudioSettings>({
@@ -207,12 +208,15 @@ export function App() {
   const [voiceRecorderOpen, setVoiceRecorderOpen] = useState(false);
   const [cdgPath, setCdgPath] = useState<string | null>(null);
   const [decodedCdg, setDecodedCdg] = useState<CdgPlayer | null>(null);
-  const cdgRelinkPicker = useRef<HTMLInputElement>(null);
-  const [background, setBackground] = useState<{ url: string; path: string; motion: boolean } | null>(null);
-  const [backgroundLoop, setBackgroundLoop] = useState(true);
-  const [videoPresentationOpen, setVideoPresentationOpen] = useState(false);
+  const [projectBackdrop, setBackground] = useState<SongBackdrop | null>(null);
+  const [projectBackdropLoop, setBackgroundLoop] = useState(true);
+  const background = lyricAppearanceDraft ? lyricAppearanceDraft.backdrop : projectBackdrop;
+  const backgroundLoop = lyricAppearanceDraft?.loop ?? projectBackdropLoop;
+  const [videoPresentationDraft, setVideoPresentationDraft] = useState<VideoPresentation | null>(null);
   const [freshTitle, setFreshTitle] = useState(defaultTitleCard);
-  const [videoPresentation, setVideoPresentation] = useState(() => normalizeVideoPresentation());
+  const [projectPresentation, setVideoPresentation] = useState(() => normalizeVideoPresentation());
+  const videoPresentation = videoPresentationDraft ?? projectPresentation;
+  const visualSettingsOpen = Boolean(lyricAppearanceDraft || videoPresentationDraft);
   const [videoExportOptions, setVideoExportOptions] = useState<Pick<VideoExportOptions, 'resolution' | 'quality'>>(defaultVideoExportOptions);
   const [lyricOffset, setLyricOffset] = useState('0');
   const exportOptions = () => normalizeVideoExportOptions({ ...videoExportOptions, lyricOffsetMs: Number(lyricOffset) });
@@ -230,6 +234,7 @@ export function App() {
   const [recoveryEntries, setRecoveryEntries] = useState<StudioRecoveryEntry[]>([]);
   const [recoveryError, setRecoveryError] = useState('');
   const initialProjectChecked = useRef(false);
+  const [externalProject, setExternalProject] = useState<string | null>(null);
 
   useEffect(() => {
     try { window.localStorage.setItem(appearanceKey, JSON.stringify(appearance)); } catch { /* Session-only appearance. */ }
@@ -397,7 +402,6 @@ export function App() {
   }, [cancelCountIn, cancelReviewAudition, volume]);
 
   const applyProject = useCallback(async ({ project, origin, lyricsDraft: draft }: StudioRecoveryDraft, restored = false) => {
-    lyricFileRequest.current++;
     // Missing sources retain their project references and only the available stems enter playback.
     const media = await Promise.all(project.stems.map(async stem => ({
       ...stem, url: await window.studio.registerMedia(stem.path).catch(() => ''),
@@ -673,7 +677,6 @@ export function App() {
       return;
     }
     setError('');
-    lyricFileRequest.current++;
     cancelCountIn();
     showTimingSession(session);
     try {
@@ -975,28 +978,21 @@ export function App() {
     if (version.artist) setArtist(current => current || version.artist || '');
     setStatus('Loaded a lyric draft from ' + name + '.');
   };
-  const importLyrics = async (file: File) => {
-    const request = ++lyricFileRequest.current;
+  const importLyrics = (file: StudioSelectedLyricFile) => {
     const extension = file.name.toLowerCase().split('.').at(-1);
     setLyricVersions(null);
     setError('');
-    if (extension === 'cdg') {
+    if (file.kind === 'cdg') {
       try {
-        if (file.size > cdgByteLimit) throw new Error('Choose a CD+G file with no more than one hour of graphics.');
-        const path = window.studio.getPathForFile(file);
-        if (!path) throw new Error('Choose a local CD+G file.');
-        const decoded = new CdgPlayer(new Uint8Array(await file.arrayBuffer()));
-        if (request !== lyricFileRequest.current) return;
+        const decoded = new CdgPlayer(file.bytes);
         setDecodedCdg(decoded);
-        setCdgPath(path);
+        setCdgPath(file.file);
         setStatus(lines.length ? 'CD+G graphics attached. Editable cues are used for preview.' : 'CD+G graphics ready. Import the matching audio to play them together.');
-      } catch (cause) { if (request === lyricFileRequest.current) setError(cause instanceof Error ? cause.message : String(cause)); }
+      } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
       return;
     }
     try {
-      if (!file.size || file.size > MAXIMUM_LYRIC_TEXT_BYTES) throw new Error('Choose a nonempty lyric file of up to 4 MB.');
-      const contents = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
-      if (request !== lyricFileRequest.current) return;
+      const contents = file.text;
       if (extension === 'json') {
         const versions = readLyricVersions(contents);
         if (versions) {
@@ -1032,7 +1028,7 @@ export function App() {
       setDraftPending(false);
       setDraftOpen(false);
       setStatus('Imported ' + imported.lines.length + ' lyric cues from ' + file.name + '.');
-    } catch (cause) { if (request === lyricFileRequest.current) setError(cause instanceof Error ? cause.message : String(cause)); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
   const exportLyrics = async (format: 'json' | 'lrc' | 'srt') => {
     setBusy(true); setError('');
@@ -1089,58 +1085,56 @@ export function App() {
         setSeparationProgress(null);
       });
   }, [separationResult, busy, timing, playing, voiceRecorderOpen, addLocalPaths]);
-  const pickSongBackdrop = async () => {
+  const pickSongBackdrop = async (forDraft = false) => {
     const path = await window.studio.chooseImageFile();
     if (!path) return false;
     const media = await window.studio.registerBackground(path);
-    setBackground({ ...media, path });
+    const backdrop = { ...media, path };
+    if (forDraft) setLyricAppearanceDraft(current => current && { ...current, backdrop });
+    else setBackground(backdrop);
     return true;
   };
-  const chooseBackground = async () => {
+  const chooseBackground = async (forDraft = false) => {
     setBusy(true); setError('');
-    try { await pickSongBackdrop(); }
+    try { await pickSongBackdrop(forDraft); }
     catch (cause) { setError(preferenceError(cause)); }
     finally { setBusy(false); }
   };
-  const choosePresentationAsset = async (asset: PresentationAsset) => {
+  const choosePresentationAsset = async (asset: PresentationAsset, forDraft = false) => {
     const kind = asset === 'titleBackground' ? asset : asset === 'logo' ? asset : 'animation';
+    const apply = (update: (current: VideoPresentation) => VideoPresentation) => {
+      if (forDraft) setVideoPresentationDraft(current => current && update(current));
+      else setVideoPresentation(update);
+    };
     try {
       const path = await window.studio.choosePresentationMedia(kind);
       if (!path) return;
       if (asset === 'titleBackground') {
         await window.studio.registerTitleBackdrop(path);
-        setVideoPresentation(current => ({ ...current, titleCard: { ...current.titleCard, backgroundSource: 'custom', backgroundPath: path } }));
+        apply(current => ({ ...current, titleCard: { ...current.titleCard, backgroundSource: 'custom', backgroundPath: path } }));
         setAssetRevision(current => current + 1);
         return;
       }
       const url = await window.studio.registerPresentationMedia(path, asset === 'logo' ? 'logo' : 'animation');
       const length = asset === 'logo' ? 0 : await animationDuration(url);
-      setVideoPresentation(current => normalizeVideoPresentation({
+      apply(current => normalizeVideoPresentation({
         ...current, [asset]: { ...current[asset], path, ...(asset === 'logo' ? {} : { duration: length }) },
       }));
       setAssetRevision(current => current + 1);
     } catch (cause) { throw new Error(preferenceError(cause)); }
   };
-  const relinkCdg = async (file: File) => {
-    if (busy || timing || separationJob.current) return;
-    setBusy(true); setProjectFilesError('');
-    try {
-      const path = window.studio.getPathForFile(file);
-      if (!path || !/\.cdg$/i.test(path)) throw new Error('Choose a local CD+G graphics file.');
-      const graphics = new CdgPlayer(await window.studio.readCdg(path));
-      setCdgPath(path);
-      setDecodedCdg(graphics);
-      setStatus('Located ' + file.name + '. Save the project to keep this file linked.');
-    } catch (cause) { setProjectFilesError(preferenceError(cause)); }
-    finally { setBusy(false); }
-  };
   const locateProjectFile = async (issue: ProjectFileIssue) => {
     if (busy || timing || separationJob.current) return;
     setProjectFilesError('');
-    if (issue.kind === 'cdg') { cdgRelinkPicker.current?.click(); return; }
     setBusy(true);
     try {
-      if (issue.kind === 'audio') {
+      if (issue.kind === 'cdg') {
+        const file = await window.studio.chooseLyricFile('cdg');
+        if (!file || file.kind !== 'cdg') return;
+        setCdgPath(file.file);
+        setDecodedCdg(new CdgPlayer(file.bytes));
+        setStatus('Located ' + file.name + '. Save the project to keep this file linked.');
+      } else if (issue.kind === 'audio') {
         const paths = await window.studio.chooseAudioFiles();
         if (!paths.length) return;
         if (paths.length !== 1) throw new Error('Choose one replacement for this audio stem.');
@@ -1164,32 +1158,36 @@ export function App() {
     } catch (cause) { setProjectFilesError(preferenceError(cause)); }
     finally { setBusy(false); }
   };
+  const showLyricAppearance = () => {
+    setLyricAppearanceDraft({ style: projectLyricStyle, backdrop: projectBackdrop, loop: projectBackdropLoop });
+  };
   const showVideoPresentation = () => {
     cancelCountIn();
     if (generation.current) player.current?.pause(generation.current);
     setPlaying(false);
-    setVideoPresentationOpen(true);
+    setVideoPresentationDraft(projectPresentation);
   };
 
   // Timing captures stay reversible until Finish Timing. Recovery keeps the original cues until then.
   const projectLines = timingSession?.frames[0].lines ?? lines;
   const currentProject = useMemo<StudioProject>(() => {
     const drafts = normalizeWordTimingDrafts(wordTimingDrafts, projectLines);
-    const roster = normalizeSingers(singers, lyricStyle.highlightColor);
+    const roster = normalizeSingers(singers, projectLyricStyle.highlightColor);
     return {
       schema: 'com.thepropervolume.karaoke-studio', version: 1, title, artist, durationSeconds: duration,
       stems: stems.map(({ file: _file, url: _url, ...stem }) => stem),
       lyrics: projectLines.map(({ id, text, startSeconds, endSeconds, timingText, singer, words }) => (
         { id, text, startSeconds, endSeconds, timingText, singer, words }
       )),
-      importedCdg: cdgPath, backgroundPath: background?.path ?? null, backgroundLoop, lyricStyle, videoPresentation,
+      importedCdg: cdgPath, backgroundPath: projectBackdrop?.path ?? null, backgroundLoop: projectBackdropLoop,
+      lyricStyle: projectLyricStyle, videoPresentation: projectPresentation,
       ...(roster.length ? { singers: roster } : {}), ...(Object.keys(drafts).length ? { wordTimingDrafts: drafts } : {}),
     };
-  }, [title, artist, duration, stems, projectLines, cdgPath, background?.path, backgroundLoop, lyricStyle, videoPresentation, wordTimingDrafts, singers]);
+  }, [title, artist, duration, stems, projectLines, cdgPath, projectBackdrop?.path, projectBackdropLoop, projectLyricStyle, projectPresentation, wordTimingDrafts, singers]);
   const projectChanged = useMemo(() => openedProject ? openedProject.snapshot !== JSON.stringify(currentProject)
-    : Boolean(stems.length || lines.length || singers.length || background || cdgPath || title || artist || JSON.stringify(lyricStyle) !== JSON.stringify(freshLyricStyle)
-      || JSON.stringify(videoPresentation) !== JSON.stringify(normalizeVideoPresentation({ titleCard: freshTitle }))),
-  [openedProject, currentProject, stems.length, lines.length, singers.length, background, cdgPath, title, artist, lyricStyle, freshLyricStyle, videoPresentation, freshTitle]);
+    : Boolean(stems.length || lines.length || singers.length || projectBackdrop || cdgPath || title || artist || JSON.stringify(projectLyricStyle) !== JSON.stringify(freshLyricStyle)
+      || JSON.stringify(projectPresentation) !== JSON.stringify(normalizeVideoPresentation({ titleCard: freshTitle }))),
+  [openedProject, currentProject, stems.length, lines.length, singers.length, projectBackdrop, cdgPath, title, artist, projectLyricStyle, freshLyricStyle, projectPresentation, freshTitle]);
   const pendingLyrics = draftPending ? lyricsDraft : null;
 
   useEffect(() => {
@@ -1330,19 +1328,25 @@ export function App() {
     finally { setBusy(false); }
   };
 
-  const editorInert = projectTransition || recoveryOpen || voiceRecorderOpen || settingsOpen || appearanceOpen || lyricAppearanceOpen || videoPresentationOpen || projectFilesOpen;
-  const menuEnabled = !editorInert && !busy && !timing;
-  const helpEnabled = settingsLoaded && !projectTransition && !recoveryOpen && !voiceRecorderOpen && !appearanceOpen && !lyricAppearanceOpen && !videoPresentationOpen && !projectFilesOpen;
+  const editorInert = projectTransition || recoveryOpen || voiceRecorderOpen || settingsOpen || appearanceOpen || projectFilesOpen;
+  const menuEnabled = !editorInert && !visualSettingsOpen && !busy && !timing;
+  const helpEnabled = settingsLoaded && !projectTransition && !recoveryOpen && !voiceRecorderOpen && !appearanceOpen && !visualSettingsOpen && !projectFilesOpen;
   const hasStems = stems.length > 0, hasLyrics = lines.length > 0, hasCdg = Boolean(cdgPath), canStyle = !cdgPlayer;
   const openPreferences = (section: StudioPreferenceSection = 'tools') => { setSettingsSection(section); setSettingsOpen(true); };
   const pickAudio = () => { void window.studio.chooseAudioFiles().then(addLocalPaths).catch(cause => setError(preferenceError(cause))); };
-  const pickLyrics = () => { setWorkspace('lyrics'); lyricPicker.current?.click(); };
+  const pickLyrics = () => {
+    setWorkspace('lyrics');
+    setBusy(true);
+    void window.studio.chooseLyricFile().then(file => { if (file) importLyrics(file); })
+      .catch(cause => setError(preferenceError(cause))).finally(() => setBusy(false));
+  };
   const shortcutHint = (label: string, action: StudioShortcutAction) => {
     const hint = studioShortcutHint(shortcuts, action);
     return hint ? `${label} (${hint})` : label;
   };
   const menuAction = useRef<(action: StudioMenuAction, file?: string) => void>(() => {});
   menuAction.current = (action, file) => {
+    if (action === 'open-external' && file) { setExternalProject(file); return; }
     if (action === 'keybindings' || action === 'check-for-updates') {
       if (!helpEnabled) return;
       openPreferences(action === 'keybindings' ? 'shortcuts' : 'updates');
@@ -1359,7 +1363,7 @@ export function App() {
       case 'save-as': void saveProject(true); break;
       case 'preferences': openPreferences(); break;
       case 'appearance': setAppearanceOpen(true); break;
-      case 'lyrics-style': if (canStyle) setLyricAppearanceOpen(true); break;
+      case 'lyrics-style': if (canStyle) showLyricAppearance(); break;
       case 'video-presentation': showVideoPresentation(); break;
       case 'theme-day': setAppearance(current => ({ ...current, theme: 'day' })); break;
       case 'theme-night': setAppearance(current => ({ ...current, theme: 'night' })); break;
@@ -1377,6 +1381,16 @@ export function App() {
   };
   useEffect(() => window.studio.onMenuAction((action, file) => menuAction.current(action, file)), []);
   useEffect(() => {
+    if (!externalProject || !menuEnabled || separationProgress) return;
+    const approved = !(projectChanged || draftPending) || window.confirm('Open another project and discard unsaved changes?');
+    setExternalProject(null);
+    if (approved) { setBusy(true); setProjectTransition(true); setError(''); }
+    void window.studio.openExternalProject(externalProject, approved)
+      .then(opened => opened ? applyOpenedProject(opened) : undefined)
+      .catch(cause => setError(preferenceError(cause)))
+      .finally(() => { if (approved) { setBusy(false); setProjectTransition(false); } });
+  }, [externalProject, menuEnabled, separationProgress, projectChanged, draftPending, applyOpenedProject]);
+  useEffect(() => {
     void window.studio.updateMenu({ editing: menuEnabled, help: helpEnabled, stems: hasStems, lyrics: hasLyrics, cdg: hasCdg, styling: canStyle,
       projectSwitch: !separationProgress, theme: appearance.theme, accent: appearance.accent }).catch(() => { /* Toolbar actions remain available. */ });
   }, [menuEnabled, helpEnabled, hasStems, hasLyrics, hasCdg, canStyle, separationProgress, appearance.theme, appearance.accent]);
@@ -1385,6 +1399,7 @@ export function App() {
     if (editorInert || busy) return;
     const action = studioShortcutForEvent(shortcuts, event, timing);
     if (!action) return;
+    if (visualSettingsOpen && !['play-pause', 'restart', 'skip-backward', 'skip-forward'].includes(action)) return;
     event.preventDefault();
     switch (action) {
       case 'open': case 'save': case 'save-as': case 'preferences': case 'keybindings':
@@ -1460,17 +1475,7 @@ export function App() {
 
   return <div className="app-shell" data-theme={appearance.theme} data-accent={appearance.accent}
     style={{ '--inspector-width': inspectorWidth + 'px' } as CSSProperties}>
-    <input ref={lyricPicker} type="file" aria-label="Import Lyrics" accept=".txt,.json,.lrc,.elrc,.srt,.cdg" hidden onChange={event => {
-      const file = event.currentTarget.files?.[0];
-      if (file) void importLyrics(file);
-      event.currentTarget.value = '';
-    }} />
-    <input ref={cdgRelinkPicker} type="file" aria-label="Locate CD+G graphics" accept=".cdg" hidden onChange={event => {
-      const file = event.currentTarget.files?.[0];
-      if (file) void relinkCdg(file);
-      event.currentTarget.value = '';
-    }} />
-    <header className="topbar" inert={editorInert}>
+    <header className="topbar" inert={editorInert || visualSettingsOpen}>
       <div className="studio-brand" role="img" aria-label="KaraStudio">
         <img src={appearance.theme === 'day' ? markLight : markDark} alt="" />
         <strong aria-hidden="true">KaraStudio</strong>
@@ -1498,13 +1503,13 @@ export function App() {
 
     <div className="studio-notices">
       <StudioUpdateNotice status={updates} hidden={editorInert} review={() => openPreferences('updates')} />
-      {projectFileIssues.length > 0 && <aside className="project-files-notice" aria-label="Unavailable project files" inert={editorInert}>
+      {projectFileIssues.length > 0 && <aside className="project-files-notice" aria-label="Unavailable project files" inert={editorInert || visualSettingsOpen}>
         <span>{projectFileIssues.length === 1 ? 'One project file needs attention.' : `${projectFileIssues.length} project files need attention.`}</span>
         <button type="button" disabled={projectSwitchDisabled} onClick={() => { setProjectFilesError(''); setProjectFilesOpen(true); }}>Review Files</button>
       </aside>}
     </div>
     <main className="studio-workspace" inert={editorInert}>
-      <nav className="sidebar" aria-label="Workspace">
+      <nav className="sidebar" aria-label="Workspace" inert={visualSettingsOpen}>
         <div className="eyebrow">Workspace</div>
         {workspaces.map(item => <button type="button" key={item.id} className={'nav-item' + (workspace === item.id ? ' active' : '')}
           aria-current={workspace === item.id ? 'page' : undefined} aria-controls="editor-panel" onClick={() => setWorkspace(item.id)}>
@@ -1522,8 +1527,8 @@ export function App() {
       <section className="panel preview-panel" aria-labelledby="preview-title">
         <div className="page-heading">
           <div><div className="eyebrow">Project</div><h1 id="preview-title">Singer Preview</h1></div>
-          <div className="toolbar">
-            <IconButton icon="palette" label="Lyric Appearance" disabled={!canStyle || busy} onClick={() => setLyricAppearanceOpen(true)} />
+          <div className="toolbar" inert={visualSettingsOpen}>
+            <IconButton icon="palette" label="Lyric Appearance" disabled={!canStyle || busy || timing} onClick={showLyricAppearance} />
             <IconButton icon="film" label="Video Presentation" disabled={busy || timing} onClick={showVideoPresentation} />
             {background?.motion && <label className="row backdrop-loop" data-tip="Repeat the muted backdrop for the length of the song.">
               <input type="checkbox" checked={backgroundLoop} onChange={event => setBackgroundLoop(event.target.checked)} /> Loop
@@ -1533,7 +1538,7 @@ export function App() {
             <IconButton icon="image" label="Choose Background" hint="Choose a background image, GIF, or muted MP4" disabled={!canStyle || busy} onClick={() => void chooseBackground()} />
           </div>
         </div>
-        <div className="project-fields">
+        <div className="project-fields" inert={visualSettingsOpen}>
           <label className="field-label">Song Title<input aria-label="Song title" placeholder="Untitled song" value={title} onChange={event => setTitle(event.target.value)} /></label>
           <label className="field-label">Artist<input aria-label="Artist" placeholder="Artist name" value={artist} onChange={event => setArtist(event.target.value)} /></label>
         </div>
@@ -1547,7 +1552,7 @@ export function App() {
                 <StudioIcon name="display" />
                 <strong>Preview is ready</strong>
                 <span>Import lyrics to see them here.</span>
-                <button type="button" onClick={() => { setWorkspace('lyrics'); setDraftOpen(true); }}>Add Lyrics</button>
+                <button type="button" disabled={visualSettingsOpen} onClick={() => { setWorkspace('lyrics'); setDraftOpen(true); }}>Add Lyrics</button>
               </div>}
             </>}
             <PreviewLogo url={presentationLogo?.url} value={videoPresentation.logo} />
@@ -1557,7 +1562,26 @@ export function App() {
 
       <WorkspaceSeparator width={inspectorWidth} maximum={inspectorMaximum} resize={resizeInspector} />
 
-      <aside ref={inspectorRef} className="panel inspector" id="editor-panel" aria-label={workspaces.find(item => item.id === workspace)?.label}>
+      <aside ref={inspectorRef} className={'panel inspector' + (visualSettingsOpen ? ' visual-inspector' : '')} id="editor-panel"
+        aria-label={visualSettingsOpen ? 'Visual settings' : workspaces.find(item => item.id === workspace)?.label}>
+        {videoPresentationDraft ? <VideoPresentationDialog value={videoPresentationDraft} change={setVideoPresentationDraft} titleDefault={setFreshTitle}
+          pick={asset => choosePresentationAsset(asset, true)} close={() => setVideoPresentationDraft(null)}
+          save={() => { setVideoPresentation(videoPresentationDraft); setVideoPresentationDraft(null); }} songTitle={title} artist={artist}
+          missing={projectFileIssues.some(issue => ['logo', 'openingAnimation', 'closingAnimation', 'titleBackground', 'footerFont'].includes(issue.kind))}
+          preview={<VideoPreview value={videoPresentationDraft} lines={videoPreviewLines} duration={previewDuration} stems={stems} volume={volume} title={title} artist={artist} singers={singers}
+            style={lyricStyle} font={previewFont} footerCustomFamily={footerPreviewFont.family} backdrop={background?.url ? background : null} loop={backgroundLoop} cdg={cdgPlayer}
+            assets={{ logo: presentationLogo?.url, openingAnimation: openingAnimation?.url, closingAnimation: closingAnimation?.url,
+              titleBackground: titleBackground?.url ? { url: titleBackground.url, motion: titleBackground.motion === true } : undefined }} />} />
+        : lyricAppearanceDraft ? <LyricAppearance value={lyricAppearanceDraft.style}
+          change={style => setLyricAppearanceDraft(current => current && { ...current, style })} onDefaultSaved={setFreshLyricStyle}
+          close={() => setLyricAppearanceDraft(null)} save={() => {
+            setLyricStyle(lyricAppearanceDraft.style); setBackground(lyricAppearanceDraft.backdrop); setBackgroundLoop(lyricAppearanceDraft.loop);
+            setLyricAppearanceDraft(null);
+          }} showHighlight={!editableSingers.length} backdrop={lyricAppearanceDraft.backdrop ?? undefined}
+          busy={busy} loop={lyricAppearanceDraft.loop} chooseBackdrop={() => void chooseBackground(true)}
+          changeLoop={loop => setLyricAppearanceDraft(current => current && { ...current, loop })}
+          clearBackdrop={() => setLyricAppearanceDraft(current => current && { ...current, backdrop: null, loop: true })} />
+        : <>
         {workspace === 'audio' && <>
           <div className="page-heading">
             <div><div className="eyebrow">Project Audio</div><h2>Audio Stems</h2></div>
@@ -1876,12 +1900,13 @@ export function App() {
             </div>
           </div>}
         </>}
+        </>}
       </aside>
 
       <section className="transport" aria-label="Playback and timeline">
         {separationProgress && <StemSeparationProgress job={separationProgress} />}
         {waveform && <WaveformTimeline overview={waveform} duration={previewDuration} position={position} lines={lines} singers={singers} highlightColor={lyricStyle.highlightColor}
-          disabled={busy || timing} seek={seek} moveCue={moveCue} onCueSelection={revealTimelineCue} appearance={appearance.theme + ':' + appearance.accent} />}
+          disabled={busy || timing || visualSettingsOpen} seek={seek} moveCue={moveCue} onCueSelection={revealTimelineCue} appearance={appearance.theme + ':' + appearance.accent} />}
         {timingSession && <div ref={captureBar} className="capture-bar row" role="group" aria-label="Manual lyric timing" tabIndex={-1}>
           <span className="status-dot live" aria-hidden="true" />
           <span className="grow">Capturing {timingSession.mode} timing</span>
@@ -1942,19 +1967,8 @@ export function App() {
         </div>
       </section>
     </div>}
-    {videoPresentationOpen && <VideoPresentationDialog value={videoPresentation} change={setVideoPresentation} titleDefault={setFreshTitle}
-      pick={choosePresentationAsset} close={() => setVideoPresentationOpen(false)} songTitle={title} artist={artist}
-      missing={projectFileIssues.some(issue => ['logo', 'openingAnimation', 'closingAnimation', 'titleBackground', 'footerFont'].includes(issue.kind))}
-      preview={<VideoPreview value={videoPresentation} lines={videoPreviewLines} duration={previewDuration} stems={stems} volume={volume} title={title} artist={artist} singers={singers}
-        style={lyricStyle} font={previewFont} footerCustomFamily={footerPreviewFont.family} backdrop={background?.url ? background : null} loop={backgroundLoop} cdg={cdgPlayer}
-        assets={{ logo: presentationLogo?.url, openingAnimation: openingAnimation?.url, closingAnimation: closingAnimation?.url,
-          titleBackground: titleBackground?.url ? { url: titleBackground.url, motion: titleBackground.motion === true } : undefined }} />} />}
     {projectFilesOpen && <ProjectFilesDialog issues={projectFileIssues} busy={projectSwitchDisabled} error={projectFilesError}
       close={() => setProjectFilesOpen(false)} locate={issue => void locateProjectFile(issue)} />}
-    {lyricAppearanceOpen && <LyricAppearance value={lyricStyle} change={setLyricStyle} onDefaultSaved={setFreshLyricStyle} close={() => setLyricAppearanceOpen(false)}
-      showHighlight={!editableSingers.length}
-      backdrop={background?.path} busy={busy} chooseBackdrop={() => void chooseBackground()}
-      clearBackdrop={() => { setBackground(null); setBackgroundLoop(true); }} />}
     {voiceRecorderOpen && <VoiceRecorder title={title} roles={roles} onSaved={addVoiceRecording} onClose={() => setVoiceRecorderOpen(false)} />}
     {recoveryOpen && <div className="settings" role="presentation">
       <section className="settings-card" role="dialog" aria-modal="true" aria-labelledby="recovery-title" onKeyDown={event => {
@@ -1982,7 +1996,7 @@ export function App() {
     {/* The dialog takes a draft snapshot when it opens, so wait for saved settings on startup. */}
     {settingsOpen && settingsLoaded && <PreferencesDialog settings={settings} section={settingsSection} setSection={setSettingsSection} updates={updates}
       shortcuts={shortcuts} onSaveShortcuts={saveShortcuts} close={() => setSettingsOpen(false)} onSave={(value, scope) => {
-      setSettings(value); setSettingsOpen(false); setStatus(scope === 'session' ? 'Preferences applied for this session.' : 'Default preferences saved.');
+      setSettings(value); setSettingsOpen(false); setStatus(scope === 'session' ? 'Preferences saved.' : 'Preferences and reset defaults saved.');
     }} />}
   </div>;
 }

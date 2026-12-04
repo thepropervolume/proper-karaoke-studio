@@ -1,7 +1,8 @@
 import type { LyricStyle } from './lyric-style';
+import type { BrandPalette } from './brand-palette';
 import type { TitleCardStyle } from './video-presentation';
 
-export type AppearanceStyles = { lyrics: LyricStyle; title: TitleCardStyle };
+export type AppearanceStyles = { lyrics: LyricStyle; title: TitleCardStyle; palette: BrandPalette };
 export type AppearanceKind = keyof AppearanceStyles;
 export type AppearancePreset<K extends AppearanceKind> = {
   id: string;

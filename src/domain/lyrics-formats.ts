@@ -67,7 +67,9 @@ export function toLyricsJson(title: string, artist: string, durationSeconds: num
 
 const escapeAss = (value: string) => value.replace(/\\/g, '\\\\').replace(/{/g, '\\{').replace(/}/g, '\\}').replace(/\r\n?|\n/g, '\\N');
 const bgr = (color: string) => color.slice(5, 7) + color.slice(3, 5) + color.slice(1, 3);
-const assColor = (color: string) => '&H00' + bgr(color);
+const assAlpha = (color: string, opacity = 1) => (255 - Math.round(Number.parseInt(color.slice(7, 9) || 'ff', 16) * opacity)).toString(16).padStart(2, '0');
+const assColor = (color: string) => '&H' + assAlpha(color) + bgr(color);
+const assTracking = (spacing: number) => spacing ? `\\fsp${Number(spacing.toFixed(3))}` : '';
 const assStyles = '[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n';
 const assEvents = '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n';
 const assCentiseconds = (seconds: number) => Math.max(0, Math.round(seconds * 100));
@@ -119,7 +121,10 @@ function exportSingers(lines: readonly LyricLine[], style: LyricStyle, configure
 export function cdgLyricColors(lines: readonly LyricLine[], appearance?: LyricStyle, configured?: readonly StudioSinger[]) {
   const style = normalizeLyricStyle(appearance);
   const singers = exportSingers(lines, style, configured);
-  return singers?.map((_, index) => singerLyricColors(style, singerSlots[index], singers));
+  return singers?.map((_, index) => {
+    const { activeColor, inactiveColor } = singerLyricColors(style, singerSlots[index], singers);
+    return { activeColor: activeColor.slice(0, 7), inactiveColor: inactiveColor.slice(0, 7) };
+  });
 }
 
 export function toAss(title: string, artist: string, duration: number, lines: readonly LyricLine[], target: 'video' | 'cdg' = 'video',
@@ -137,12 +142,13 @@ export function toAss(title: string, artist: string, duration: number, lines: re
   const header = '[Script Info]\nTitle: ' + escapeAss(title) + ' - ' + escapeAss(artist) + '\nScriptType: v4.00+\n' + resolution + '\n\n' +
     assStyles + styleLine + assEvents;
   const offset = presentation?.offset ?? Math.max(0, -(entries[0]?.showAt ?? 0));
-  const events = entries.map(({ showAt, hideAt, fadeIn, fadeOut, words, centerY, fontSize, singer }) => {
+  const events = entries.map(({ showAt, hideAt, fadeIn, fadeOut, words, centerY, fontSize, letterSpacing, singer }) => {
     const border = cdg ? 0 : Math.max(.5, fontSize * .0425).toFixed(2);
     const size = assFontSize(fontSize, cdg ? undefined : presentation?.fontSizeScale);
     const colors = singers ? cdg ? cdgSingerRasterColors(singer) : singerLyricColors(style, singer, singers, multiple) : null;
-    const ink = colors ? '\\1c&H' + bgr(colors.activeColor) + '&\\2c&H' + bgr(colors.inactiveColor) + '&' : '';
-    const position = '{\\an5\\pos(' + width / 2 + ',' + centerY + ')\\fs' + size + '\\bord' + border + ink + '}';
+    const ink = colors ? `\\1c&H${bgr(colors.activeColor)}&\\2c&H${bgr(colors.inactiveColor)}&`
+      + `\\1a&H${assAlpha(colors.activeColor)}&\\2a&H${assAlpha(colors.inactiveColor)}&` : '';
+    const position = '{\\an5\\pos(' + width / 2 + ',' + centerY + ')\\fs' + size + assTracking(letterSpacing) + '\\bord' + border + ink + '}';
     const cueStart = assCentiseconds(showAt + offset);
     const lyrics = words.map(word => {
       // Round on the output clock so the cursor ends on the same tick as the first sweep.
@@ -153,7 +159,7 @@ export function toAss(title: string, artist: string, duration: number, lines: re
     const fade = cdg ? '' : '{\\fad(' + Math.round(fadeIn * 1000) + ',' + Math.round(fadeOut * 1000) + ')}';
     return assDialogue(0, showAt + offset, hideAt + offset, position + fade + lyrics);
   });
-  for (const { leadInCue, centerY, words, fontSize, singer } of entries) {
+  for (const { leadInCue, centerY, words, fontSize, letterSpacing, singer } of entries) {
     if (cdg || !leadInCue) continue;
     const { width: pill, height, gap, travel, startSeconds, endSeconds } = leadInCue;
     const radius = pill / 2, control = Math.round(radius * .5523 * 10) / 10;
@@ -169,27 +175,36 @@ export function toAss(title: string, artist: string, duration: number, lines: re
     const border = Math.max(.5, pill * .1).toFixed(2);
     const { activeColor } = singerLyricColors(style, singer, singers, multiple);
     const marker = `{\\an5\\move(${x - travel},${y},${x},${y})\\fs${size}\\bord${border}\\shad0`
-      + `\\1c&H${bgr(activeColor)}&\\3c&H${bgr(style.outlineColor)}&\\p1}${path}`
-      + '{\\p0\\alpha&HFF&}' + escapeAss(words.map(word => word.text).join(''));
+      + `\\1c&H${bgr(activeColor)}&\\1a&H${assAlpha(activeColor)}&\\3c&H${bgr(style.outlineColor)}&\\p1}${path}`
+      + `{\\p0\\alpha&HFF&${assTracking(letterSpacing)}}` + escapeAss(words.map(word => word.text).join(''));
     events.push(assDialogue(1, startSeconds + offset, endSeconds + offset, marker));
   }
-  const rectangle = (left: number, top: number, right: number, bottom: number, color: string, motion = '') =>
-    '{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H' + bgr(color) + '&' + motion + '\\p1}m '
+  const rectangle = (left: number, top: number, right: number, bottom: number, color: string, opacity: number, motion = '') =>
+    `{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${bgr(color)}&\\1a&H${assAlpha(color, opacity)}&${motion}\\p1}m `
       + left + ' ' + top + ' l ' + right + ' ' + top + ' ' + right + ' ' + bottom + ' ' + left + ' ' + bottom + '{\\p0}';
   const outputBars = bars.filter(bar => !presentation?.openingCountdown || bar.style !== style.countdownBar || bar.start !== 0)
     .map(bar => ({ ...bar, start: bar.start + offset, end: bar.end + offset }));
   if (presentation?.openingCountdown) outputBars.push(presentation.openingCountdown);
   for (const bar of outputBars) {
     const { x, y, start, end, border, style: colors } = bar;
+    const { opacity } = colors;
+    if (!opacity) continue;
     const right = x + bar.width, bottom = y + bar.height;
     const leftInside = x + border, rightInside = right - border, topInside = y + border, bottomInside = bottom - border;
     const milliseconds = Math.max(1, Math.round((end - start) * 1000));
-    // libass interpolates a rectangular clip, revealing the fill from left to right.
-    const animated = '\\clip(' + [leftInside, topInside, leftInside, bottomInside].join(',') + ')'
-      + '\\t(0,' + milliseconds + ',\\clip(' + [leftInside, topInside, rightInside, bottomInside].join(',') + '))';
-    if (border) events.push(assDialogue(1, start, end, rectangle(x, y, right, bottom, colors.borderColor)));
-    events.push(assDialogue(2, start, end, rectangle(leftInside, topInside, rightInside, bottomInside, colors.trackColor)));
-    events.push(assDialogue(3, start, end, rectangle(leftInside, topInside, rightInside, bottomInside, colors.fillColor, animated)));
+    // Animated complementary clips keep translucent fill and track from stacking.
+    const clip = (left: number, right: number) => `\\clip(${left},${topInside},${right},${bottomInside})`;
+    const fill = clip(leftInside, leftInside) + `\\t(0,${milliseconds},${clip(leftInside, rightInside)})`;
+    const track = clip(leftInside, rightInside) + `\\t(0,${milliseconds},${clip(rightInside, rightInside)})`;
+    if (border) {
+      const edges = [[x, y, right, topInside], [x, bottomInside, right, bottom],
+        [x, topInside, leftInside, bottomInside], [rightInside, topInside, right, bottomInside]];
+      for (const [left, top, rightEdge, bottomEdge] of edges) {
+        events.push(assDialogue(1, start, end, rectangle(left, top, rightEdge, bottomEdge, colors.borderColor, opacity)));
+      }
+    }
+    events.push(assDialogue(2, start, end, rectangle(leftInside, topInside, rightInside, bottomInside, colors.trackColor, opacity, track)));
+    events.push(assDialogue(3, start, end, rectangle(leftInside, topInside, rightInside, bottomInside, colors.fillColor, opacity, fill)));
   }
   return header + events.join('\n') + '\n';
 }

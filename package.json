@@ -1,6 +1,6 @@
 {
   "name": "proper-karaoke-studio",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "private": true,
   "license": "MPL-2.0",
   "type": "module",
@@ -29,6 +29,15 @@
   "build": {
     "appId": "com.thepropervolume.karaokestudio",
     "productName": "KaraStudio",
+    "fileAssociations": [
+      {
+        "ext": "psj",
+        "name": "KaraStudio Project",
+        "description": "KaraStudio Project",
+        "mimeType": "application/x-karastudio-project",
+        "role": "Editor"
+      }
+    ],
     "files": [
       "dist/**",
       "dist-electron/main.cjs",
@@ -131,6 +140,7 @@
     "yazl": "^3.3.1"
   },
   "devDependencies": {
+    "@resvg/resvg-wasm": "2.6.2",
     "@types/hyphen": "1.14.0",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",

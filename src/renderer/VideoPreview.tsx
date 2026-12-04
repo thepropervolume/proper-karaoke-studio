@@ -4,7 +4,7 @@ import type { StudioSinger } from '../domain/singers';
 import { lyricFonts, type LyricStyle } from '../domain/lyric-style';
 import { titleCardLayout, videoCountdownBar, videoTimeline,
   type VideoAnimation, type VideoLogo, type VideoPresentation } from '../domain/video-presentation';
-import { videoScenesAt } from '../domain/video-scene-transitions';
+import { videoLogoIntervals, videoScenesAt } from '../domain/video-scene-transitions';
 import { KaraFunPlayer } from '../shared/from-booth/display/karafun-player';
 import { paintKaraFunLyrics } from '../shared/from-booth/display/karafun-lyrics';
 import { BackdropPreview } from './BackdropPreview';
@@ -16,9 +16,9 @@ export function PreviewLogo({ url, value }: { url?: string; value: VideoLogo }) 
   if (!url) return null;
   return <img className="presentation-logo" alt="Overlay logo" src={url} style={{
     width: value.width + '%', opacity: value.opacity,
-    maxHeight: 100 - value.offsetY + '%', objectPosition: value.corner.endsWith('left') ? 'left center' : 'right center',
-    [value.corner.endsWith('left') ? 'left' : 'right']: value.offsetX + '%',
-    [value.corner.startsWith('top') ? 'top' : 'bottom']: value.offsetY + '%',
+    maxHeight: 100 - Math.max(0, value.marginY) + '%', objectPosition: value.corner.endsWith('left') ? 'left center' : 'right center',
+    [value.corner.endsWith('left') ? 'left' : 'right']: value.marginX + '%',
+    [value.corner.startsWith('top') ? 'top' : 'bottom']: value.marginY + '%',
   }} />;
 }
 
@@ -65,6 +65,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
   const hasAudio = duration > 0 && stems.some(stem => stem.url);
   const at = Math.min(position, plan.duration);
   const scenes = videoScenesAt(plan, value, at);
+  const showLogo = videoLogoIntervals(scenes, value.logo).some(({ start, end }) => at >= start && at < end);
   const song = scenes.find(scene => scene.kind === 'song');
   const showSong = Boolean(song);
   const songAt = song ? song.mediaStart + song.elapsed : at;
@@ -204,7 +205,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
         const url = assets[kind];
         return url && <AnimationPreview key={key + url} url={url} settings={value[kind]} {...scene} playing={moving} report={setError} />;
       })}
-      <PreviewLogo url={assets.logo} value={value.logo} />
+      {showLogo && <PreviewLogo url={assets.logo} value={value.logo} />}
     </div>
     <div className="row presentation-transport">
       <button type="button" className="primary" disabled={!plan.duration || hasAudio && !audioReady} onClick={toggle}>{playing ? 'Pause' : 'Play Preview'}</button>

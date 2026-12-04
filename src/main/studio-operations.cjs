@@ -13,6 +13,7 @@ const { portableBackgroundPath } = require('../domain/project.ts');
 const { cdgLyricColors, toAss, toTitleAss, toTitleFooterAss } = require('../domain/lyrics-formats.ts');
 const { normalizeVideoPresentation, portableVideoPath, TITLE_BACKGROUND_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS, VIDEO_LOGO_EXTENSIONS, videoCountdownBar, videoPresentationAssets } = require('../domain/video-presentation.ts');
 const { appendVideoPresentation, backdropInput, readVideoPresentation, decimal } = require('./video-export.cjs');
+const { rasterizeSvgLogo } = require('./svg-logo.cjs');
 const { normalizeVideoExportOptions, offsetExportLyrics, videoResolutions, videoQualities } = require('../domain/video-export-options.ts');
 const { lyricFonts, normalizeLyricStyle, portableLyricFontPath } = require('../domain/lyric-style.ts');
 const { describeLyricFont, fontFile } = require('./lyric-fonts.cjs');
@@ -377,6 +378,10 @@ async function exportVideo(input, destination, overwrite = true) {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tpv-studio-'));
   const assPath = path.join(tempDir, 'lyrics.ass');
   try {
+    const logo = presentation.logo;
+    if (logo.path && path.extname(logo.path).toLowerCase() === '.svg') {
+      logo.path = await rasterizeSvgLogo(logo.path, path.join(tempDir, 'logo.png'));
+    }
     const args = ['-y', '-nostdin'];
     const color = exportBackground(input.backgroundColor, '0x171226');
     const hasTitles = Boolean(timeline.openingTitle || timeline.closingTitle);

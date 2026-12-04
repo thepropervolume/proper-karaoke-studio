@@ -1,4 +1,5 @@
 import { dirname, resolve } from 'node:path';
+import { normalizeHexColor } from '../domain/brand-palette.ts';
 import { defaultLyricStyle, normalizeLyricStyle, safeFontFamily } from '../domain/lyric-style.ts';
 import {
   defaultVideoPresentation, normalizeVideoPresentation,
@@ -14,7 +15,7 @@ const emptyFont = { path: '', family: '', exportName: '' };
 const visualSettings = {
   style: {
     property: 'lyricStyle',
-    defaults: { ...defaultLyricStyle, customFont: emptyFont },
+    defaults: { ...defaultLyricStyle, customFont: emptyFont, presetName: '' },
     normalize: normalizeLyricStyle,
   },
   presentation: {
@@ -36,6 +37,7 @@ const fontFields = {
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isColor = key => key.endsWith('Color');
 const tintField = 'presentation.titleCard.backgroundColor';
+const legacyLogoMargins = new Map([['offsetX', 'marginX'], ['offsetY', 'marginY']]);
 
 async function visualPath(value, folder, label, extensions) {
   if (typeof value !== 'string' || !value.trim() || /[\x00-\x1f]/u.test(value)) throw new Error(`${label} must be a local media path.`);
@@ -46,7 +48,9 @@ async function visualPath(value, folder, label, extensions) {
 async function validatePatch(defaults, patch, prefix, folder) {
   if (!isObject(patch)) throw new Error(`${prefix} must be a JSON object.`);
   const result = {};
-  for (const [name, value] of Object.entries(patch)) {
+  for (const [field, value] of Object.entries(patch)) {
+    const name = prefix === 'presentation.logo' ? legacyLogoMargins.get(field) ?? field : field;
+    if (name !== field && Object.hasOwn(patch, name)) continue;
     const key = `${prefix}.${name}`;
     if (!Object.hasOwn(defaults, name)) throw new Error(`Unknown visual setting: ${key}.`);
     const expected = defaults[name];
@@ -59,9 +63,9 @@ async function validatePatch(defaults, patch, prefix, folder) {
     } else if (Object.hasOwn(fontFields, prefix) && name === 'path') {
       result[name] = await visualPath(value, folder, key, fonts.FONT_EXTENSIONS);
     } else if (isColor(name)) {
-      const format = key === tintField ? /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i : /^#[0-9a-f]{6}$/i;
-      if (typeof value !== 'string' || !format.test(value)) throw new Error(`${key} must be a hex color such as #109dd9.`);
-      result[name] = value.toLowerCase();
+      const color = normalizeHexColor(value, key === tintField || prefix.startsWith('style') && key !== 'style.backgroundColor');
+      if (!color) throw new Error(`${key} must be a hex color such as #109dd9.`);
+      result[name] = color;
     } else {
       if (typeof value !== typeof expected || typeof value === 'number' && !Number.isFinite(value)) {
         throw new Error(`${key} must be a ${typeof expected}.`);
@@ -94,7 +98,9 @@ function parseAssignments(action, assignments) {
       if (!isObject(container[part])) container[part] = {};
       container = container[part];
     }
-    const last = parts.at(-1);
+    const field = parts.at(-1);
+    const last = action === 'presentation' && parts.length === 2 && parts[0] === 'logo'
+      ? legacyLogoMargins.get(field) ?? field : field;
     if (!Object.hasOwn(defaults, last)) throw new Error(`Unknown visual setting: ${action}.${name}.`);
     const expected = defaults[last], raw = assignment.slice(equals + 1);
     const useText = typeof expected === 'string' || Object.hasOwn(mediaFields, `${action}.${name}`) && raw !== 'null';
@@ -126,10 +132,10 @@ async function resolveFont(options, patch, prefix, asset) {
 function checkNormalized(patch, normalized, prefix) {
   for (const [key, value] of Object.entries(patch)) {
     const name = `${prefix}.${key}`;
-    // The selected font file defines its family, and RGBA is stored as separate color and opacity values.
+    // The font file defines its family. The title tint stores alpha separately.
     if (Object.hasOwn(fontFields, name)) continue;
     if (isObject(value)) checkNormalized(value, normalized[key], name);
-    else if ((name === tintField ? value.slice(0, 7) : value) !== normalized[key]) {
+    else if ((name === tintField ? value.slice(0, 7) : value) !== (name === 'style.presetName' ? normalized[key] ?? '' : normalized[key])) {
       throw new Error(`Unsupported value for ${name}: ${JSON.stringify(value)}.`);
     }
   }

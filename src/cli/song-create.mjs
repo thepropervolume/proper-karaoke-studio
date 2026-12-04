@@ -1,6 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { projectSuffix } from '../domain/project-filename.mjs';
 import { applyForcedAlignment } from '../domain/forced-alignment.ts';
 import { projectSchema, saveProject } from '../domain/project-file.mjs';
 import { separatedStemRole } from '../domain/separated-stem-role.ts';
@@ -37,7 +38,7 @@ export async function createSong(request, { acquire, separate, align, styleProje
     if (error.code === 'EEXIST') throw new Error('Choose a new output directory. This one already exists: ' + directory);
     throw error;
   });
-  const projectPath = path.join(directory, 'song.tpv.json');
+  const projectPath = path.join(directory, 'song' + projectSuffix);
   const output = path.join(directory, 'karaoke.mp4');
   let projectSaved = false;
   try {

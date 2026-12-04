@@ -1,8 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { defaultLyricStyle, lyricFonts, lyricLineCounts, type CustomLyricFont, type LyricBarStyle, type LyricStyle } from '../domain/lyric-style';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { defaultBrandPalette, maxBrandColors, normalizeHexColor, type BrandPalette } from '../domain/brand-palette';
+import { defaultLyricStyle, lyricFonts, lyricLetterSpacing, lyricLineCounts, type CustomLyricFont, type LyricBarStyle, type LyricStyle } from '../domain/lyric-style';
 import { HelpTip } from './HelpTip';
 import { AppearancePresetControls } from './AppearancePresetControls';
 import { PreferenceField, preferenceError } from './PreferencesDialog';
+import { VisualSettingsPanel } from './VisualSettingsPanel';
 
 const palette = [
   ['textColor', 'Lyric Text', 'Color of lyrics before the singer reaches them.'],
@@ -11,23 +13,24 @@ const palette = [
   ['backgroundColor', 'Background', 'Used when no backdrop is selected or when a non-looping backdrop finishes.'],
 ] as const;
 
-function ColorControl({ label, hint, value, change, reset }: {
-  label: string; hint: string; value: string; change(value: string): void; reset(): void;
+function ColorControl({ label, hint, value, change, reset, alpha = true, swatches }: {
+  label: string; hint: string; value: string; change(value: string): void; reset?(): void; alpha?: boolean; swatches?: string;
 }) {
   const [hex, setHex] = useState(value);
   useEffect(() => setHex(value), [value]);
-  const valid = /^#?[a-f0-9]{6}$/i.test(hex);
+  const color = (value: string) => normalizeHexColor('#' + value.replace(/^#/, ''), alpha);
   return <div className="color-control">
-    <div className="preference-field-label"><span>{label}</span><HelpTip label={label}>{hint}</HelpTip></div>
+    <div className="preference-field-label"><span>{label}</span><HelpTip label={label}>{hint + (alpha ? ' Add two hex digits for opacity, like #601CE980 for 50%.' : '')}</HelpTip></div>
     <div className="row">
-      <input type="color" aria-label={label + ' color picker'} value={value} onChange={event => change(event.target.value)} />
-      <input type="text" spellCheck={false} maxLength={7} aria-label={label + ' hex code'} aria-invalid={!valid} value={hex}
+      <input type="color" list={swatches} aria-label={label + ' color picker'} value={value.slice(0, 7)} onChange={event => change(event.target.value + value.slice(7, 9))} />
+      <input type="text" spellCheck={false} maxLength={alpha ? 9 : 7} aria-label={label + ' hex code'} aria-invalid={!color(hex)} value={hex}
         placeholder="#601CE9" onChange={event => {
           const next = event.target.value;
           setHex(next);
-          if (/^#?[a-f0-9]{6}$/i.test(next)) change('#' + next.replace(/^#/, '').toLowerCase());
-        }} />
-      <button type="button" className="field-reset" aria-label={'Reset ' + label} onClick={() => { reset(); setHex(value); }}>Reset</button>
+          const parsed = color(next);
+          if (parsed) change(parsed);
+        }} onBlur={() => setHex(value)} />
+      {reset && <button type="button" className="field-reset" aria-label={'Reset ' + label} onClick={() => { reset(); setHex(value); }}>Reset</button>}
     </div>
   </div>;
 }
@@ -59,8 +62,8 @@ const barColors = [
   ['borderColor', 'Border', 'Outline around the bar.'],
 ] as const;
 
-function BarControls<Style extends LyricBarStyle>({ title, description, value, defaults, change, children }: {
-  title: string; description: string; value: Style; defaults: Style; change(next: Style): void; children?: ReactNode;
+function BarControls<Style extends LyricBarStyle>({ title, description, value, defaults, change, children, swatches }: {
+  title: string; description: string; value: Style; defaults: Style; change(next: Style): void; children?: ReactNode; swatches: string;
 }) {
   return <details className="settings-group">
     <summary>{title}</summary>
@@ -72,23 +75,28 @@ function BarControls<Style extends LyricBarStyle>({ title, description, value, d
       <div className="preferences-fields">{barGeometry.map(([key, label, min, max, step, hint]) => (
         <NumberControl key={key} label={title + ' ' + label} hint={hint} min={min} max={max} step={step} value={value[key]}
           change={number => change({ ...value, [key]: number })} reset={() => change({ ...value, [key]: defaults[key] })} />
-      ))}{children}</div>
+      ))}<NumberControl label={title + ' Opacity (%)'} hint="Let the backdrop show through the whole bar." min={0} max={100}
+        value={Math.round(value.opacity * 100)} change={opacity => change({ ...value, opacity: opacity / 100 })}
+        reset={() => change({ ...value, opacity: defaults.opacity })} />{children}</div>
       <div className="preferences-fields">{barColors.map(([key, label, hint]) => (
-        <ColorControl key={key} label={title + ' ' + label} hint={hint} value={value[key]}
+        <ColorControl key={key} label={title + ' ' + label} hint={hint} value={value[key]} swatches={swatches}
           change={color => change({ ...value, [key]: color })} reset={() => change({ ...value, [key]: defaults[key] })} />
       ))}</div>
     </div>
   </details>;
 }
 
-export function LyricAppearance({ value, change, close, backdrop, chooseBackdrop, clearBackdrop, busy, onDefaultSaved, showHighlight = true }: {
-  value: LyricStyle; change(next: LyricStyle): void; close(): void;
-  backdrop?: string; chooseBackdrop(): void; clearBackdrop(): void; busy: boolean;
+export function LyricAppearance({ value, change, close, save, backdrop, loop, changeLoop, chooseBackdrop, clearBackdrop, busy, onDefaultSaved, showHighlight = true }: {
+  value: LyricStyle; change(next: LyricStyle): void; close(): void; save(): void;
+  backdrop?: { path: string; url?: string; motion?: boolean };
+  loop: boolean; changeLoop(value: boolean): void; chooseBackdrop(): void; clearBackdrop(): void; busy: boolean;
   onDefaultSaved(value: LyricStyle): void; showHighlight?: boolean;
 }) {
   const [fonts, setFonts] = useState<CustomLyricFont[]>([]);
   const [fontBusy, setFontBusy] = useState(false);
   const [error, setError] = useState('');
+  const [brandPalette, setBrandPalette] = useState<BrandPalette>(defaultBrandPalette);
+  const swatches = useId();
   useEffect(() => { void window.studio.listLyricFonts().then(setFonts).catch(cause => setError(preferenceError(cause))); }, []);
   const selected = value.font === 'custom' && value.customFont ? value.customFont.path : value.font;
   const custom = [...new Map([...(value.customFont ? [value.customFont] : []), ...fonts].map(font => [font.path, font])).values()];
@@ -103,12 +111,8 @@ export function LyricAppearance({ value, change, close, backdrop, chooseBackdrop
     } catch (cause) { setError(preferenceError(cause)); }
     finally { setFontBusy(false); }
   }
-  return <div className="settings" role="presentation" onMouseDown={event => { if (event.currentTarget === event.target) close(); }}>
-    <section className="settings-card lyric-appearance" aria-labelledby="lyric-appearance-title" role="dialog" aria-modal="true"
-      onKeyDown={event => { if (event.key === 'Escape') close(); }}>
-      <div className="row spaced"><h2 id="lyric-appearance-title">Lyric Appearance</h2>
-        <button type="button" autoFocus onClick={close}>Done</button>
-      </div>
+  return <VisualSettingsPanel title="Lyric Appearance" busy={busy || fontBusy} onSave={save} onCancel={close}>
+      <datalist id={swatches}>{[...new Set(brandPalette.colors)].map(color => <option key={color} value={color} />)}</datalist>
       <AppearancePresetControls kind="lyrics" value={value} onChange={change} onDefaultSaved={onDefaultSaved} />
       <div className="preferences-fields">
         <PreferenceField label="Font" hint="The selected font is used in both the singer preview and video exports." reset={() => change({ ...value, font: defaultLyricStyle.font })}>
@@ -131,6 +135,9 @@ export function LyricAppearance({ value, change, close, backdrop, chooseBackdrop
           value={value.fontSize} change={fontSize => change({ ...value, fontSize })} reset={() => change({ ...value, fontSize: defaultLyricStyle.fontSize })} />
         <NumberControl label="Line Height (%)" hint="Spacing between lyric rows as a percentage of the font size." min={105} max={260}
           value={value.leading} change={leading => change({ ...value, leading })} reset={() => change({ ...value, leading: defaultLyricStyle.leading })} />
+        <NumberControl label="Letter Spacing (px)" hint="Add or remove space between characters. The value scales with the lyric font in preview and export."
+          min={lyricLetterSpacing.min} max={lyricLetterSpacing.max} step={.5} value={value.letterSpacing}
+          change={letterSpacing => change({ ...value, letterSpacing })} reset={() => change({ ...value, letterSpacing: defaultLyricStyle.letterSpacing })} />
       </div>
       <div className="row">
         <label className="row lyric-caps"><input type="checkbox" checked={value.allCaps} onChange={event => change({ ...value, allCaps: event.target.checked })} />All Caps</label>
@@ -138,17 +145,25 @@ export function LyricAppearance({ value, change, close, backdrop, chooseBackdrop
         <button type="button" className="field-reset" aria-label="Reset All Caps" onClick={() => change({ ...value, allCaps: defaultLyricStyle.allCaps })}>Reset</button>
       </div>
       <div className="preferences-fields">
-        {palette.filter(([key]) => showHighlight || key !== 'highlightColor').map(([key, label, hint]) => <ColorControl key={key} label={label} hint={hint} value={value[key]}
+        {palette.filter(([key]) => showHighlight || key !== 'highlightColor').map(([key, label, hint]) => <ColorControl key={key} label={label} hint={hint} value={value[key]} swatches={swatches} alpha={key !== 'backgroundColor'}
           change={color => change({ ...value, [key]: color })} reset={() => change({ ...value, [key]: defaultLyricStyle[key] })} />)}
       </div>
       <div className="settings-group">
         <div className="row spaced"><div className="row"><h3>Backdrop</h3><HelpTip label="Backdrop">Use a still image, animated GIF, or muted MP4 behind the lyrics.</HelpTip></div>
           <div className="toolbar"><button type="button" disabled={busy} onClick={chooseBackdrop}>{backdrop ? 'Change Backdrop…' : 'Choose Backdrop…'}</button>
             {backdrop && <button type="button" disabled={busy} onClick={clearBackdrop}>Remove</button>}</div></div>
-        {backdrop && <span className="muted" title={backdrop}>{backdrop.split(/[\\/]/).at(-1)}</span>}
+        {backdrop && <div className="row backdrop-selection">
+          {backdrop.url && (backdrop.motion
+            ? <video className="backdrop-thumbnail" src={backdrop.url} muted playsInline preload="metadata" aria-hidden="true" />
+            : <img className="backdrop-thumbnail" src={backdrop.url} alt="" />)}
+          <div><div className="muted" title={backdrop.path}>{backdrop.path.split(/[\\/]/).at(-1)}</div>
+            {backdrop.motion && <label className="row lyric-caps"><input type="checkbox" checked={loop} disabled={busy}
+              onChange={event => changeLoop(event.target.checked)} />Loop</label>}
+          </div>
+        </div>}
       </div>
       <BarControls title="Song Progress Bar" description="Fill from left to right as the song plays." value={value.progressBar}
-        defaults={defaultLyricStyle.progressBar} change={progressBar => change({ ...value, progressBar })} />
+        defaults={defaultLyricStyle.progressBar} change={progressBar => change({ ...value, progressBar })} swatches={swatches} />
       <details className="settings-group">
         <summary>Lead-In Cue</summary>
         <div className="bar-settings">
@@ -164,13 +179,28 @@ export function LyricAppearance({ value, change, close, backdrop, chooseBackdrop
         </div>
       </details>
       <BarControls title="Countdown Bar" description="Fill during long breaks and clear before the next lyrics fade in." value={value.countdownBar}
-        defaults={defaultLyricStyle.countdownBar} change={countdownBar => change({ ...value, countdownBar })}>
+        defaults={defaultLyricStyle.countdownBar} change={countdownBar => change({ ...value, countdownBar })} swatches={swatches}>
         <NumberControl label="Minimum Break (seconds)" hint="The shortest gap that can show a countdown." min={2} max={120} step={.5}
           value={value.countdownBar.minimumBreak} change={minimumBreak => change({ ...value, countdownBar: { ...value.countdownBar, minimumBreak } })}
           reset={() => change({ ...value, countdownBar: { ...value.countdownBar, minimumBreak: defaultLyricStyle.countdownBar.minimumBreak } })} />
       </BarControls>
+      <details className="settings-group">
+        <summary>Brand Color Palette</summary>
+        <div className="stack bar-settings">
+          <AppearancePresetControls kind="palette" value={brandPalette} onChange={setBrandPalette} restoreStyle={setBrandPalette} />
+          <div className="preferences-fields">{brandPalette.colors.map((color, index) => (
+            <div key={index} className="row brand-palette-entry">
+              <ColorControl label={'Brand Color ' + (index + 1)} hint="Available in lyric and bar color pickers." value={color} alpha={false}
+                change={next => setBrandPalette(current => ({ colors: current.colors.map((value, at) => at === index ? next : value) }))} />
+              <button type="button" className="field-reset" aria-label={'Remove brand color ' + (index + 1)}
+                onClick={() => setBrandPalette(current => ({ colors: current.colors.filter((_, at) => at !== index) }))}>Remove</button>
+            </div>
+          ))}</div>
+          <button type="button" disabled={brandPalette.colors.length >= maxBrandColors}
+            onClick={() => setBrandPalette(current => ({ colors: [...current.colors, '#ffffff'] }))}>Add Color</button>
+        </div>
+      </details>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row preference-actions"><button type="button" onClick={() => change({ ...defaultLyricStyle })}>Reset to Factory Defaults</button></div>
-    </section>
-  </div>;
+  </VisualSettingsPanel>;
 }

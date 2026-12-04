@@ -1,0 +1,6 @@
+KaraStudio bundles the unmodified @resvg/resvg-wasm 2.6.2 release under
+the Mozilla Public License 2.0. A copy of the MPL 2.0 ships as LICENSE.
+
+Corresponding source and its upstream license are available from resvg-js
+at commit 9ca058462ac529120c8cc84ddcd6fef644cc5406 (tag v2.6.2):
+https://github.com/thx/resvg-js/tree/9ca058462ac529120c8cc84ddcd6fef644cc5406

@@ -106,3 +106,27 @@ test('legacy projects get defaults and saved styles round-trip with bounded valu
     { ...defaultLyricStyle, font: 'serif', linesPerScreen: 2, outlineColor: '#ff44cc' });
   assert.deepEqual(normalizeLyricStyle({ font: ['serif'], linesPerScreen: 8, textColor: ['#ffffff'] } as unknown as typeof defaultLyricStyle), defaultLyricStyle);
 });
+
+test('saved lyric spacing, preset name and translucent colors reach the preview and export', () => {
+  const style = normalizeLyricStyle({
+    letterSpacing: 12, presetName: '  Stage Blue  ', textColor: '#FFFFFF40', highlightColor: '#FF000080', outlineColor: '#10102000',
+    progressBar: { ...defaultLyricStyle.progressBar, enabled: true, opacity: .5, fillColor: '#00ff0080' },
+  });
+  const lines = [line('one', 'Letters', 3, 5)];
+  const timing = toRenderTiming(lines, 8, style);
+  assert.equal(style.presetName, 'Stage Blue');
+  assert.equal(timing.pages[0].lines[0].letterSpacing, 12);
+  assert.equal(timing.pages[0].inactiveColor, '#ffffff40');
+  assert.equal(timing.pages[0].activeColor, '#ff000080');
+  assert.equal(timing.bars[0].y, 0);
+  assert.equal(timing.bars[0].style.opacity, .5);
+  const ass = toAss('Song', 'Artist', 8, lines, 'video', style);
+  assert.match(ass, /&H7f0000ff,&Hbfffffff,&Hff201010/);
+  assert.match(ass, /\\fsp12\\bord/);
+  assert.match(ass, /\\1c&H00ff00&\\1a&Hbf&/);
+  assert.match(ass, /\\1c&H2b2b2b&\\1a&H7f&/);
+  const cdg = toAss('Song', 'Artist', 8, lines, 'cdg', style);
+  assert.match(cdg, /\\fsp[0-9.]+\\bord0/);
+  assert.match(cdg, /&H00ff00ff,&H00ffffff/);
+  assert.doesNotMatch(cdg, /\\clip\(/);
+});

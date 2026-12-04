@@ -16,9 +16,9 @@ const commandsByGroup = {
 
 const examples = {
   'project init': 'project init --title "First Song" --artist "Artist"',
-  'project info': 'project info --project "Song.tpv.json"',
-  'project open': 'project open --project "Song.tpv.json"',
-  'project import-kit': 'project import-kit "Song.tpvkit" --project "Song.tpv.json"',
+  'project info': 'project info --project "Song.json.psj"',
+  'project open': 'project open --project "Song.json.psj"',
+  'project import-kit': 'project import-kit "Song.tpvkit" --project "Song.json.psj"',
   'project metadata': 'project metadata --title "New Title"',
   'project backdrop': 'project backdrop "Stage Loop.mp4"',
   'project style': 'project style --set "countdownBar.enabled=true"',
@@ -41,7 +41,7 @@ const examples = {
   'lyrics download': 'lyrics download --artist "Artist" --title "Song" --output-dir "lyrics"',
   'lyrics setup': 'lyrics setup --engine whisperx --status',
   'lyrics languages': 'lyrics languages --engine qwen',
-  'lyrics align': 'lyrics align --project "Song.tpv.json" --first-cue 12 --last-cue 17',
+  'lyrics align': 'lyrics align --project "Song.json.psj" --first-cue 12 --last-cue 17',
   'lyrics format': 'lyrics format --lyrics "Song.txt" --output "Formatted.txt"',
   'lyrics shift': 'lyrics shift 2 3 --offset-ms=-250',
   'export video': 'export video --output "Karaoke.mp4" --resolution 1080p',
@@ -95,7 +95,7 @@ export function commandHelp({ commandName, productName, version, commands, stand
     '      --project-config <file>  Use this project configuration.',
   ];
   if (Object.hasOwn(commands, target)) {
-    const project = standaloneCommands.has(target) ? [] : ['      --project <file>   Use this project file. [default: studio.tpv.json]'];
+    const project = standaloneCommands.has(target) ? [] : ['      --project <file>   Use this project file. [default: studio.json.psj]'];
     const output = hasFileOutput(commands[target]) ? [] : ['      --output <mode>    Alias for --format.'];
     return [commandsByGroup[target.split(' ')[0]], '', 'Usage:', '  ' + usage(commandName, target, commands[target], standaloneCommands),
       '', ...globals, ...project, ...output, '', 'Example:', '  ' + commandName + ' ' + (examples[target] ?? target)].join('\n');

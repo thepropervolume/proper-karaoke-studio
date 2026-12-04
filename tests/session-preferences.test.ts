@@ -8,7 +8,7 @@ import preferences from '../src/main/session-preferences.cjs';
 import { DEFAULT_LYRIC_FORMAT_OPTIONS } from '../src/domain/lyric-format';
 import { DEFAULT_SYLLABLE_MARKER, validateSyllableMarker } from '../src/domain/syllable-marker';
 
-test('session settings survive a second read and saved defaults survive a new session', async t => {
+test('current preferences survive a relaunch without replacing saved reset defaults', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'studio-settings-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, 'settings.json');
@@ -24,11 +24,14 @@ test('session settings survive a second read and saved defaults survive a new se
   assert.equal(settings.get().alignmentLanguage, 'es');
   assert.equal(settings.defaults().saved.alignmentLanguage, 'en');
   assert.equal(settings.defaults().factory.separatorAdapter, 'audio-separator');
-  assert.equal(preferences.createSessionPreferences(file).get().alignmentLanguage, 'en');
+  const reopened = preferences.createSessionPreferences(file);
+  assert.equal(reopened.get().alignmentLanguage, 'es');
+  assert.equal(reopened.defaults().saved.alignmentLanguage, 'en');
   assert.throws(() => settings.save({ ...starting, separatorModel: 'wrong' }, 'default'), /Choose an available model/);
   settings.save({ ...starting, alignmentLanguage: 'fr' }, 'default');
   assert.equal(JSON.parse(await readFile(file, 'utf8')).alignmentLanguage, 'fr');
   assert.equal(preferences.createSessionPreferences(file).get().alignmentLanguage, 'fr');
+  assert.equal(preferences.createSessionPreferences(file).defaults().saved.alignmentLanguage, 'fr');
 });
 
 test('the alignment engine follows session and saved scopes and validates provider languages', async t => {
@@ -42,6 +45,10 @@ test('the alignment engine follows session and saved scopes and validates provid
   assert.equal(settings.defaults().saved.alignmentEngine, 'whisperx');
   assert.throws(() => settings.save({ ...starting, alignmentEngine: 'vultr', alignmentLanguage: 'ar' }, 'default'), /supported by Vultr/);
   assert.throws(() => settings.save({ ...starting, alignmentEngine: 'unknown' }, 'default'), /supported AI Sync engine/);
+  settings.save({ ...starting, alignmentEngine: 'vultr', alignmentLanguage: 'es' }, 'session');
+  const current = preferences.createSessionPreferences(file).get();
+  assert.equal(current.alignmentEngine, 'vultr');
+  assert.equal(current.alignmentLanguage, 'es');
   settings.save({ ...starting, alignmentEngine: 'audioshake' }, 'default');
   const reloaded = preferences.createSessionPreferences(file).get();
   assert.equal(reloaded.alignmentEngine, 'audioshake');

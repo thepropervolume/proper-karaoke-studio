@@ -7,6 +7,7 @@ import { shiftLyricTimings } from '../domain/shift-lyrics.ts';
 import { parseLyricsFile, parseStamp } from '../domain/lyrics-formats.ts';
 import { mapJsonLyrics } from '../domain/json-lyric-mapping.ts';
 import { loadProject, projectRevision, projectSchema, saveProject, stemRoles } from '../domain/project-file.mjs';
+import { defaultProjectFile } from '../domain/project-filename.mjs';
 import operations from '../main/studio-operations.cjs';
 
 export { loadProject, projectRevision, saveProject } from '../domain/project-file.mjs';
@@ -53,7 +54,8 @@ function withDuration(project) {
 }
 
 export function projectFile(args) {
-  return resolve(option(args.options, 'project') ?? 'studio.tpv.json');
+  const file = option(args.options, 'project');
+  return file === undefined ? defaultProjectFile() : resolve(file);
 }
 
 async function localFile(value, extensions, label) {

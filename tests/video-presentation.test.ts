@@ -1,7 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -11,12 +11,19 @@ import { toPortableKitProject, type LyricLine, type StudioProject } from '../src
 import {
   normalizeVideoPresentation, videoCountdownBar, videoTimeline,
 } from '../src/domain/video-presentation';
-import { videoScenesAt } from '../src/domain/video-scene-transitions';
+import { videoLogoIntervals, videoScenes, videoScenesAt } from '../src/domain/video-scene-transitions';
 import kit from '../src/main/kit-import.cjs';
 import ops from '../src/main/studio-operations.cjs';
 
 const line = (startSeconds: number, endSeconds: number): LyricLine =>
   ({ id: 'cue', text: 'A fixture song', startSeconds, endSeconds, words: [] });
+
+test('existing logo padding migrates and signed margins can cross the canvas edge', () => {
+  const old = normalizeVideoPresentation({ logo: { offsetX: 7.5, offsetY: 3 } }).logo;
+  assert.deepEqual([old.marginX, old.marginY, old.showOnAnimations], [7.5, 3, false]);
+  const custom = normalizeVideoPresentation({ logo: { marginX: -12, marginY: -40, showOnAnimations: true } }).logo;
+  assert.deepEqual([custom.marginX, custom.marginY, custom.showOnAnimations], [-12, -30, true]);
+});
 
 test('opening assets fit under existing lead-in before pushing song audio', () => {
   const presentation = normalizeVideoPresentation({
@@ -32,6 +39,9 @@ test('opening assets fit under existing lead-in before pushing song audio', () =
   assert.deepEqual(generous.closingAnimation, { start: 30.18, end: 34.18 });
   assert.deepEqual(videoScenesAt(generous, presentation, 39).map(scene => scene.kind), ['black']);
   assert.equal(generous.duration, 43);
+  const scenePlan = videoScenes(generous, presentation);
+  assert.deepEqual(videoLogoIntervals(scenePlan, presentation.logo), [{ start: 2, end: 30.18 }]);
+  assert.deepEqual(videoLogoIntervals(scenePlan, { ...presentation.logo, showOnAnimations: true }), [{ start: 0, end: 34.18 }]);
   assert.deepEqual([videoCountdownBar(generous, style)?.start, videoCountdownBar(generous, style)?.end], [7, 18.5]);
   const short = videoTimeline([line(1, 2)], 3, presentation, style);
   assert.equal(short.audioStart, 10.5);
@@ -71,18 +81,18 @@ function ffmpeg(args: string[]) {
 }
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0;
-test('FFmpeg composes a source-backed logo, title and speed-adjusted opening/closing clips', { skip: !hasFfmpeg, timeout: 90000 }, async t => {
+test('FFmpeg composites a transparent SVG logo with negative margins only over the titles and song', { skip: !hasFfmpeg, timeout: 90000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'tpv-presentation-test-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
-  const song = join(folder, 'song.wav'), logo = join(folder, 'logo.png');
+  const song = join(folder, 'song.wav'), logo = join(folder, 'logo.svg');
   const intro = join(folder, 'intro.mp4'), outro = join(folder, 'outro.mp4');
   ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=330:duration=3', song]);
-  ffmpeg(['-f', 'lavfi', '-i', 'color=c=yellow:s=50x50', '-frames:v', '1', '-threads', '1', logo]);
+  await writeFile(logo, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><rect width="32" height="40" fill="yellow"/></svg>');
   ffmpeg(['-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=30:d=0.8', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=0.8',
     '-c:v', 'libx264', '-c:a', 'aac', '-shortest', intro]);
   ffmpeg(['-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=30:d=0.6', '-c:v', 'libx264', outro]);
   const presentation = normalizeVideoPresentation({
-    logo: { path: logo, corner: 'top-left', width: 10, offsetX: 2, offsetY: 2, opacity: .8 },
+    logo: { path: logo, corner: 'top-left', width: 10, marginX: -2, marginY: -2, opacity: .8 },
     openingAnimation: { path: intro, duration: .8, speed: 2, muted: false, enter: 'slide-left', exit: 'fade', transitionDuration: .12 },
     closingAnimation: { path: outro, duration: .6, enter: 'fade', exit: 'slide-right', transitionDuration: .12 },
     titleCard: { enabled: true, duration: 1, backgroundColor: '#006600', enter: 'fade', exit: 'slide-right', transitionDuration: .12 },
@@ -104,6 +114,11 @@ test('FFmpeg composes a source-backed logo, title and speed-adjusted opening/clo
   assert.ok(sample('5.33').every(value => value < 10), 'keeping the song tail adds no scene after the outro');
   const yellow = sample('0.85', 60, 60);
   assert.ok(yellow[0] > 180 && yellow[1] > 180, 'logo stays visible over the title');
+  assert.ok(sample('0.85', 112, 60)[0] < 15, 'transparent SVG shows the title backdrop and logo crosses the frame edge');
+  assert.ok(sample('3.00', 60, 60)[1] > 180, 'logo stays visible over the song');
+  assert.ok(sample('0.20', 60, 60)[1] < 15, 'opening animation hides the logo by default');
+  assert.ok(sample('4.90', 60, 60)[2] > 220, 'closing animation hides the logo by default');
+  assert.ok(sample('5.33', 60, 60).every(value => value < 10), 'black tail has no logo');
   const audioSamples = (time: string) => ffmpeg(['-ss', time, '-i', output, '-vn', '-t', '0.03', '-ac', '1', '-f', 's16le', '-']);
   assert.ok(audioSamples('0.20').some(sample => sample > 50), 'unmuted intro audio is mixed');
   assert.ok(audioSamples('0.85').every(sample => sample === 0), 'song waits when the intro cannot fit');

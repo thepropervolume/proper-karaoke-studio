@@ -1,4 +1,5 @@
 import type { LyricLine, TimedWord } from './project';
+import { normalizeHexColor } from './brand-palette';
 import { activeSingerCount, getLyricSinger, getStudioSinger, type LyricSinger, type StudioSinger } from './singers';
 
 // (Windows ascent + descent) / units per em in the three bundled bold faces.
@@ -11,6 +12,7 @@ export const lyricFonts = {
 export type CustomLyricFont = { path: string; family: string; exportName?: string };
 export type LyricBarStyle = {
   enabled: boolean; x: number; y: number; width: number; height: number;
+  opacity: number;
   fillColor: string; trackColor: string; borderColor: string;
 };
 
@@ -19,6 +21,8 @@ export type LyricStyle = {
   customFont?: CustomLyricFont;
   fontSize: number;
   leading: number;
+  letterSpacing: number;
+  presetName?: string;
   allCaps: boolean;
   linesPerScreen: number;
   textColor: string;
@@ -31,25 +35,26 @@ export type LyricStyle = {
 };
 
 export const lyricLineCounts: readonly number[] = [2, 3, 4, 5, 6];
+export const lyricLetterSpacing = { min: -8, max: 36 };
 
 export const defaultLyricStyle: LyricStyle = {
   font: 'sans', allCaps: false, linesPerScreen: 4,
-  fontSize: 87, leading: 160,
+  fontSize: 87, leading: 160, letterSpacing: 0,
   textColor: '#ffffff', highlightColor: '#d5167a', outlineColor: '#101020', backgroundColor: '#171226',
   leadInCue: { enabled: true, minimumGap: 4 },
-  progressBar: { enabled: false, x: 50, y: 1, width: 100, height: .6, fillColor: '#601ce9', trackColor: '#2b2b2b', borderColor: '#000000' },
-  countdownBar: { enabled: false, x: 50, y: 50, width: 56, height: 6, fillColor: '#0eb7ff', trackColor: '#fffff3', borderColor: '#101020', minimumBreak: 6 },
+  progressBar: { enabled: false, x: 50, y: 0, width: 100, height: .6, opacity: 1, fillColor: '#601ce9', trackColor: '#2b2b2b', borderColor: '#000000' },
+  countdownBar: { enabled: false, x: 50, y: 50, width: 56, height: 6, opacity: 1, fillColor: '#0eb7ff', trackColor: '#fffff3', borderColor: '#101020', minimumBreak: 6 },
 };
 
 const numeric = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
-const hexColor = (value: unknown, fallback: string) =>
-  typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : fallback;
+const hexColor = (value: unknown, fallback: string, alpha = true) => normalizeHexColor(value, alpha) ?? fallback;
 
 function barStyle(value: Partial<LyricBarStyle> | undefined, fallback: LyricBarStyle): LyricBarStyle {
   return {
     enabled: value?.enabled === true, x: numeric(value?.x, fallback.x, 0, 100), y: numeric(value?.y, fallback.y, 0, 100),
     width: numeric(value?.width, fallback.width, 1, 100), height: numeric(value?.height, fallback.height, .2, 25),
+    opacity: numeric(value?.opacity, fallback.opacity, 0, 1),
     fillColor: hexColor(value?.fillColor, fallback.fillColor), trackColor: hexColor(value?.trackColor, fallback.trackColor),
     borderColor: hexColor(value?.borderColor, fallback.borderColor),
   };
@@ -60,11 +65,12 @@ export function safeFontFamily(value: unknown): string {
 }
 
 export function normalizeLyricStyle(value?: Partial<LyricStyle> | null): LyricStyle {
-  const color = (key: 'textColor' | 'highlightColor' | 'outlineColor' | 'backgroundColor') => hexColor(value?.[key], defaultLyricStyle[key]);
+  const color = (key: 'textColor' | 'highlightColor' | 'outlineColor' | 'backgroundColor') => hexColor(value?.[key], defaultLyricStyle[key], key !== 'backgroundColor');
   const rows = value?.linesPerScreen === 1 ? lyricLineCounts[0] : value?.linesPerScreen ?? defaultLyricStyle.linesPerScreen;
   const family = safeFontFamily(value?.customFont?.family);
   const face = safeFontFamily(value?.customFont?.exportName);
   const file = value?.customFont?.path;
+  const presetName = typeof value?.presetName === 'string' ? value.presetName.trim().normalize('NFC') : '';
   const customFont = family && typeof file === 'string' && file.length <= 8192 && /\.(ttf|otf)$/i.test(file)
     ? { path: file, family, ...(face ? { exportName: face } : {}) } : undefined;
   return {
@@ -73,6 +79,8 @@ export function normalizeLyricStyle(value?: Partial<LyricStyle> | null): LyricSt
     ...(customFont ? { customFont } : {}),
     fontSize: numeric(value?.fontSize, defaultLyricStyle.fontSize, 24, 220),
     leading: numeric(value?.leading, defaultLyricStyle.leading, 105, 260),
+    letterSpacing: numeric(value?.letterSpacing, 0, lyricLetterSpacing.min, lyricLetterSpacing.max),
+    ...(presetName && presetName.length <= 80 && !/[\u0000-\u001f\u007f]/u.test(presetName) ? { presetName } : {}),
     allCaps: value?.allCaps === true,
     linesPerScreen: lyricLineCounts.includes(rows) ? rows : defaultLyricStyle.linesPerScreen,
     textColor: color('textColor'), highlightColor: color('highlightColor'), outlineColor: color('outlineColor'), backgroundColor: color('backgroundColor'),
@@ -125,7 +133,7 @@ export function timedBar(style: LyricBarStyle, width: number, height: number, st
 
 export function singerLyricColors(style: Pick<LyricStyle, 'highlightColor' | 'textColor'>, singer: LyricSinger,
   singers?: readonly StudioSinger[], multiple = (singers?.length ?? 0) > 1 || singer > 1) {
-  const activeColor = getStudioSinger(singer, singers, style.highlightColor).color;
+  const activeColor = singer === 1 && !singers?.[0] ? style.highlightColor : getStudioSinger(singer, singers, style.highlightColor).color;
   if (!multiple) return { activeColor, inactiveColor: style.textColor };
   // Carry the singer's hue before the sweep starts. The shared text color
   // lightens the upcoming words enough to distinguish them from sung words.
@@ -133,7 +141,7 @@ export function singerLyricColors(style: Pick<LyricStyle, 'highlightColor' | 'te
     const base = Number.parseInt(style.textColor.slice(offset, offset + 2), 16);
     const voice = Number.parseInt(activeColor.slice(offset, offset + 2), 16);
     return Math.round(base * .45 + voice * .55).toString(16).padStart(2, '0');
-  }).join('');
+  }).join('') + style.textColor.slice(7, 9);
   return { activeColor, inactiveColor };
 }
 
@@ -268,17 +276,21 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
       const text = words.map(word => word.text).join('');
       const ems = cdg ? cdgTextWidth(text, style.font) : [...text].reduce((total, char) =>
         total + (/\p{Mark}/u.test(char) ? 0 : /[^\u0000-\u024f]/u.test(char) ? 1.08 : /[MW@%]/.test(char) ? .95 : .68), 0);
-      const fit = Math.min(fontHeight, rowHeight * .94, (width - side * 2) / Math.max(1, ems));
+      const tracking = style.letterSpacing / style.fontSize;
+      const gaps = Math.max(0, [...text].filter(char => !/\p{Mark}/u.test(char)).length - 1);
+      const spacedEms = Math.max(1, ems + gaps * tracking);
+      const fit = Math.min(fontHeight, rowHeight * .94, (width - side * 2) / spacedEms);
       const fontSize = Math.max(1, cdg ? Math.floor(fit) : Math.round(fit));
+      const letterSpacing = fontSize * tracking;
       const markerWidth = Math.max(3, Math.round(fontSize * .15));
       const gap = Math.round(fontSize * .045);
       const inset = Math.round(width * .035);
       const travel = Math.max(0, Math.min(Math.round(width * .16),
-        Math.floor((width - ems * fontSize) / 2) - inset - markerWidth - gap));
+        Math.floor((width - spacedEms * fontSize) / 2) - inset - markerWidth - gap));
       const leadInCue = showLeadIn && cueEnd < hideAt && cueEnd > cueStart ? {
         startSeconds: cueStart, endSeconds: cueEnd, width: markerWidth, height: Math.round(fontSize * .92), gap, travel, inset,
       } : null;
-      entries.push({ showAt, hideAt, fadeIn, fadeOut, words, leadInCue, singer, centerY: height / 2 + (row - (slotCount - 1) / 2) * rowHeight, fontSize });
+      entries.push({ showAt, hideAt, fadeIn, fadeOut, words, leadInCue, singer, centerY: height / 2 + (row - (slotCount - 1) / 2) * rowHeight, fontSize, letterSpacing });
     }
     lastPhraseEnd = group.reduce((latest, cue) => Math.max(latest, cue.end), lastPhraseEnd);
   }

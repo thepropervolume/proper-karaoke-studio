@@ -1,5 +1,13 @@
 # What’s New in KaraStudio
 
+## 0.22.0
+
+- Open new `.json.psj` projects from your file manager. Older projects still open, and pickers remember the last folder you used.
+- Edit Lyric Appearance and Video Presentation beside the preview, with fixed Save and Cancel buttons. See the selected backdrop in its settings.
+- Add lyric letter spacing, adjust the progress bar's opacity, and keep reusable brand palettes of up to 15 colors. The editor remembers the preset name.
+- Use SVG logos and set positive or negative margins. Title cards and the song show the logo by default.
+- Keep saved preferences, including the AI Sync engine, when KaraStudio restarts.
+
 ## 0.21.0
 
 - Assign lyric cues to up to four singers. Each singer has a color and optional name, and everyone shares one lyric font.

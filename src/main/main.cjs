@@ -10,6 +10,8 @@ const { findProjectLeadAudio } = require('./alignment-media.cjs');
 const { validateVoiceRecording } = require('../domain/voice-recording.ts');
 const { loadProject, projectRevision, saveProject } = require('../domain/project-file.mjs');
 const { resolveProjectMedia } = require('../domain/project-media.mjs');
+const { launchProjectFile, projectSuffix, studioProjectFileName } = require('../domain/project-filename.mjs');
+const { MAXIMUM_LYRIC_TEXT_BYTES } = require('../domain/lyric-format.ts');
 const { createRecoveryStore } = require('./recovery.cjs');
 const { importKit } = require('./kit-import.cjs');
 const { serveStudioMedia } = require('./media-protocol.cjs');
@@ -22,6 +24,7 @@ const { createIntegrationSecrets } = require('./integration-secrets.cjs');
 const { checkDangoConnection, normalizeDangoCredentials, separateWithDango } = require('./dango-separator.cjs');
 const { createStudioMenu } = require('./studio-menu.cjs');
 const { createRecentProjects } = require('./recent-projects.cjs');
+const { createFileDialogs } = require('./file-dialogs.cjs');
 const { createStartupSplash } = require('./startup-splash.cjs');
 const { timingContextMenu } = require('./timing-context-menu.cjs');
 const { createSessionPreferences } = require('./session-preferences.cjs');
@@ -34,6 +37,7 @@ const { cloudSeparators } = require('./cloud-separators.cjs');
 const { createDesktopUpdater } = require('@thepropervolume/karaoke-core/desktop-updates');
 const { createStudioUpdates } = require('./studio-updates.cjs');
 const { VIDEO_LOGO_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS, TITLE_BACKGROUND_EXTENSIONS } = require('../domain/video-presentation.ts');
+const { rasterizeSvgLogo } = require('./svg-logo.cjs');
 const { projectStemDirectory } = require('./stem-separation.cjs');
 const { lookupLyricDraft } = require('./ktools.cjs');
 
@@ -45,10 +49,14 @@ protocol.registerSchemesAsPrivileged([{
 
 const media = new Map();
 const gifPreviews = new Map();
-let gifDirectory;
+const logoPreviews = new Map();
+let assetPreviewDirectory;
 let mainWindow;
 let updateStudioMenu;
 let recentProjects;
+let fileDialogs;
+let pendingExternalProject = launchProjectFile(process.argv.slice(process.defaultApp ? 2 : 1), process.cwd());
+let externalEditorReady = false;
 let shortcuts;
 let recordingShortcut = false;
 let recovery;
@@ -108,8 +116,8 @@ async function registerBackdrop(value, ffmpegPath, extensions = BACKGROUND_EXTEN
   const fingerprint = file + '\0' + size + '\0' + mtimeMs;
   let preview = gifPreviews.get(fingerprint);
   if (!preview) {
-    gifDirectory ??= fs.mkdtemp(path.join(app.getPath('temp'), 'tpv-studio-backdrops-'));
-    preview = gifDirectory.then(async directory => {
+    assetPreviewDirectory ??= fs.mkdtemp(path.join(app.getPath('temp'), 'tpv-studio-previews-'));
+    preview = assetPreviewDirectory.then(async directory => {
       const output = path.join(directory, randomUUID() + '.mp4');
       await createGifPreview(file, output, ffmpegPath);
       return output;
@@ -246,6 +254,7 @@ function brandIcon() {
   return path.join(root, process.platform === 'win32' ? 'app.ico' : 'app.png');
 }
 function presentProject(file, project) {
+  fileDialogs.currentProject(file);
   try { recentProjects.remember(file); }
   catch { console.warn('KaraStudio could not save the recent project history.'); }
   if (mainWindow && !mainWindow.isDestroyed()) updateStudioMenu();
@@ -255,7 +264,20 @@ const projectMediaOptions = () => ({ fontRoots: [path.join(app.getPath('userData
 async function openProject(file) {
   return presentProject(file, await loadProject(file, projectMediaOptions()));
 }
+function queueExternalProject(file) {
+  if (file) pendingExternalProject = file;
+  if (!recentProjects || quitting) return;
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (file && externalEditorReady && isEditorContents(mainWindow.webContents)) {
+    mainWindow.webContents.send('studio:menu-action', 'open-external', file);
+  }
+}
 function createWindow({ checkForUpdates = false, startupSplash } = {}) {
+  externalEditorReady = false;
+  fileDialogs.currentProject(null);
   const recoveryDirectory = path.join(app.getPath('userData'), 'recovery');
   recovery = createRecoveryStore(recoveryDirectory);
   recoverySavedForQuit = true;
@@ -327,13 +349,50 @@ function createWindow({ checkForUpdates = false, startupSplash } = {}) {
   void load.catch(showLoadError);
 }
 async function chooseSave(defaultPath, name, extension) {
-  const result = await dialog.showSaveDialog(mainWindow, { defaultPath, filters: [{ name, extensions: [extension] }] });
+  const result = await fileDialogs.save({ defaultPath, filters: [{ name, extensions: [extension] }] });
   return result.canceled ? null : result.filePath;
 }
-app.whenReady().then(() => {
+const lyricExtensions = new Set(['.txt', '.json', '.lrc', '.elrc', '.srt', '.cdg']);
+async function readSelectedLyricFile(value) {
+  const file = await localFile(value, lyricExtensions);
+  const name = path.basename(file);
+  if (path.extname(file).toLowerCase() === '.cdg') return { kind: 'cdg', file, name, bytes: await readCdg(file) };
+  const input = await fs.open(file, 'r');
+  try {
+    const info = await input.stat();
+    if (!info.isFile() || !info.size || info.size > MAXIMUM_LYRIC_TEXT_BYTES) throw new Error('Choose a nonempty lyric file of up to 4 MB.');
+    const bytes = Buffer.alloc(info.size + 1);
+    let length = 0;
+    while (length < bytes.length) {
+      const { bytesRead } = await input.read(bytes, length, bytes.length - length, length);
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+    if (length !== info.size) throw new Error('The lyric file changed while it was open. Try again.');
+    return { kind: 'text', name, text: new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)) };
+  } finally { await input.close(); }
+}
+
+const instanceLock = app.requestSingleInstanceLock();
+if (!instanceLock) app.quit();
+if (instanceLock) {
+  app.on('second-instance', (_event, argv, directory) => {
+    queueExternalProject(launchProjectFile(argv.slice(1), directory));
+  });
+  app.on('open-file', (event, file) => {
+    const project = launchProjectFile([file], process.cwd());
+    if (!project) return;
+    event.preventDefault();
+    queueExternalProject(project);
+  });
+}
+
+if (instanceLock) app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.thepropervolume.karaokestudio');
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(brandIcon());
   recentProjects = createRecentProjects(path.join(app.getPath('userData'), 'recent-projects.json'));
+  fileDialogs = createFileDialogs(dialog, path.join(app.getPath('userData'), 'file-dialog-directory.json'), () => mainWindow,
+    () => console.warn('KaraStudio could not remember the file picker directory.'));
   const integrationCredentials = registerIntegrations(path.join(app.getPath('userData'), 'integrations'));
   handleEditor('studio:update-menu', (_event, state) => updateStudioMenu(state ?? {}));
   protocol.handle('studio-media', request => serveStudioMedia(request, media.get(new URL(request.url).hostname)));
@@ -371,7 +430,7 @@ app.whenReady().then(() => {
   handleEditor('studio:save-appearance-default', (_event, input) => appearancePresets.saveDefault(input));
   handleEditor('studio:save-appearance-preset', (_event, input) => appearancePresets.save(input));
   handleEditor('studio:import-appearance-preset', async (_event, kind) => {
-    const result = await dialog.showOpenDialog(mainWindow, { title: 'Import Appearance Preset', properties: ['openFile'],
+    const result = await fileDialogs.open({ title: 'Import Appearance Preset', properties: ['openFile'],
       filters: [{ name: 'KaraStudio Preset JSON', extensions: ['json'] }] });
     return result.canceled || !result.filePaths[0] ? null : appearancePresets.import(kind, result.filePaths[0]);
   });
@@ -385,7 +444,7 @@ app.whenReady().then(() => {
   });
   handleEditor('studio:list-lyric-fonts', () => fonts.list());
   handleEditor('studio:add-lyric-font', async () => {
-    const result = await dialog.showOpenDialog(mainWindow, { title: 'Add Lyric Font File', properties: ['openFile'],
+    const result = await fileDialogs.open({ title: 'Add Lyric Font File', properties: ['openFile'],
       filters: [{ name: 'Font Files', extensions: ['ttf', 'otf'] }] });
     return result.canceled || !result.filePaths[0] ? null : fonts.add(result.filePaths[0]);
   });
@@ -400,7 +459,7 @@ app.whenReady().then(() => {
   handleEditor('studio:download-model', (_event, id) => models.download(id));
   handleEditor('studio:choose-models-folder', async (_event, folder) => {
     const defaultPath = typeof folder === 'string' && folder ? await models.directory(folder).catch(() => undefined) : undefined;
-    const result = await dialog.showOpenDialog(mainWindow, { title: 'Choose UVR Installation or Models Folder', defaultPath, properties: ['openDirectory'] });
+    const result = await fileDialogs.open({ title: 'Choose UVR Installation or Models Folder', defaultPath, properties: ['openDirectory'] });
     return result.canceled || !result.filePaths[0] ? null : models.directory(result.filePaths[0]);
   });
   handleEditor('studio:open-models-folder', async (_event, folder) => {
@@ -429,35 +488,46 @@ app.whenReady().then(() => {
   handleEditor('studio:recovery-load', async (_event, id) => {
     const draft = await recovery.get(id);
     if (!draft?.origin) return draft;
-    return { ...draft, project: await resolveProjectMedia(draft.project, draft.origin.file, projectMediaOptions()) };
+    const project = await resolveProjectMedia(draft.project, draft.origin.file, projectMediaOptions());
+    fileDialogs.currentProject(draft.origin.file);
+    return { ...draft, project };
   });
   ipcMain.handle('studio:recovery-discard', (_event, id) => recovery.discard(id));
   handleEditor('studio:initial-project', () => {
-    const file = app.commandLine.getSwitchValue('studio-project');
-    return file && path.isAbsolute(file) ? openProject(file) : null;
+    const file = pendingExternalProject;
+    pendingExternalProject = null;
+    externalEditorReady = true;
+    return file ? openProject(file) : null;
+  });
+  handleEditor('studio:open-external-project', (_event, input) => {
+    if (!pendingExternalProject || pendingExternalProject !== input?.file) return null;
+    const file = pendingExternalProject;
+    pendingExternalProject = null;
+    return input.approved === true ? openProject(file) : null;
   });
   handleEditor('studio:open-project', async (_event, recentFile) => {
     if (recentFile !== undefined) {
       if (!recentProjects.list().includes(recentFile)) throw new Error('Choose a project from File → Open Recent.');
       return openProject(recentFile);
     }
-    const selected = await dialog.showOpenDialog(mainWindow, {
+    const selected = await fileDialogs.open({
       properties: ['openFile'],
-      filters: [{ name: 'KaraStudio Projects and TPV Kits', extensions: ['json', 'tpvkit'] }],
+      filters: [{ name: 'KaraStudio Projects and TPV Kits', extensions: ['psj', 'json', 'tpvkit'] }],
     });
     const source = selected.filePaths[0];
     if (selected.canceled || !source) return null;
     if (path.extname(source).toLowerCase() !== '.tpvkit') return openProject(source);
-    const destination = await chooseSave(path.join(path.dirname(source), path.basename(source, path.extname(source)) + '.tpv.json'), 'New KaraStudio Project', 'json');
+    const destination = await chooseSave(path.join(path.dirname(source), path.basename(source, path.extname(source)) + projectSuffix), 'New KaraStudio Project', 'psj');
     if (!destination) return null;
-    const { file, project } = await importKit(source, destination);
+    const { file, project } = await importKit(source, studioProjectFileName(destination));
     return presentProject(file, project);
   });
   handleEditor('studio:save-project', trackProjectOperation(async (_event, { project, opened }) => {
-    const file = opened?.file || await chooseSave((String(project.title || 'Untitled').replace(/[\\/:*?"<>|]/g, '').trim() || 'Untitled') + '.tpv.json', 'KaraStudio Project', 'json');
-    if (!file) return null;
+    const selection = opened?.file || await chooseSave((String(project.title || 'Untitled').replace(/[\\/:*?"<>|]/g, '').trim() || 'Untitled') + projectSuffix, 'KaraStudio Project', 'psj');
+    if (!selection) return null;
+    const file = opened ? selection : studioProjectFileName(selection);
     if (opened && (!path.isAbsolute(file) || !/^[a-f0-9]{64}$/.test(opened.revision))) throw new Error('The project needs to be reopened before saving.');
-    const saved = await saveProject(file, project, { expectedRevision: opened?.revision });
+    const saved = await saveProject(file, project, { expectedRevision: opened?.revision, createOnly: file !== selection });
     return presentProject(file, saved);
   }));
   ipcMain.handle('studio:register-media', async (_event, value) => {
@@ -469,7 +539,21 @@ app.whenReady().then(() => {
   handleEditor('studio:register-presentation-media', async (_event, input) => {
     if (input?.kind !== 'logo' && input?.kind !== 'animation') throw new Error('Choose a logo or animation.');
     const extensions = input.kind === 'logo' ? VIDEO_LOGO_EXTENSIONS : VIDEO_ANIMATION_EXTENSIONS;
-    return mediaUrl(await localFile(input.file, new Set(extensions)));
+    const file = await localFile(input.file, new Set(extensions));
+    if (input.kind !== 'logo' || path.extname(file).toLowerCase() !== '.svg') return mediaUrl(file);
+    const { size, mtimeMs } = await fs.stat(file);
+    const fingerprint = file + '\0' + size + '\0' + mtimeMs;
+    let preview = logoPreviews.get(fingerprint);
+    if (!preview) {
+      assetPreviewDirectory ??= fs.mkdtemp(path.join(app.getPath('temp'), 'tpv-studio-previews-'));
+      preview = assetPreviewDirectory.then(async directory => {
+        const output = path.join(directory, randomUUID() + '.png');
+        await rasterizeSvgLogo(file, output);
+        return output;
+      }).catch(error => { logoPreviews.delete(fingerprint); throw error; });
+      logoPreviews.set(fingerprint, preview);
+    }
+    return mediaUrl(await preview);
   });
   handleEditor('studio:choose-presentation-media', async (_event, kind) => {
     const pickers = {
@@ -479,19 +563,31 @@ app.whenReady().then(() => {
     };
     if (!Object.hasOwn(pickers, kind)) throw new Error('Choose a logo, animation, or title screen background.');
     const { title, name, extensions } = pickers[kind];
-    const result = await dialog.showOpenDialog(mainWindow, {
+    const result = await fileDialogs.open({
       title, properties: ['openFile'], filters: [{ name, extensions: extensions.map(ext => ext.slice(1)) }],
     });
     return result.canceled ? null : result.filePaths[0];
   });
   handleEditor('studio:timing-context-menu', (_event, context) => timingContextMenu(mainWindow, context));
   ipcMain.handle('studio:read-cdg', (_event, value) => readCdg(value));
+  handleEditor('studio:choose-lyrics', async (_event, mode) => {
+    const graphicsOnly = mode === 'cdg';
+    const result = await fileDialogs.open({
+      title: graphicsOnly ? 'Locate CD+G Graphics' : 'Import Lyrics', properties: ['openFile'],
+      filters: [{ name: graphicsOnly ? 'CD+G Graphics' : 'Lyrics and CD+G Graphics',
+        extensions: graphicsOnly ? ['cdg'] : [...lyricExtensions].map(extension => extension.slice(1)) }],
+    });
+    const file = result.filePaths[0];
+    if (result.canceled || !file) return null;
+    if (graphicsOnly && !/\.cdg$/i.test(file)) throw new Error('Choose a local CD+G graphics file.');
+    return readSelectedLyricFile(file);
+  });
   ipcMain.handle('studio:export-cdg', trackProjectOperation(async (_event, input) => {
     const destination = await chooseSave(text(input.name, 'CD+G name', 180) + '.cdg', 'CD+G Graphics', 'cdg');
     return destination ? exportCdg(input, destination) : null;
   }));
   ipcMain.handle('studio:choose-audio', async () => {
-    const result = await dialog.showOpenDialog(mainWindow, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Audio', extensions: [...AUDIO_EXTENSIONS].map(ext => ext.slice(1)) }] });
+    const result = await fileDialogs.open({ properties: ['openFile', 'multiSelections'], filters: [{ name: 'Audio', extensions: [...AUDIO_EXTENSIONS].map(ext => ext.slice(1)) }] });
     return result.canceled ? [] : result.filePaths;
   });
   ipcMain.handle('studio:arm-voice-recording', async event => {
@@ -520,7 +616,7 @@ app.whenReady().then(() => {
     return destination;
   });
   ipcMain.handle('studio:choose-image', async () => {
-    const result = await dialog.showOpenDialog(mainWindow, { title: 'Choose Background Image or Video', properties: ['openFile'],
+    const result = await fileDialogs.open({ title: 'Choose Background Image or Video', properties: ['openFile'],
       filters: [{ name: 'Backdrop Media', extensions: [...BACKGROUND_EXTENSIONS].map(ext => ext.slice(1)) }] });
     return result.canceled ? null : result.filePaths[0];
   });
@@ -679,9 +775,9 @@ app.on('will-quit', event => {
     return;
   }
   updates?.cancel();
-  void gifDirectory?.then(directory => {
+  void assetPreviewDirectory?.then(directory => {
     const parent = path.resolve(app.getPath('temp'));
-    if (path.dirname(directory) === parent && path.basename(directory).startsWith('tpv-studio-backdrops-')) {
+    if (path.dirname(directory) === parent && path.basename(directory).startsWith('tpv-studio-previews-')) {
       try { rmSync(directory, { recursive: true, force: true }); } catch { /* Chromium may still have a frame open. */ }
     }
   }).catch(() => {});

@@ -46,15 +46,45 @@ function paintLine(context: CanvasRenderingContext2D, line: KaraFunLine, page: K
   if (!text || box.width <= 0 || box.height <= 0) return;
   const rtl = page.rightToLeft, family = options.fontFamily || 'Arial, sans-serif';
   let size = box.height * .8;
+  const tracking = (line.letterSpacing ?? 0) / size;
   context.font = `700 ${size}px ${family}`;
+  context.letterSpacing = `${size * tracking}px`;
   let measured = context.measureText(text).width;
-  if (measured > box.width) { size *= box.width / measured; context.font = `700 ${size}px ${family}`; measured = context.measureText(text).width; }
+  if (measured > box.width) {
+    size *= box.width / measured;
+    context.font = `700 ${size}px ${family}`;
+    context.letterSpacing = `${size * tracking}px`;
+    measured = context.measureText(text).width;
+  }
   const x = box.x + box.width / 2 + (rtl ? measured / 2 : -measured / 2), y = box.y + box.height / 2;
   context.direction = rtl ? 'rtl' : 'ltr'; context.textAlign = rtl ? 'right' : 'left'; context.textBaseline = 'middle';
   context.lineJoin = 'round'; context.lineWidth = Math.max(1, size * .085);
   context.strokeStyle = options.outlineColor || '#101020';
   context.strokeText(text, x, y);
-  context.fillStyle = page.inactiveColor || options.inactiveColor || '#FFFFF3'; context.fillText(text, x, y);
+  const inactiveColor = page.inactiveColor || options.inactiveColor || '#FFFFF3';
+  const clips: [left: number, width: number][] = [];
+  let before = '';
+  for (const syllable of line.syllables) {
+    const priorWidth = before ? context.measureText(before).width : 0;
+    before += syllable.text;
+    const progress = position < syllable.startSeconds ? 0 : syllable.endSeconds <= syllable.startSeconds ? 1 : clamp((position - syllable.startSeconds) / (syllable.endSeconds - syllable.startSeconds));
+    if (!progress) continue;
+    const width = Math.max(0, context.measureText(before).width - priorWidth) * progress;
+    if (width) clips.push([rtl ? x - priorWidth - width : x + priorWidth, width]);
+  }
+  const clipTop = box.y - size * .15, clipHeight = box.height + size * .3;
+  context.fillStyle = inactiveColor;
+  if (clips.length) {
+    // Draw the two inks in complementary regions so translucent sung text
+    // does not pick up the ink of the upcoming text underneath its sweep.
+    context.save(); context.beginPath();
+    context.rect(timing.bounds.x, clipTop, timing.bounds.width, clipHeight);
+    for (const [left, width] of clips) context.rect(left, clipTop, width, clipHeight);
+    context.clip('evenodd'); context.fillText(text, x, y); context.restore();
+    context.save(); context.beginPath(); context.fillStyle = activeColor;
+    for (const [left, width] of clips) context.rect(left, clipTop, width, clipHeight);
+    context.clip(); context.fillText(text, x, y); context.restore();
+  } else context.fillText(text, x, y);
   context.fillStyle = activeColor;
   const cue = line.leadInCue;
   if (cue && position >= cue.startSeconds && position < cue.endSeconds) {
@@ -71,19 +101,6 @@ function paintLine(context: CanvasRenderingContext2D, line: KaraFunLine, page: K
     context.stroke();
     context.fill();
     context.restore();
-  }
-  let before = '';
-  for (const syllable of line.syllables) {
-    const priorWidth = context.measureText(before).width;
-    before += syllable.text;
-    const nextWidth = context.measureText(before).width;
-    const progress = position < syllable.startSeconds ? 0 : syllable.endSeconds <= syllable.startSeconds ? 1 : clamp((position - syllable.startSeconds) / (syllable.endSeconds - syllable.startSeconds));
-    if (!progress) continue;
-    const width = Math.max(0, nextWidth - priorWidth) * progress;
-    if (!width) continue;
-    context.save(); context.beginPath();
-    context.rect(rtl ? x - priorWidth - width : x + priorWidth, box.y - size * .15, width, box.height + size * .3);
-    context.clip(); context.fillText(text, x, y); context.restore();
   }
   if (line.leadIn && position < (line.syllables[0]?.startSeconds ?? 0) && position >= line.leadIn.startSeconds) {
     const duration = (line.syllables[0]?.startSeconds ?? 0) - line.leadIn.startSeconds;

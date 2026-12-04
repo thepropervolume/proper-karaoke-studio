@@ -1,5 +1,5 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
-import type { VideoClip, VideoPresentation, VideoTimeline, VideoTransition } from './video-presentation';
+import type { VideoClip, VideoLogo, VideoPresentation, VideoTimeline, VideoTransition } from './video-presentation';
 
 export type VideoSceneKind = 'openingAnimation' | 'openingTitle' | 'song' | 'closingTitle' | 'closingAnimation' | 'black';
 export type VideoScene = VideoClip & {
@@ -9,6 +9,19 @@ export type VideoScene = VideoClip & {
   mediaStart: number;
   entrance: (VideoClip & { kind: VideoTransition }) | null;
 };
+
+// Use the scene boundaries for the logo so it does not appear on a hold frame
+// from an animation during a fade into the main karaoke video.
+export function videoLogoIntervals(scenes: readonly VideoScene[], logo: VideoLogo): VideoClip[] {
+  const intervals: VideoClip[] = [];
+  for (const { kind, start, end } of scenes) {
+    if (kind === 'black' || (!logo.showOnAnimations && (kind === 'openingAnimation' || kind === 'closingAnimation'))) continue;
+    const previous = intervals.at(-1);
+    if (previous?.end === start) previous.end = end;
+    else intervals.push({ start, end });
+  }
+  return intervals;
+}
 
 /** The compositing order is also the playback order. A transition can reveal only its immediate neighbor. */
 export function videoScenes(timeline: VideoTimeline, presentation: VideoPresentation): VideoScene[] {

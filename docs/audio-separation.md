@@ -1,6 +1,6 @@
 # Stem separation
 
-Open **Audio Stems → Separate a Source Track**. KaraStudio prompts you to save new or edited projects before separation. Each run writes to a new folder inside a sibling folder named after the project, for example `Perfect.tpv.json.stems`. An earlier set of stems remains available after a retry.
+Open **Audio Stems → Separate a Source Track**. KaraStudio prompts you to save new or edited projects before separation. Each run writes to a new folder inside a sibling folder named after the project, for example `Perfect.json.psj.stems`. An earlier set of stems remains available after a retry.
 
 You can edit or synchronize lyrics while separation is running. The transport shows the current step and an estimate when the separator reports one. KaraStudio waits for any current playback or timing operation before adding the new stems to the project, then restores the playhead. Save the project again to keep the added stems in its mix.
 

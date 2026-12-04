@@ -2,12 +2,13 @@ const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { normalizeLyricStyle } = require('../domain/lyric-style.ts');
+const { maxBrandColors, normalizeBrandPalette, normalizeHexColor } = require('../domain/brand-palette.ts');
 const { normalizeTitleCard } = require('../domain/video-presentation.ts');
 const { FONT_EXTENSIONS, fontFile, fontLimit } = require('./lyric-fonts.cjs');
 const { writeOutput } = require('./studio-operations.cjs');
 
 const portableSchema = 'com.thepropervolume.karaoke-studio.appearance-preset';
-const normalizers = { lyrics: normalizeLyricStyle, title: normalizeTitleCard };
+const normalizers = { lyrics: normalizeLyricStyle, title: normalizeTitleCard, palette: normalizeBrandPalette };
 const maxRegistryBytes = 512 * 1024;
 const maxPresetBytes = Math.ceil(fontLimit / 3) * 4 + 16 * 1024;
 const maxPresets = 100;
@@ -18,7 +19,7 @@ const nameKey = name => name.toLowerCase();
 const fontFields = kind => kind === 'title' ? ['footerFont', 'footerCustomFont'] : ['font', 'customFont'];
 
 function normalizeKind(kind) {
-  if (!Object.hasOwn(normalizers, kind)) throw new Error('Choose lyric or title appearance.');
+  if (!Object.hasOwn(normalizers, kind)) throw new Error('Choose lyric or title appearance, or a brand palette.');
   return kind;
 }
 
@@ -30,6 +31,12 @@ function presetName(value) {
 
 function readStyle(kind, value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The appearance settings are invalid.');
+  if (kind === 'palette' && (!Array.isArray(value.colors) || value.colors.length > maxBrandColors || value.colors.some(color => !normalizeHexColor(color)))) {
+    throw new Error(`Choose up to ${maxBrandColors} brand colors in hexadecimal format.`);
+  }
+  if (kind === 'palette' && (!Array.isArray(value.colors) || value.colors.length > maxBrandColors || value.colors.some(color => !normalizeHexColor(color)))) {
+    throw new Error(`A brand palette can contain up to ${maxBrandColors} hex colors.`);
+  }
   return normalizers[kind](value);
 }
 
@@ -66,6 +73,8 @@ function parsePortableAppearance(kind, value) {
   }
   const name = presetName(value.name);
   const style = readStyle(kind, value.style);
+  if (kind === 'palette') return { name, style, requestedFont: false };
+  if (kind === 'lyrics') style.presetName = name;
   const [selection, asset] = fontFields(kind);
   delete style[asset];
   if (style[selection] === 'custom') style[selection] = kind === 'title' ? 'lyrics' : 'sans';
@@ -136,8 +145,8 @@ function createAppearancePresets(directory, fonts) {
       throw error;
     });
     try {
-      const [lyrics, title] = await Promise.all([load('lyrics'), load('title')]);
-      const libraries = { lyrics, title };
+      const [lyrics, title, palette] = await Promise.all([load('lyrics'), load('title'), load('palette')]);
+      const libraries = { lyrics, title, palette };
       const result = await action(libraries[kind]);
       await writeOutput(file, true, target => fs.writeFile(target, JSON.stringify({ version: 1, ...libraries }, null, 2) + '\n', { mode: 0o600 }));
       return result;
@@ -148,6 +157,7 @@ function createAppearancePresets(directory, fonts) {
 
   async function pinStyle(kind, value) {
     const style = readStyle(kind, value);
+    if (kind === 'palette') return style;
     const [selection, asset] = fontFields(kind);
     if (style[asset]) {
       // Keep the selected font in the user's Studio library if the source
@@ -192,8 +202,13 @@ function createAppearancePresets(directory, fonts) {
     },
     async export(kind, id, destination, includeFont) {
       const preset = selected(await load(normalizeKind(kind)), id);
+      if (kind === 'palette') {
+        const portable = { schema: portableSchema, version: 1, kind, name: preset.name, style: preset.style };
+        return writeOutput(destination, true, target => fs.writeFile(target, JSON.stringify(portable, null, 2) + '\n', { mode: 0o600 }));
+      }
       const [selection, asset] = fontFields(kind);
       const { [asset]: customFont, ...style } = preset.style;
+      if (kind === 'lyrics') delete style.presetName;
       if (kind === 'title') {
         delete style.backgroundPath;
         if (style.backgroundSource === 'custom') style.backgroundSource = 'song';

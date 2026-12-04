@@ -12,6 +12,8 @@ The vendored `@thepropervolume/karaoke-core` package is licensed separately unde
 
 English syllable suggestions use the ISC-licensed [Hyphen library](https://github.com/ytiurin/hyphen) and the [American English pattern notice](assets/licenses/hyphen-en-us-NOTICE). Desktop packages include both notices.
 
+SVG logo conversion uses the MPL 2.0 [resvg-wasm 2.6.2 release](assets/licenses/resvg-wasm-NOTICE). Desktop packages include its notice and corresponding source link.
+
 TPV names, logos, and branded artwork are handled under the [branding terms](TRADEMARKS.md). The software license grants no redistribution rights to user-supplied recordings, lyrics, externally installed model weights, or provider materials.
 
 When distributing an executable built from MPL-covered code, make its corresponding covered source available to recipients and explain how to get it. Keep each release tied to its exact source revision.

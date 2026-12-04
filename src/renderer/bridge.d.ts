@@ -31,7 +31,7 @@ declare global {
   type StudioProjectOrigin = { file: string; revision: string };
   type StudioRecoveryDraft = { project: StudioProject; origin: StudioProjectOrigin | null; lyricsDraft: string | null };
   type StudioRecoveryEntry = { id: string; savedAt: number; title: string; artist: string; sourceFile: string | null };
-  type StudioMenuAction = 'open' | 'open-recent' | 'save' | 'save-as' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style' | 'video-presentation'
+  type StudioMenuAction = 'open' | 'open-recent' | 'open-external' | 'save' | 'save-as' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style' | 'video-presentation'
     | 'theme-day' | 'theme-night' | 'accent-blue' | 'accent-pink' | 'accent-purple'
     | 'export-mp4' | 'export-kit' | 'export-cdg' | 'export-cdg-original' | 'export-lrc' | 'export-srt' | 'export-json';
   type StudioMenuState = {
@@ -86,6 +86,7 @@ declare global {
     loadRecovery(id: string): Promise<StudioRecoveryDraft | null>;
     discardRecovery(id: string): Promise<void>;
     initialProject(): Promise<OpenedStudioProject | null>;
+    openExternalProject(file: string, approved: boolean): Promise<OpenedStudioProject | null>;
     openProject(file?: string): Promise<OpenedStudioProject | null>;
     saveProject(project: StudioProject, opened?: { file: string; revision: string }): Promise<OpenedStudioProject | null>;
     getPathForFile(file: File): string; registerMedia(filePath: string): Promise<string>;
@@ -108,6 +109,7 @@ declare global {
     readCdg(filePath: string): Promise<Uint8Array>;
     exportCdg(input: { name: string; cdgPath: string } | { name: string; title: string; artist: string; lyrics: readonly LyricLine[]; duration: number; ffmpegPath: string; lyricStyle?: LyricStyle; singers?: StudioSinger[]; customFontPath?: string }): Promise<string | null>;
     chooseAudioFiles(): Promise<string[]>; chooseImageFile(): Promise<string | null>;
+    chooseLyricFile(mode?: 'cdg'): Promise<StudioSelectedLyricFile | null>;
     lookupLyrics(input: { job: string; artist: string; title: string; format: LyricFormatOptions }): Promise<StudioLyricLookup | null>;
     cancelLyricLookup(job: string): Promise<void>;
     onLyricLookupProgress(listener: (value: { job: string; phase: 'finding' | 'formatting' }) => void): () => void;
@@ -126,6 +128,7 @@ declare global {
         repairedLineCount?: number; usedDiscoveredLead?: boolean } | null>;
   };
   type StudioSeparationProgress = { job: string; message: string; progress?: number; remainingSeconds?: number };
+  type StudioSelectedLyricFile = { kind: 'cdg'; file: string; name: string; bytes: Uint8Array } | { kind: 'text'; name: string; text: string };
   type StudioShortcutState = { value: StudioShortcuts; warning: string };
   type StudioConfigurationFile = 'settings' | 'shortcuts';
   interface Window { studio: StudioBridge; }

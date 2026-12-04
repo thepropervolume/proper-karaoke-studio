@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, wr
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { alignmentLanguageFor, isAlignmentEngine } from '../domain/alignment-engines.ts';
+import { defaultProjectFile } from '../domain/project-filename.mjs';
 import operations from '../main/studio-operations.cjs';
 
 const { defaultSettings, separationDefaults, validateSettings } = operations;
@@ -157,7 +158,7 @@ function checked(settings, label, exitCode) {
 export function resolveSettings(options = {}, command = '', context = {}) {
   const { env = process.env, cwd = process.cwd() } = context;
   const file = settingsFile(options, context);
-  const projectFile = path.resolve(cwd, options.project ?? 'studio.tpv.json');
+  const projectFile = options.project === undefined ? defaultProjectFile(cwd) : path.resolve(cwd, options.project);
   const adjacentConfig = path.join(path.dirname(projectFile), projectSettingsName);
   const candidate = options['project-config'] === undefined ? adjacentConfig : path.resolve(cwd, options['project-config']);
   const saved = configValues(readConfig(file, 'CLI user settings'), settingsKeys, 'CLI user settings');

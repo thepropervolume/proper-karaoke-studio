@@ -45,7 +45,7 @@ test('song creation aligns on the lead, retains the stems, and saves an exportab
     render: async (_project: object, _options: object, _ffmpeg: string, file: string, overwrite: boolean) => {
       stages.push('render');
       assert.equal(overwrite, false);
-      const project = await loadProject(join(directory, 'song.tpv.json'));
+      const project = await loadProject(join(directory, 'song.json.psj'));
       assert.deepEqual(project.stems.map(stem => [stem.role, stem.volume]), [
         ['instrumental', 1], ['lead', 0], ['backing', .25], ['other', 0],
       ]);
@@ -70,6 +70,6 @@ test('song creation aligns on the lead, retains the stems, and saves an exportab
     } },
     render: async () => { throw new Error('Encoder failed'); },
   }), /Encoder failed.*project is saved/);
-  await access(join(failed, 'song.tpv.json'));
+  await access(join(failed, 'song.json.psj'));
   await assert.rejects(access(join(failed, 'karaoke.mp4')), { code: 'ENOENT' });
 });

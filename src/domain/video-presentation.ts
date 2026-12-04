@@ -9,8 +9,10 @@ type VideoTransitions = { enter: VideoTransition; exit: VideoTransition; transit
 export const logoCorners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
 export type VideoLogo = {
   path: string | null; corner: typeof logoCorners[number];
-  width: number; offsetX: number; offsetY: number; opacity: number;
+  width: number; marginX: number; marginY: number; opacity: number;
+  showOnAnimations: boolean;
 };
+export const logoMarginLimit = 30;
 export type TitleCardStyle = VideoTransitions & {
   enabled: boolean; placement: 'opening' | 'closing' | 'both'; duration: number;
   title: string; subtitle: string; font: 'lyrics' | keyof typeof lyricFonts;
@@ -38,15 +40,16 @@ export const defaultTitleCard: TitleCardStyle = {
   align: 'center', vertical: 50,
 };
 export const defaultVideoPresentation: VideoPresentation = {
-  logo: { path: null, corner: 'bottom-right', width: 16, offsetX: 3, offsetY: 4, opacity: 1 },
+  logo: { path: null, corner: 'bottom-right', width: 16, marginX: 3, marginY: 4, opacity: 1, showOnAnimations: false },
   titleCard: defaultTitleCard,
   openingAnimation: { path: null, duration: 0, speed: 1, muted: true, enter: 'cut', exit: 'fade', transitionDuration: .35 },
   closingAnimation: { path: null, duration: 0, speed: 1, muted: true, enter: 'fade', exit: 'fade', transitionDuration: .35 },
 };
 
 export const VIDEO_ANIMATION_EXTENSIONS = ['.mp4', '.webm'] as const;
-export const VIDEO_LOGO_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'] as const;
-export const TITLE_BACKGROUND_EXTENSIONS = [...VIDEO_LOGO_EXTENSIONS, ...VIDEO_ANIMATION_EXTENSIONS, '.gif'] as const;
+const videoImageExtensions = ['.png', '.jpg', '.jpeg', '.webp'] as const;
+export const VIDEO_LOGO_EXTENSIONS = [...videoImageExtensions, '.svg'] as const;
+export const TITLE_BACKGROUND_EXTENSIONS = [...videoImageExtensions, ...VIDEO_ANIMATION_EXTENSIONS, '.gif'] as const;
 const choice = <T extends string>(value: unknown, values: readonly T[], fallback: T): T =>
   values.includes(value as T) ? value as T : fallback;
 const numeric = (value: unknown, fallback: number, min: number, max: number) =>
@@ -99,7 +102,7 @@ export function normalizeTitleCard(value?: Partial<TitleCardStyle> | null): Titl
 }
 
 type PresentationInput = {
-  titleCard?: Partial<TitleCardStyle>; logo?: Partial<VideoLogo>;
+  titleCard?: Partial<TitleCardStyle>; logo?: Partial<VideoLogo> & { offsetX?: number; offsetY?: number };
   openingAnimation?: Partial<VideoAnimation>; closingAnimation?: Partial<VideoAnimation>;
 };
 
@@ -113,8 +116,10 @@ export function normalizeVideoPresentation(input?: PresentationInput | null): Vi
     titleCard: normalizeTitleCard(input?.titleCard),
     logo: {
       path: assetPath(logo?.path, VIDEO_LOGO_EXTENSIONS), corner: choice(logo?.corner, logoCorners, defaults.logo.corner),
-      width: numeric(logo?.width, defaults.logo.width, 2, 70), offsetX: numeric(logo?.offsetX, defaults.logo.offsetX, 0, 30),
-      offsetY: numeric(logo?.offsetY, defaults.logo.offsetY, 0, 30), opacity: numeric(logo?.opacity, 1, 0, 1),
+      width: numeric(logo?.width, defaults.logo.width, 2, 70),
+      marginX: numeric(logo?.marginX ?? logo?.offsetX, defaults.logo.marginX, -logoMarginLimit, logoMarginLimit),
+      marginY: numeric(logo?.marginY ?? logo?.offsetY, defaults.logo.marginY, -logoMarginLimit, logoMarginLimit),
+      opacity: numeric(logo?.opacity, 1, 0, 1), showOnAnimations: logo?.showOnAnimations === true,
     },
     openingAnimation: normalizeAnimation(input?.openingAnimation, defaults.openingAnimation),
     closingAnimation: normalizeAnimation(input?.closingAnimation, defaults.closingAnimation),

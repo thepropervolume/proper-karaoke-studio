@@ -89,3 +89,22 @@ test('title presets travel separately and retain their selected font family sour
   assert.deepEqual(imported.preset.style, preset.style);
   await assert.rejects(library('new').import('lyrics', destination), /exported from the KaraStudio appearance panel/);
 });
+
+test('brand palettes round-trip as named presets without changing lyric or title presets', async t => {
+  const { directory, library } = await setup(t);
+  const original = library('original');
+  const colors = Array.from({ length: 15 }, (_, index) => '#' + index.toString(16).padStart(6, '0'));
+  const { preset } = await original.save({ kind: 'palette', name: 'Brand', style: { colors } });
+  await original.saveDefault({ kind: 'palette', style: { colors } });
+  await original.saveDefault({ kind: 'lyrics', style: { ...defaultLyricStyle, presetName: 'Show Night' } });
+  await assert.rejects(original.save({ kind: 'palette', name: 'Too Many', style: { colors: [...colors, '#000000'] } }), /up to 15/);
+  assert.deepEqual((await library('original').list('palette')).defaultStyle, { colors });
+  assert.equal((await library('original').list('lyrics')).defaultStyle.presetName, 'Show Night');
+  const file = join(directory, 'brand.tpv-preset.json');
+  await original.export('palette', preset.id, file);
+  const imported = await library('new').import('palette', file);
+  assert.equal(imported.preset.name, 'Brand');
+  assert.deepEqual(imported.preset.style, { colors });
+  assert.equal(imported.fontMissing, false);
+  await assert.rejects(library('new').import('lyrics', file), /exported from the KaraStudio appearance panel/);
+});

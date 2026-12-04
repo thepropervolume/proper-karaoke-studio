@@ -164,7 +164,7 @@ export function toRenderTiming(lines: readonly LyricLine[], duration: number, st
   return {
     durationSeconds: Math.max(1, duration), bounds: { x: 0, y: 0, width, height },
     rightToLeft: false, tracks, files: [], countIns: [], bars,
-    pages: entries.map(({ showAt: startSeconds, hideAt: endSeconds, fadeIn, fadeOut, words: syllables, leadInCue, centerY, fontSize, singer }, index) => {
+    pages: entries.map(({ showAt: startSeconds, hideAt: endSeconds, fadeIn, fadeOut, words: syllables, leadInCue, centerY, fontSize, letterSpacing, singer }, index) => {
       const lineHeight = fontSize / .8;
       return {
         id: index, startSeconds, endSeconds, fadeIn: { startSeconds, durationSeconds: fadeIn },
@@ -172,7 +172,7 @@ export function toRenderTiming(lines: readonly LyricLine[], duration: number, st
         ...singerLyricColors(palette, singer, singers, multiple),
         rightToLeft: false, trackId: multiple ? singer : null, voice: getStudioSinger(singer, singers, palette.highlightColor).name,
         lines: [{
-          id: index, box: { x: side, y: centerY - lineHeight / 2, width: width - side * 2, height: lineHeight }, leadIn: null,
+          id: index, box: { x: side, y: centerY - lineHeight / 2, width: width - side * 2, height: lineHeight }, leadIn: null, letterSpacing,
           ...(leadInCue ? { leadInCue } : {}),
           words: syllables.map((item, wordIndex) => ({ id: wordIndex, syllables: [item] })), syllables,
         }],

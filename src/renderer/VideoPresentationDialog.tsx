@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { lyricFonts, type CustomLyricFont } from '../domain/lyric-style';
-import { logoCorners, normalizeVideoPresentation, videoTransitions, type TitleCardStyle, type VideoAnimation, type VideoPresentation, type VideoTransition } from '../domain/video-presentation';
+import { logoCorners, logoMarginLimit, normalizeVideoPresentation, videoTransitions, type TitleCardStyle, type VideoAnimation, type VideoPresentation, type VideoTransition } from '../domain/video-presentation';
 import { TitlePresetControls } from './AppearancePresetControls';
 import { HelpTip } from './HelpTip';
 import { preferenceError } from './PreferencesDialog';
+import { VisualSettingsPanel } from './VisualSettingsPanel';
 
 const nameOf = (file: string | null) => file?.split(/[\\/]/).at(-1);
 type Animation = 'openingAnimation' | 'closingAnimation';
@@ -62,8 +63,15 @@ function Transitions({ value, change }: {
   </div>;
 }
 
-export function VideoPresentationDialog({ value, change, close, pick, preview, songTitle, artist, titleDefault, missing }: {
-  value: VideoPresentation; change(value: VideoPresentation): void; close(): void;
+function PresentationSection({ title, children, expanded }: { title: string; children: ReactNode; expanded?: boolean }) {
+  return <details className="workspace-details" open={expanded}>
+    <summary>{title}</summary>
+    <div className="stack detail-content">{children}</div>
+  </details>;
+}
+
+export function VideoPresentationDialog({ value, change, save, close, pick, preview, songTitle, artist, titleDefault, missing }: {
+  value: VideoPresentation; change(value: VideoPresentation): void; save(): void; close(): void;
   pick(asset: PresentationAsset): Promise<void>; preview: ReactNode; songTitle: string; artist: string;
   titleDefault(value: TitleCardStyle): void; missing: boolean;
 }) {
@@ -71,8 +79,6 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
   const [fonts, setFonts] = useState<CustomLyricFont[]>([]);
-  const modal = useRef<HTMLDialogElement>(null);
-  useEffect(() => { modal.current?.showModal(); }, []);
   useEffect(() => {
     let active = true;
     void window.studio.listLyricFonts().then(items => { if (active) setFonts(items); })
@@ -104,12 +110,7 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
     finally { setPicking(false); }
   };
 
-  return <dialog ref={modal} className="settings-card presentation-dialog" aria-labelledby="presentation-title"
-    onCancel={event => { event.preventDefault(); if (!picking) close(); }}>
-    <div className="row spaced">
-      <h2 id="presentation-title">Video Presentation</h2>
-      <button autoFocus type="button" disabled={picking} onClick={close}>Close</button>
-    </div>
+  return <VisualSettingsPanel title="Video Presentation" busy={picking} onSave={save} onCancel={close}>
     <nav className="preferences-nav toolbar" aria-label="Video presentation sections">
       {([['title', 'Title Screens'], ['logo', 'Overlay Logo'], ['clips', 'Animations'], ['preview', 'Preview Video']] as const)
         .map(([id, label]) => <button type="button" key={id} aria-pressed={section === id} disabled={picking} onClick={() => setSection(id)}>{label}</button>)}
@@ -125,13 +126,17 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
             <option value="both">Opening and Closing</option><option value="opening">Opening Only</option><option value="closing">Closing Only</option>
           </select></label>
           <NumberField name="Display Seconds" value={titleCard.duration} min={1} max={60} step={0.1} change={duration => title({ duration })} />
-          <label className="field-label">Text Alignment<select value={titleCard.align} onChange={event => title({ align: event.target.value as typeof titleCard.align })}>
-            <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
-          </select></label>
         </div>
         <div className="presentation-fields">
           <label className="field-label">Title<input maxLength={200} placeholder={songTitle || 'Song title'} value={titleCard.title} onChange={event => title({ title: event.target.value })} /></label>
           <label className="field-label">Subtitle<input maxLength={200} placeholder={artist || 'Artist'} value={titleCard.subtitle} onChange={event => title({ subtitle: event.target.value })} /></label>
+        </div>
+      </div>
+      <PresentationSection title="Text Style & Layout">
+        <div className="presentation-fields">
+          <label className="field-label">Text Alignment<select value={titleCard.align} onChange={event => title({ align: event.target.value as typeof titleCard.align })}>
+            <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+          </select></label>
           <label className="field-label">Font<select value={titleCard.font} onChange={event => title({ font: event.target.value as typeof titleCard.font })}>
             <option value="lyrics">Match Lyric Font</option><option value="sans">Sans Serif</option><option value="serif">Serif</option><option value="mono">Monospace</option>
           </select></label>
@@ -142,10 +147,8 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
           <ColorField label="Subtitle Color" value={titleCard.subtitleColor} change={subtitleColor => title({ subtitleColor })} />
         </div>
         <label className="row"><input type="checkbox" checked={titleCard.allCaps} onChange={event => title({ allCaps: event.target.checked })} /> All Caps</label>
-        <Transitions value={titleCard} change={title} />
-      </div>
-      <div className="settings-group">
-        <h3>Title Screen Background</h3>
+      </PresentationSection>
+      <PresentationSection title="Title Screen Background">
         <div className="presentation-fields">
           <label className="field-label">Source<select value={titleCard.backgroundSource} onChange={event => title({ backgroundSource: event.target.value as TitleCardStyle['backgroundSource'] })}>
             <option value="song">Use Main Backdrop</option><option value="custom">Custom Image or Video</option><option value="solid">Color Only</option>
@@ -163,9 +166,8 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
             <label className="row"><input type="checkbox" checked={titleCard.backgroundLoop} onChange={event => title({ backgroundLoop: event.target.checked })} /> Loop Video</label>
           </>}
         </div>}
-      </div>
-      <div className="settings-group">
-        <h3>Footer</h3>
+      </PresentationSection>
+      <PresentationSection title="Footer">
         <label className="field-label">Footer Text<input placeholder="Optional credit" value={titleCard.footer} maxLength={200}
           onChange={event => title({ footer: event.target.value })} /></label>
         <div className="presentation-fields">
@@ -181,7 +183,8 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
           <ColorField label="Footer Color" value={titleCard.footerColor} change={footerColor => title({ footerColor })} />
         </div>
         <div className="toolbar"><button type="button" disabled={picking} onClick={() => void addFooterFont()}>Add Font…</button></div>
-      </div>
+      </PresentationSection>
+      <PresentationSection title="Transitions"><Transitions value={titleCard} change={title} /></PresentationSection>
     </div>}
     {section === 'logo' && <div className="stack">
       <div className="toolbar">
@@ -193,16 +196,20 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
           {logoCorners.map(corner => <option key={corner} value={corner}>{labelOf(corner)}</option>)}
         </select></label>
         <NumberField name="Width (% of frame)" value={logo.width} min={2} max={70} change={width => logoStyle({ width })} />
-        <NumberField name="Horizontal Padding (%)" value={logo.offsetX} min={0} max={30} step={0.1} change={offsetX => logoStyle({ offsetX })} />
-        <NumberField name="Vertical Padding (%)" value={logo.offsetY} min={0} max={30} step={0.1} change={offsetY => logoStyle({ offsetY })} />
+        <NumberField name="Horizontal Margin (%)" value={logo.marginX} min={-logoMarginLimit} max={logoMarginLimit} step={0.1}
+          change={marginX => logoStyle({ marginX })} hint="Use a negative margin to move part of the logo outside the selected edge." />
+        <NumberField name="Vertical Margin (%)" value={logo.marginY} min={-logoMarginLimit} max={logoMarginLimit} step={0.1}
+          change={marginY => logoStyle({ marginY })} />
         <NumberField name="Opacity (%)" value={logo.opacity * 100} min={0} max={100} change={opacity => logoStyle({ opacity: opacity / 100 })} />
       </div>
+      <label className="row"><input type="checkbox" checked={logo.showOnAnimations}
+        onChange={event => logoStyle({ showOnAnimations: event.target.checked })} /> Show on Opening and Closing Animations</label>
     </div>}
     {section === 'clips' && <div className="stack">
       {(['openingAnimation', 'closingAnimation'] as const).map(key => {
         const clip = value[key];
-        return <div className="settings-group" key={key}>
-          <h3>{key === 'openingAnimation' ? 'Opening Animation' : 'Closing Animation'}</h3>
+        return <PresentationSection title={key === 'openingAnimation' ? 'Opening Animation' : 'Closing Animation'} key={key}
+          expanded={key === 'openingAnimation'}>
           <div className="toolbar">
             <button type="button" disabled={picking} onClick={() => void choose(key)}>{clip.path ? 'Change Video…' : 'Choose Video…'}</button>
             {clip.path && <><span className="muted" title={clip.path}>{nameOf(clip.path)}</span>
@@ -215,9 +222,9 @@ export function VideoPresentationDialog({ value, change, close, pick, preview, s
             <label className="row"><input type="checkbox" checked={clip.muted} onChange={event => animation(key, { muted: event.target.checked })} /> Remove Animation Audio</label>
           </div>
           <Transitions value={clip} change={update => animation(key, update)} />
-        </div>;
+        </PresentationSection>;
       })}
     </div>}
     {section === 'preview' && preview}
-  </dialog>;
+  </VisualSettingsPanel>;
 }

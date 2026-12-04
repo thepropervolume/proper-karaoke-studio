@@ -1,7 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 const path = require('node:path');
 const { normalizeVideoPresentation, videoTimeline } = require('../domain/video-presentation.ts');
-const { videoScenes } = require('../domain/video-scene-transitions.ts');
+const { videoLogoIntervals, videoScenes } = require('../domain/video-scene-transitions.ts');
 
 const decimal = value => Number(value.toFixed(6)).toString();
 const colorValue = color => '0x' + color.slice(1);
@@ -119,15 +119,17 @@ function appendVideoPresentation({ args, filters, presentation, timeline, titleF
     }
   }
   const logo = presentation.logo;
-  if (logo.path && logo.opacity > 0) {
+  const logoIntervals = videoLogoIntervals(scenes, logo);
+  if (logo.path && logo.opacity > 0 && logoIntervals.length) {
     args.push('-i', logo.path);
-    const width = Math.round(frame.width * Math.min(logo.width, 100 - logo.offsetX) / 100);
-    const height = Math.round(frame.height * (100 - logo.offsetY) / 100);
-    const offsetX = Math.round(frame.width * logo.offsetX / 100), offsetY = Math.round(frame.height * logo.offsetY / 100);
-    const x = logo.corner.endsWith('right') ? 'W-w-' + offsetX : String(offsetX);
-    const y = logo.corner.startsWith('bottom') ? 'H-h-' + offsetY : String(offsetY);
+    const width = Math.round(frame.width * logo.width / 100);
+    const height = Math.round(frame.height * (100 - Math.max(0, logo.marginY)) / 100);
+    const marginX = Math.round(frame.width * logo.marginX / 100), marginY = Math.round(frame.height * logo.marginY / 100);
+    const x = logo.corner.endsWith('right') ? `W-w-(${marginX})` : String(marginX);
+    const y = logo.corner.startsWith('bottom') ? `H-h-(${marginY})` : String(marginY);
+    const active = logoIntervals.map(({ start, end }) => `gte(t,${decimal(start)})*lt(t,${decimal(end)})`).join('+');
     filters.push(`[${nextInput}:v:0]scale=${width}:${height}:force_original_aspect_ratio=decrease,setsar=1,format=rgba,colorchannelmixer=aa=${decimal(logo.opacity)}[logo]`);
-    filters.push(`[${video}][logo]overlay=x=${x}:y=${y}[withLogo]`);
+    filters.push(`[${video}][logo]overlay=x=${x}:y=${y}:enable='${active}'[withLogo]`);
     video = 'withLogo';
   }
   return { video, audio };

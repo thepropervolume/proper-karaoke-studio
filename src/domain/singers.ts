@@ -23,7 +23,7 @@ function singerColor(value: unknown): string | undefined {
 export function getStudioSinger(slot: LyricSinger, singers: readonly unknown[] | undefined, highlightColor: string): StudioSinger {
   const singer = singerSettings(singers?.[slot - 1]);
   const name = typeof singer?.name === 'string' ? singer.name.trim() : '';
-  const primary = singerColor(singerSettings(singers?.[0])?.color) ?? highlightColor.toLowerCase();
+  const primary = singerColor(singerSettings(singers?.[0])?.color) ?? highlightColor.slice(0, 7).toLowerCase();
   const color = singerColor(singer?.color) ?? (slot === 1 ? primary : defaultSingerColors.filter(color => color !== primary)[slot - 2]);
   return { name: name || `Singer ${slot}`, color };
 }

@@ -26,8 +26,10 @@ await Promise.all([
   ...bundledPackages.map(name => copyFile(`node_modules/${name}/LICENSE`, `${noticesDir}/${name}-LICENSE`)),
   copyFile('assets/licenses/saxes-6.0.0-LICENSE', `${noticesDir}/saxes-LICENSE`),
   copyFile('assets/licenses/hyphen-en-us-NOTICE', `${noticesDir}/hyphen-en-us-NOTICE`),
+  copyFile('assets/licenses/resvg-wasm-NOTICE', `${noticesDir}/resvg-wasm-NOTICE`),
   copyFile('node_modules/@thepropervolume/karaoke-core/LICENSING.md', `${noticesDir}/karaoke-core-LICENSING.md`),
 ]);
+const svgRasterizer = { loader: { '.wasm': 'binary' }, define: { __STUDIO_EMBED_WASM__: 'true' } };
 await Promise.all([
   copyFile('src/main/preload.cjs', 'dist-electron/preload.cjs'),
   build({
@@ -37,6 +39,7 @@ await Promise.all([
     platform: 'node',
     target: 'node24',
     external: ['electron'],
+    ...svgRasterizer,
   }),
   build({
     entryPoints: ['src/cli/cli.mjs'],
@@ -45,6 +48,7 @@ await Promise.all([
     platform: 'node',
     target: 'node24',
     banner: { js: '#!/usr/bin/env node' },
-    define: { __STUDIO_BUILD_INFO__: JSON.stringify({ commit, buildDate }) },
+    ...svgRasterizer,
+    define: { ...svgRasterizer.define, __STUDIO_BUILD_INFO__: JSON.stringify({ commit, buildDate }) },
   }),
 ]);
