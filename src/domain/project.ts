@@ -19,6 +19,7 @@ export type StudioProject = {
   backgroundPath?: string | null; backgroundLoop?: boolean; lyricStyle?: LyricStyle;
   videoPresentation?: VideoPresentation;
   wordTimingDrafts?: WordTimingDrafts;
+  flaggedCueIds?: string[];
   singers?: StudioSinger[];
 };
 

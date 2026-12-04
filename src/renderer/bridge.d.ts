@@ -22,6 +22,9 @@ declare global {
   type SeparatorCatalog = { models: SeparatorModel[]; source: 'installed' | 'fallback' | 'provider' };
   type AlignmentStatus = { state: 'ready' | 'missing' | 'installing' | 'unsupported'; message: string; pythonVersion?: string };
   type AlignmentProgress = { phase: 'downloading-tool' | 'installing-python' | 'installing-packages' | 'checking' | 'aligning'; message: string };
+  type StudioAlignmentResult = { duration: number; words: { word: string; start: number; end: number; confidence?: number }[];
+    reviewLineIndexes?: number[]; repairedLineCount?: number; usedDiscoveredLead?: boolean };
+  type StudioAlignmentSpan = { startIndex: number; endIndex: number };
   type StudioLyricLookupCandidate = { text: string; formatted: boolean; source: string; artist: string; track: string; album: string; duration?: number };
   type StudioLyricLookup = { candidates: StudioLyricLookupCandidate[]; editionCount: number };
   type StudioIntegrationKind = 'dango' | 'mvsep' | 'gaudio' | 'vultr' | 'audioshake' | 'custom';
@@ -117,15 +120,20 @@ declare global {
     disarmVoiceRecording(): Promise<void>;
     saveVoiceRecording(input: { name: string; wav: Uint8Array }): Promise<string | null>;
     saveText(input: { name: string; extension: string; content: string }): Promise<string | null>;
-    timingContextMenu(context: 'field' | 'field-with-split' | { kind: 'cue-line'; split: boolean; sync: boolean; selection: boolean; textEditing: boolean }):
-      Promise<'playhead' | 'split-words' | 'sync-cue' | 'sync-selection' | 'sync-to-end' | null>;
+    timingContextMenu(context: 'field' | 'field-with-split' | { kind: 'cue-line'; split: boolean; splitLine?: boolean;
+      flag?: 'mark' | 'clear'; sync: boolean; selection: boolean; textEditing: boolean }):
+      Promise<'playhead' | 'split-words' | 'split-line' | 'toggle-flag' | 'sync-cue' | 'sync-selection' | 'sync-to-end' | null>;
     exportKit(input: { name: string; manifest: string; lyrics: Record<string, string>; stems: ExportStem[]; cdgPath?: string | null; backgroundPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation }): Promise<string | null>;
     exportVideo(input: VideoExportOptions & { name: string; duration: number; artist: string; title: string; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle; singers?: StudioSinger[] }): Promise<string | null>;
     separate(input: { job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;
     onSeparationProgress(listener: (value: StudioSeparationProgress) => void): () => void;
     alignLyrics(input: { audioPath: string; language: string; lyrics: string[]; range?: { startSeconds: number; endSeconds: number }; repair?: LyricSyncRepair }):
-      Promise<{ duration: number; words: { word: string; start: number; end: number; confidence?: number }[]; reviewLineIndexes?: number[];
-        repairedLineCount?: number; usedDiscoveredLead?: boolean } | null>;
+      Promise<StudioAlignmentResult | null>;
+    alignFlaggedLyrics(input: { audioPath: string; language: string; cues: LyricLine[]; ids: string[];
+      isolatedVocal: boolean; discoverLeadForProject?: string }): Promise<{
+        sections: (StudioAlignmentSpan & StudioAlignmentResult)[]; issues: (StudioAlignmentSpan & { message: string })[];
+        usedDiscoveredLead?: boolean;
+      } | null>;
   };
   type StudioSeparationProgress = { job: string; message: string; progress?: number; remainingSeconds?: number };
   type StudioSelectedLyricFile = { kind: 'cdg'; file: string; name: string; bytes: Uint8Array } | { kind: 'text'; name: string; text: string };

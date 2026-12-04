@@ -47,6 +47,10 @@ test('keeps text editing, focused controls, IME, and shortcut recording intact',
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('Space', { shiftKey: true, target: field }), true), null);
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('Space', { shiftKey: true, repeat: true }), true), null);
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyS', { ctrlKey: true, target: field }), false), 'save');
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('Enter', { ctrlKey: true, target: field }), false), 'split-line');
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('Enter', { ctrlKey: true, target: field }), true), null);
+  const rebound = parseStudioShortcuts({ 'split-line': ['Control+Shift+Enter'] });
+  assert.equal(studioShortcutForEvent(rebound, key('Enter', { ctrlKey: true, shiftKey: true, target: field }), false), 'split-line');
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('F1', { target: recorder }), false), null);
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('F1', { repeat: true }), false), null);
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyO', { ctrlKey: true, isComposing: true }), false), null);
@@ -56,7 +60,8 @@ test('upgrades the old factory tap binding and preserves an explicitly assigned 
   const directory = await mkdtemp(join(tmpdir(), 'studio-keybindings-migration-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, 'keybindings.json');
-  const previousDefaults = { ...DEFAULT_STUDIO_SHORTCUTS, 'tap-timing': ['Space'] };
+  const { 'split-line': _splitLine, ...legacyDefaults } = DEFAULT_STUDIO_SHORTCUTS;
+  const previousDefaults = { ...legacyDefaults, 'tap-timing': ['Space'] };
   await writeFile(file, JSON.stringify(previousDefaults, null, 2) + '\n', 'utf8');
   const shortcuts = createStudioShortcuts(file);
   assert.deepEqual(shortcuts.get().value['tap-timing'], ['Shift+Space']);

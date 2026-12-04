@@ -12,7 +12,8 @@ import { separatedStemRole } from '../domain/separated-stem-role';
 import { parseLyricsFile, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
 import { formatLyricText, readLyricVersions, type LyricFormatOptions, type LyricVersion } from '../domain/lyric-format';
 import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-alignment';
-import { alignmentReviewCues, pruneAlignmentReview, reviewAuditionSpan, updateAlignmentReview, type AlignmentReview } from '../domain/alignment-review';
+import { normalizeFlaggedCueIds, pruneAlignmentReview, reviewAuditionSpan, updateAlignmentReview, type AlignmentReview } from '../domain/alignment-review';
+import { applyLyricLineSplit, planLyricLineSplit } from '../domain/split-lyric-line';
 import { chooseAlignmentStem, isIsolatedAlignmentStem } from '../domain/alignment-source';
 import { contiguousCueSelection, cueFromPlayhead, type LyricSyncSelection } from '../domain/lyric-sync-scope';
 import { alignmentEngines } from '../domain/alignment-engines';
@@ -161,7 +162,7 @@ export function App() {
     ? singerSlots.slice(0, singerCount).map(slot => getStudioSinger(slot, singers, lyricStyle.highlightColor))
     : singers;
   const [alignmentReview, setAlignmentReview] = useState<AlignmentReview>(() => new Map());
-  const reviewCues = useMemo(() => alignmentReviewCues(lines, alignmentReview), [lines, alignmentReview]);
+  const [flaggedCueIds, setFlaggedCueIds] = useState<ReadonlySet<string>>(() => new Set());
   const reviewPanelRef = useRef<HTMLElement>(null);
   const reviewAudition = useRef<{ line: LyricLine; generation: string; timer?: number } | null>(null);
   const [auditionedCueId, setAuditionedCueId] = useState<string>();
@@ -185,7 +186,7 @@ export function App() {
   const cueSelectionAnchor = useRef<string | undefined>(undefined);
   const [undoShift, setUndoShift] = useState<{ before: LyricLine[]; drafts: WordTimingDrafts; after: LyricLine[]; afterDrafts: WordTimingDrafts }>();
   const [expandedWordCues, setExpandedWordCues] = useState<Set<string>>(() => new Set());
-  const [timelineCue, setTimelineCue] = useState<{ id: string }>();
+  const [timelineCue, setTimelineCue] = useState<{ id: string; focusInput?: boolean }>();
   const inspectorRef = useRef<HTMLElement>(null);
   const timelineCueRef = useRef<HTMLElement>(null);
   const [draftPending, setDraftPending] = useState(false);
@@ -300,6 +301,11 @@ export function App() {
   useEffect(() => {
     // Manual timing remains reversible until Finish. A canceled session restores the original cue objects.
     if (!timing) setAlignmentReview(current => pruneAlignmentReview(lines, current));
+    setFlaggedCueIds(current => {
+      if (!current.size) return current;
+      const remaining = lines.filter(line => current.has(line.id));
+      return remaining.length === current.size ? current : new Set(remaining.map(line => line.id));
+    });
     if (reviewAudition.current && !lines.includes(reviewAudition.current.line)) cancelReviewAudition();
   }, [lines, timing, cancelReviewAudition]);
   useLayoutEffect(() => {
@@ -309,6 +315,7 @@ export function App() {
     // Wait until the workspace and its expanded timing fields have been rendered.
     const reviewInset = reviewPanelRef.current ? reviewPanelRef.current.offsetHeight + 8 : 0;
     inspector.scrollTop += row.getBoundingClientRect().top - inspector.getBoundingClientRect().top - reviewInset;
+    if (timelineCue?.focusInput) row.querySelector<HTMLInputElement>('.cue-text')?.focus({ preventScroll: true });
   }, [timelineCue]);
   useLayoutEffect(() => {
     if (timing) captureBar.current?.focus({ preventScroll: true });
@@ -419,6 +426,7 @@ export function App() {
     setSingers(project.singers ?? []);
     setSingersOpen(false);
     setAlignmentReview(new Map());
+    setFlaggedCueIds(new Set(project.flaggedCueIds));
     setWordTimingDrafts(project.wordTimingDrafts ?? {});
     setSelectedCueId(undefined);
     setSyncSectionOpen(false);
@@ -657,6 +665,15 @@ export function App() {
     setStatus('Lyrics added. Start playback and tap each line as it is sung.');
   };
   const currentPlayhead = () => timingPosition(livePosition() ?? position);
+  const toggleCueFlag = (id: string) => {
+    if (busy || timingSessionRef.current) return;
+    if (!flaggedCueIds.has(id) && !lines.find(line => line.id === id)?.text.trim()) return;
+    setFlaggedCueIds(current => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
   const showTimingSession = (session: TimingSession | null) => {
     timingSessionRef.current = session;
     setTimingSession(session);
@@ -732,6 +749,7 @@ export function App() {
       if (scope && lines[first - 1]?.startSeconds > alignedLines[0].startSeconds) review.add(0);
       if (scope && lines[last]?.words.length > 0 && lines[last].startSeconds < alignedLines.at(-1)!.startSeconds) review.add(alignedLines.length - 1);
       setAlignmentReview(current => updateAlignmentReview(current, alignedLines, [...review]));
+      clearResolvedFlags(alignedLines.filter((_line, index) => !review.has(index)).map(line => line.id));
       const synchronized = scope
         ? (last === first + 1 ? `Synchronized cue ${first + 1}.` : `Synchronized cues ${first + 1}–${last}.`)
         : `Synchronized ${result.words.length} supplied lyric words.`;
@@ -742,6 +760,69 @@ export function App() {
     } catch (cause) {
       setError(preferenceError(cause));
       setStatus('Lyric synchronization did not finish. Existing lyric text and timing were kept.');
+    } finally { stopProgress(); setBusy(false); }
+  };
+  const clearResolvedFlags = (ids: readonly string[]) => {
+    if (!ids.some(id => flaggedCueIds.has(id))) return;
+    setFlaggedCueIds(current => {
+      const next = new Set(current);
+      ids.forEach(id => next.delete(id));
+      return next;
+    });
+  };
+  const syncFlaggedCues = async () => {
+    if (busy || timingSessionRef.current || !alignmentSource?.path) return;
+    const ids = normalizeFlaggedCueIds([...flaggedCueIds], lines);
+    if (!ids.length) return;
+    const isolatedVocal = isIsolatedAlignmentStem(alignmentSource);
+    const lyricsAtStart = JSON.stringify(lines);
+    cancelReviewAudition();
+    setBusy(true); setError(''); setStatus('Finding the audio for flagged cues…');
+    const stopProgress = window.studio.onAlignmentProgress(progress => setStatus(progress.message));
+    try {
+      const result = await window.studio.alignFlaggedLyrics({
+        audioPath: alignmentSource.path, language: settings.alignmentLanguage, cues: lines, ids, isolatedVocal,
+        discoverLeadForProject: !alignmentStemOverride && !isolatedVocal ? openedProject?.file : undefined,
+      });
+      if (!result) { setStatus('Flagged cue synchronization canceled.'); return; }
+      if (JSON.stringify(linesRef.current) !== lyricsAtStart) throw new Error('The cues changed during synchronization. Run AI Sync Flagged Cues again.');
+      const next = lines.slice();
+      const changed = new Set<string>();
+      const resolved: string[] = [];
+      const updates: { aligned: LyricLine[]; review: number[] }[] = [];
+      const issues = [...result.issues];
+      for (const { startIndex, endIndex, ...section } of result.sections) {
+        const selected = lines.slice(startIndex, endIndex + 1);
+        try {
+          const aligned = applyForcedAlignment(selected, section.words, section.duration);
+          const review = new Set(alignmentLinesToReview(aligned, section.reviewLineIndexes));
+          aligned.forEach((line, index) => {
+            next[startIndex + index] = line;
+            changed.add(line.id);
+            if (!review.has(index)) resolved.push(line.id);
+          });
+          updates.push({ aligned, review: [...review] });
+        } catch (cause) { issues.push({ startIndex, endIndex, message: preferenceError(cause) }); }
+      }
+      if (changed.size) {
+        setLines(next);
+        setWordTimingDrafts(current => Object.fromEntries(Object.entries(current).filter(([id]) => !changed.has(id))));
+        setAlignmentReview(current => updates.reduce((review, update) => updateAlignmentReview(review, update.aligned, update.review), current));
+        clearResolvedFlags(resolved);
+      }
+      const remaining = ids.length - resolved.length;
+      const summary = changed.size === 1 ? 'Re-synchronized one flagged cue.'
+        : changed.size ? `Re-synchronized ${changed.size} flagged cues.` : 'No flagged cue timings changed.';
+      setStatus(summary + (remaining ? ` ${remaining} ${remaining === 1 ? 'cue remains' : 'cues remain'} flagged.` : '')
+        + (result.usedDiscoveredLead ? ' Used the project’s separated lead vocal.' : ''));
+      const issue = issues[0];
+      if (issue) {
+        const label = issue.startIndex === issue.endIndex ? `Cue ${issue.startIndex + 1}` : `Cues ${issue.startIndex + 1}–${issue.endIndex + 1}`;
+        setError(`${label} · ${issue.message}` + (issues.length > 1 ? ` ${issues.length - 1} other ${issues.length === 2 ? 'section needs' : 'sections need'} review.` : ''));
+      }
+    } catch (cause) {
+      setError(preferenceError(cause));
+      setStatus('Flagged cue synchronization stopped. Existing timings were kept.');
     } finally { stopProgress(); setBusy(false); }
   };
   const tapTiming = () => {
@@ -859,6 +940,21 @@ export function App() {
     }
     setSelectedCueId(lineId); setWordsOpen(lineId, true);
     setStatus(draft.length ? 'Word timings are blank. Enter a start and end for each word.' : 'Created evenly spaced word timings.');
+  };
+  const splitCueAtPlayhead = (line: LyricLine, position = currentPlayhead()) => {
+    if (busy || timingSessionRef.current || !linesRef.current.includes(line)) return;
+    const plan = planLyricLineSplit(line, position, wordTimingDrafts[line.id]);
+    if (!plan) {
+      setStatus('Move the playhead inside a cue with at least two words and finished timing fields.');
+      return;
+    }
+    const [left, right] = applyLyricLineSplit(plan, crypto.randomUUID());
+    setLines(current => current.flatMap(cue => cue === line ? [left, right] : [cue]));
+    setFlaggedCueIds(current => current.has(line.id) ? new Set([...current, right.id]) : current);
+    setCueSelection(current => current.has(line.id) ? new Set([...current, right.id]) : current);
+    setSelectedCueId(right.id);
+    setTimelineCue({ id: right.id, focusInput: true });
+    setStatus('Split lyric cue at ' + seconds(plan.position) + '.');
   };
   const updateLine = (id: string, patch: Partial<LyricLine>) => {
     if (patch.text !== undefined && Object.hasOwn(wordTimingDrafts, id)) {
@@ -1173,6 +1269,7 @@ export function App() {
   const currentProject = useMemo<StudioProject>(() => {
     const drafts = normalizeWordTimingDrafts(wordTimingDrafts, projectLines);
     const roster = normalizeSingers(singers, projectLyricStyle.highlightColor);
+    const flags = normalizeFlaggedCueIds([...flaggedCueIds], projectLines);
     return {
       schema: 'com.thepropervolume.karaoke-studio', version: 1, title, artist, durationSeconds: duration,
       stems: stems.map(({ file: _file, url: _url, ...stem }) => stem),
@@ -1182,8 +1279,9 @@ export function App() {
       importedCdg: cdgPath, backgroundPath: projectBackdrop?.path ?? null, backgroundLoop: projectBackdropLoop,
       lyricStyle: projectLyricStyle, videoPresentation: projectPresentation,
       ...(roster.length ? { singers: roster } : {}), ...(Object.keys(drafts).length ? { wordTimingDrafts: drafts } : {}),
+      ...(flags.length ? { flaggedCueIds: flags } : {}),
     };
-  }, [title, artist, duration, stems, projectLines, cdgPath, projectBackdrop?.path, projectBackdropLoop, projectLyricStyle, projectPresentation, wordTimingDrafts, singers]);
+  }, [title, artist, duration, stems, projectLines, cdgPath, projectBackdrop?.path, projectBackdropLoop, projectLyricStyle, projectPresentation, wordTimingDrafts, singers, flaggedCueIds]);
   const projectChanged = useMemo(() => openedProject ? openedProject.snapshot !== JSON.stringify(currentProject)
     : Boolean(stems.length || lines.length || singers.length || projectBackdrop || cdgPath || title || artist || JSON.stringify(projectLyricStyle) !== JSON.stringify(freshLyricStyle)
       || JSON.stringify(projectPresentation) !== JSON.stringify(normalizeVideoPresentation({ titleCard: freshTitle }))),
@@ -1400,6 +1498,7 @@ export function App() {
     const action = studioShortcutForEvent(shortcuts, event, timing);
     if (!action) return;
     if (visualSettingsOpen && !['play-pause', 'restart', 'skip-backward', 'skip-forward'].includes(action)) return;
+    if (action === 'split-line' && (workspace !== 'lyrics' || !selectedCue)) return;
     event.preventDefault();
     switch (action) {
       case 'open': case 'save': case 'save-as': case 'preferences': case 'keybindings':
@@ -1418,6 +1517,7 @@ export function App() {
       case 'time-lines': if (canStartTiming) void beginTiming('line'); break;
       case 'time-words': if (canStartTiming) void beginTiming('word'); break;
       case 'split-words': splitSelectedCue(); break;
+      case 'split-line': if (selectedCue) splitCueAtPlayhead(selectedCue); break;
       case 'tap-timing': tapTiming(); break;
       case 'undo-timing': undoTiming(); break;
       case 'redo-timing': redoTiming(); break;
@@ -1437,9 +1537,11 @@ export function App() {
   const selectedCue = lines.find(line => line.id === selectedCueId) ?? lines[activeCue];
   const canSyncLyrics = Boolean(lines.length && alignmentSource && settingsLoaded && !busy && !timing);
   const currentCueIndex = selectedCue ? lines.indexOf(selectedCue) : -1;
-  const activeReviewId = selectedCue && alignmentReview.get(selectedCue.id) === selectedCue ? selectedCue.id : '';
-  const previousReview = reviewCues.filter(({ index }) => index < currentCueIndex).at(-1);
-  const nextReview = reviewCues.find(({ index }) => index > currentCueIndex);
+  const timingReviewCues = useMemo(() => lines.flatMap((line, index) =>
+    flaggedCueIds.has(line.id) || alignmentReview.get(line.id) === line ? [{ line, index }] : []), [lines, flaggedCueIds, alignmentReview]);
+  const activeReviewId = selectedCue && timingReviewCues.some(({ line }) => line === selectedCue) ? selectedCue.id : '';
+  const previousReview = timingReviewCues.filter(({ index }) => index < currentCueIndex).at(-1);
+  const nextReview = timingReviewCues.find(({ index }) => index > currentCueIndex);
   const canListenToReview = Boolean(player.current?.snapshot()?.ready && !busy && !timing);
   const selectedSyncScope = contiguousCueSelection(lines, cueSelection, currentCueIndex);
   const playheadCueIndex = cueFromPlayhead(lines, position);
@@ -1639,25 +1741,30 @@ export function App() {
           <SingersControl singers={editableSingers} open={singersOpen} setOpen={setSingersOpen} disabled={busy || timing}
             setCount={changeSingerCount} selectedCount={selectedSingerCueCount} assign={slot => assignSinger(slot, cueSelection)}
             update={(slot, patch) => setSingers(editableSingers.map((singer, index) => index + 1 === slot ? { ...singer, ...patch } : singer))} />
-          {reviewCues.length > 0 && <section ref={reviewPanelRef} className="sync-review" aria-label="AI Sync timing review">
+          {timingReviewCues.length > 0 && <section ref={reviewPanelRef} className="sync-review" aria-label="AI Sync timing review">
             <div className="row spaced">
               <strong>Timing Review</strong>
-              <span className="summary-pill">{reviewCues.length} {reviewCues.length === 1 ? 'flagged cue' : 'flagged cues'}</span>
+              <span className="summary-pill">{timingReviewCues.length} {timingReviewCues.length === 1 ? 'flagged cue' : 'flagged cues'}</span>
             </div>
             <div className="row sync-review-controls">
               <select className="grow" aria-label="Flagged cue" value={activeReviewId} disabled={busy || timing}
                 onChange={event => {
-                  const cue = reviewCues.find(({ line }) => line.id === event.target.value);
+                  const cue = timingReviewCues.find(({ line }) => line.id === event.target.value);
                   if (cue) jumpToReviewCue(cue.line);
                 }}>
                 <option value="">Choose a flagged cue</option>
-                {reviewCues.map(({ line, index }) => <option key={line.id} value={line.id}>{index + 1}. {line.text}</option>)}
+                {timingReviewCues.map(({ line, index }) => <option key={line.id} value={line.id}>{index + 1}. {line.text}</option>)}
               </select>
               <button type="button" aria-label="Previous flagged cue" disabled={busy || timing || !previousReview}
                 onClick={() => { if (previousReview) jumpToReviewCue(previousReview.line); }}>Previous</button>
               <button type="button" aria-label="Next flagged cue" disabled={busy || timing || !nextReview}
                 onClick={() => { if (nextReview) jumpToReviewCue(nextReview.line); }}>Next</button>
             </div>
+            {flaggedCueIds.size > 0 && <div className="row sync-review-controls">
+              <button type="button" className="primary" disabled={!canSyncLyrics}
+                data-tip="Re-sync only the sections you marked for AI Sync."
+                onClick={() => void syncFlaggedCues()}>AI Sync Flagged Cues</button>
+            </div>}
           </section>}
           <div className="toolbar inspector-actions">
             <button type="button" disabled={busy || timing} onClick={pickLyrics} data-tip={shortcutHint('Import a lyrics file', 'import-lyrics')}>
@@ -1767,7 +1874,8 @@ export function App() {
           {lines.length > 0 ? <div className="cue-sheet" data-singers={multipleSingers || undefined}>
             <div className="cue-columns muted" aria-hidden="true"><span>Cue</span><span>Lyrics</span><span>Start / End</span>{multipleSingers && <span>Singer</span>}</div>
             {lines.map((line, index) => {
-              const needsReview = alignmentReview.get(line.id) === line;
+              const flagged = flaggedCueIds.has(line.id);
+              const needsReview = flagged || alignmentReview.get(line.id) === line;
               const draft = Object.hasOwn(wordTimingDrafts, line.id) ? wordTimingDrafts[line.id] : undefined;
               const timingWords = timingTarget?.line === index && timingTarget.word !== undefined;
               const words = line.words.length ? line.words : timingWords ? timingSession?.prepared[index].words ?? []
@@ -1778,19 +1886,25 @@ export function App() {
               const canSyncSelection = Boolean(cueSelection.size > 1 && selectedSyncScope && cueSelection.has(line.id));
               return <article className={'cue-block' + ((timing ? index === timingTarget?.line : index === activeCue) ? ' active' : '')}
                 ref={timelineCue?.id === line.id ? timelineCueRef : undefined}
-                aria-label={needsReview ? `Cue ${index + 1} needs timing review` : undefined}
+                aria-label={flagged ? `Cue ${index + 1} marked for AI Sync` : needsReview ? `Cue ${index + 1} needs timing review` : undefined}
                 data-review={needsReview || undefined} data-selected={selectedCue?.id === line.id}
                 key={line.id} onFocusCapture={selectCue} onClick={selectCue}
                 onContextMenu={event => {
                   if (event.target instanceof Element && event.target.closest('select')) return;
                   const input = event.target instanceof HTMLInputElement ? event.target : null;
                   const textEditing = input?.classList.contains('cue-text') === true;
-                  if ((!split && !canSyncLyrics) || input && !textEditing) return;
+                  if (busy || timing || input && !textEditing) return;
+                  const playhead = currentPlayhead();
+                  const splitLine = Boolean(planLyricLineSplit(line, playhead, draft));
+                  const flag = flagged ? 'clear' : line.text.trim() ? 'mark' : undefined;
+                  if (!split && !splitLine && !flag && !canSyncLyrics) return;
                   event.preventDefault(); selectCue();
-                  void window.studio.timingContextMenu({ kind: 'cue-line', split: canSplit, sync: canSyncLyrics,
+                  void window.studio.timingContextMenu({ kind: 'cue-line', split: canSplit, splitLine, flag, sync: canSyncLyrics,
                     selection: canSyncSelection, textEditing })
                     .then(action => {
                       if (action === 'split-words') split?.();
+                      if (action === 'split-line') splitCueAtPlayhead(line, playhead);
+                      if (action === 'toggle-flag') toggleCueFlag(line.id);
                       if (action === 'sync-cue') void alignLyrics({ startIndex: index, endIndex: index });
                       if (action === 'sync-selection' && selectedSyncScope) void alignLyrics(selectedSyncScope);
                       if (action === 'sync-to-end') syncCueToEnd(index);
@@ -1818,7 +1932,7 @@ export function App() {
                 {multipleSingers && <CueSingerSelect singers={editableSingers} value={getLyricSinger(line)} compact
                   label={'Singer for cue ' + (index + 1)} disabled={busy || timing} change={slot => assignSinger(slot, new Set([line.id]))} />}
                 {needsReview && <div className="cue-review-actions toolbar">
-                  <span className="cue-review-badge">Check timing</span>
+                  <span className="cue-review-badge">{flagged ? 'Marked for AI Sync' : 'Check timing'}</span>
                   <button type="button" aria-label={auditionedCueId === line.id ? `Stop listening to cue ${index + 1}` : `Listen to cue ${index + 1}`}
                     disabled={!canListenToReview} data-tip="Hear this cue with the audio immediately around it."
                     onClick={() => void listenToReviewCue(line)}>{auditionedCueId === line.id ? 'Stop Listening' : 'Listen'}</button>
@@ -1831,6 +1945,9 @@ export function App() {
                     onClick={splitSelectedCue}>Split Line into Word Timings</button>}
                   <button type="button" className="small-button" disabled={Boolean(draft)} aria-label={'Suggest syllables for cue ' + (index + 1)}
                     onClick={() => addSyllableSuggestions(line.id)} data-tip="Suggest English syllables for this line.">Suggest Syllables</button>
+                  <button type="button" className="small-button" onClick={() => toggleCueFlag(line.id)}
+                    data-tip={flagged ? 'Remove this cue from the next flagged sync.' : 'Flag this cue to re-sync later.'}>
+                    {flagged ? 'Clear Flag' : 'Mark for AI Sync'}</button>
                 </div>}
                 {words.length > 0 && <details className="word-cues" open={timingWords || expandedWordCues.has(line.id)}>
                   <summary onClick={event => {

@@ -4,7 +4,7 @@
 
 KaraStudio is a desktop authoring tool for creating karaoke tracks from audio stems and timed lyrics. It previews the result with the same lyric renderer used in KaraBooth, then exports a video or a portable TPV kit.
 
-## Prototype 0.22.0
+## Prototype 0.22.1
 
 ### Implemented
 
@@ -24,6 +24,7 @@ KaraStudio is a desktop authoring tool for creating karaoke tracks from audio st
 - Fetch and format a draft by artist and title through the installed ktools scripts. Preview the result before applying the draft. [Lyric workspace](workspace.md)
 - Force-align supplied lyrics to a selected audio track with WhisperX or Qwen locally, or with Vultr or AudioShake after upload approval. Studio retains supplied words and line breaks, limits Qwen timestamps to the selected audio, and handles missing WhisperX tokenizer data without a shared-directory download. [Lyric Sync](lyric-synchronization.md)
 - Sync an existing cue range within explicit audio bounds and retain the rest of the song’s timing. Review suspicious gaps and unusually long words after alignment. [Section sync](lyric-synchronization.md#repair-one-section)
+- Split a lyric cue at the playhead with Ctrl+Enter or the cue menu. Save manual cue flags with the project and re-sync discontiguous bounded parts without editing other cues. [Flagged sync](lyric-synchronization.md#sync-flagged-cues)
 - Import and export the Studio lyrics JSON schema, Enhanced LRC word timestamps, and SRT line cues. Studio uses Karaoke Core for LRC, SRT, and the common timing types.
 - Map external timed lyric JSON through explicit JSON Pointer paths and time units in the [CLI](json-lyric-import.md).
 - Render an MP4 with mixed audio, karaoke highlighting, and optional still, GIF, or muted MP4 backgrounds. Animated backgrounds support looping; the preview and rendered action follow the song timeline.

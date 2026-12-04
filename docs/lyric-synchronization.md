@@ -33,4 +33,10 @@ KaraStudio derives audio boundaries from neighboring timed cues. If those timing
 
 **Manual audio range** is available when you want to specify the audio bounds yourself. See the [CLI guide](cli.md) for the equivalent command options.
 
+## Sync flagged cues
+
+Right-click a cue and choose **Mark for AI Sync** while you review the song. You can also mark the selected cue from its row. The flags save with the project. Use **Timing Review** to jump to a marked cue or listen to it in context.
+
+Choose **AI Sync Flagged Cues** to process the marked sections. KaraStudio groups nearby flagged cues and sends only their lyrics and audio clips to the selected engine. Cloud engines ask for approval once and may charge per clip. Failed or uncertain cues stay flagged. If the audio boundaries are too ambiguous, adjust the neighboring timings or use **Manual audio range** for that section.
+
 The managed runtime uses a checksum-verified [uv release](https://github.com/astral-sh/uv/releases/tag/0.13.7) and pinned [WhisperX](https://github.com/m-bain/whisperX/releases/tag/v3.7.9) and [Qwen](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B-hf) versions.

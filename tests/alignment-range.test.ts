@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import operations from '../src/main/studio-operations.cjs';
+import flaggedAlignment from '../src/main/flagged-alignment.cjs';
 
 const ffmpegAvailable = spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0;
 const sampleRate = 16_000;
@@ -85,4 +86,29 @@ test('invalid audio ranges and out-of-clip results preserve the source and remov
   }), /outside the selected audio section/);
   await assert.rejects(stat(scratch), { code: 'ENOENT' });
   assert.deepEqual(await readFile(source.audioPath), input);
+});
+
+test('flagged sync hands the aligner separate cropped audio and only flagged lyric text', { skip: !ffmpegAvailable }, async t => {
+  const source = await track(t);
+  const cues = [
+    { id: 'early', text: 'One', startSeconds: .18, endSeconds: .4, words: [] },
+    { id: 'leave', text: 'Unrelated', startSeconds: .6, endSeconds: 1.2, words: [] },
+    { id: 'late', text: 'Three', startSeconds: 1.48, endSeconds: 1.8, words: [] },
+  ];
+  const flagged = flaggedAlignment.flaggedAlignmentInput({ cues, ids: ['late', 'early'] });
+  const plan = flaggedAlignment.prepareFlaggedAlignment(flagged, 2, 'vultr');
+  assert.equal(plan.jobs.length, 2);
+  const request = await operations.prepareAlignmentInput({ ...source, lyrics: ['One', 'Three'] }, 'vultr');
+  const inputs: { lyrics: string[]; duration: number }[] = [];
+  const result = await flaggedAlignment.alignFlaggedSections(plan, request, 'ffmpeg', clip => {
+    assert.notEqual(clip.audioPath, source.audioPath);
+    inputs.push({ lyrics: clip.lyrics, duration: clip.duration });
+    if (clip.lyrics[0] === 'Three') throw new Error('Could not align late section.');
+    return { duration: clip.duration, words: [{ word: 'One', start: .18, end: .38 }] };
+  }, () => {}, () => true);
+  assert.deepEqual(inputs, [{ lyrics: ['One'], duration: .6 }, { lyrics: ['Three'], duration: .8 }]);
+  assert.deepEqual(result, {
+    sections: [{ startIndex: 0, endIndex: 0, duration: 2, words: [{ word: 'One', start: .18, end: .38 }] }],
+    issues: [{ startIndex: 2, endIndex: 2, message: 'Could not align late section.' }],
+  });
 });

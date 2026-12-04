@@ -6,12 +6,16 @@ function timingContextMenu(window, context) {
   const timingField = context === 'field' || context === 'field-with-split';
   const cue = context?.kind === 'cue-line' ? context : null;
   const split = context === 'field-with-split' || cue?.split === true;
+  const splitLine = cue?.splitLine === true;
+  const flag = cue?.flag === 'mark' || cue?.flag === 'clear' ? cue.flag : null;
   const sync = cue?.sync === true;
-  if (!timingField && !split && !sync) return null;
+  if (!timingField && !split && !sync && !splitLine && !flag) return null;
   return new Promise(resolve => {
     const menu = Menu.buildFromTemplate([
       ...(timingField ? [{ label: 'Set to Current Position', click: () => resolve('playhead') }] : []),
       ...(split ? [{ label: 'Split Line into Word Timings', click: () => resolve('split-words') }] : []),
+      ...(splitLine ? [{ label: 'Split Line at Playhead', click: () => resolve('split-line') }] : []),
+      ...(flag ? [{ label: flag === 'clear' ? 'Clear Flag' : 'Mark for AI Sync', click: () => resolve('toggle-flag') }] : []),
       ...(sync ? [
         { label: 'AI Sync This Cue', click: () => resolve('sync-cue') },
         ...(cue.selection === true ? [{ label: 'AI Sync Selected Cues', click: () => resolve('sync-selection') }] : []),

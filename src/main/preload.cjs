@@ -102,4 +102,5 @@ contextBridge.exposeInMainWorld('studio', {
     return () => ipcRenderer.removeListener('studio:separation-progress', onProgress);
   },
   alignLyrics: input => ipcRenderer.invoke('studio:align-lyrics', input),
+  alignFlaggedLyrics: input => ipcRenderer.invoke('studio:align-flagged-lyrics', input),
 });

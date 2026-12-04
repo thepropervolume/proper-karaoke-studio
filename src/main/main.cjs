@@ -4,8 +4,9 @@ const { readFileSync, rmSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { AUDIO_EXTENSIONS, BACKGROUND_EXTENSIONS, cloudAdapter, text, localFile, readCdg, exportKit, exportVideo, exportCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runAlignmentRange, runCloudAlignment, writeOutput } = require('./studio-operations.cjs');
+const { AUDIO_EXTENSIONS, BACKGROUND_EXTENSIONS, cloudAdapter, text, localFile, readCdg, exportKit, exportVideo, exportCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runAlignmentRange, runCloudAlignment, probeAudio, writeOutput } = require('./studio-operations.cjs');
 const { alignSmart } = require('./smart-alignment.cjs');
+const { flaggedAlignmentInput, prepareFlaggedAlignment, alignFlaggedSections } = require('./flagged-alignment.cjs');
 const { findProjectLeadAudio } = require('./alignment-media.cjs');
 const { validateVoiceRecording } = require('../domain/voice-recording.ts');
 const { loadProject, projectRevision, saveProject } = require('../domain/project-file.mjs');
@@ -707,24 +708,31 @@ if (instanceLock) app.whenReady().then(() => {
     } finally { separationBusy = false; }
   }));
   let alignmentBusy = false;
-  handleEditor('studio:align-lyrics', trackProjectOperation(async (event, input) => {
+  const alignInEditor = trackProjectOperation(async (event, input, flagged = false) => {
     if (alignmentBusy) throw new Error('AI Sync is already running.');
     alignmentBusy = true;
     try {
       const { alignmentEngine: engine, ffmpegPath } = preferences.get();
       const report = alignmentProgress(event);
-      let request = await prepareAlignmentInput(input, engine);
+      const flaggedInput = flagged ? flaggedAlignmentInput(input) : null;
+      const lyrics = flaggedInput ? flaggedInput.cues.filter(cue => flaggedInput.flagged.has(cue.id)).map(cue => cue.text) : input?.lyrics;
+      let request = await prepareAlignmentInput({ ...input, lyrics }, engine);
       const repair = input.repair;
       if (repair !== undefined && (!repair || typeof repair !== 'object' || Array.isArray(repair) || request.range)) {
         throw new Error('Choose automatic cue selection or a manual audio range.');
       }
       const cloud = isCloudAlignmentEngine(engine);
-      const isolatedLead = !repair?.isolatedVocal && typeof repair?.discoverLeadForProject === 'string'
-        ? await findProjectLeadAudio(repair.discoverLeadForProject, request.audioPath, ffmpegPath) : null;
+      const discovery = flagged ? input : repair;
+      const isolatedLead = !discovery?.isolatedVocal && typeof discovery?.discoverLeadForProject === 'string'
+        ? await findProjectLeadAudio(discovery.discoverLeadForProject, request.audioPath, ffmpegPath) : null;
       if (isolatedLead) request = { ...request, audioPath: isolatedLead };
       const notify = message => report({ phase: 'aligning', message });
+      const flaggedPlan = flaggedInput ? prepareFlaggedAlignment(flaggedInput, await probeAudio(request.audioPath, ffmpegPath), engine) : null;
+      if (flaggedPlan && !flaggedPlan.jobs.length) return { sections: [], issues: flaggedPlan.issues };
       const scoped = repair?.startIndex !== undefined || repair?.endIndex !== undefined;
-      const synchronize = (align, allowRepairs) => repair
+      const synchronize = (align, allowRepairs) => flaggedPlan
+        ? alignFlaggedSections(flaggedPlan, request, ffmpegPath, align, notify, () => isEditorFrame(event))
+        : repair
         ? alignSmart({
           request, cues: repair.cues, startIndex: repair.startIndex, endIndex: repair.endIndex,
           playheadSeconds: repair.playheadSeconds, ffmpegPath, align, progress: notify, allowRepairs,
@@ -734,17 +742,19 @@ if (instanceLock) app.whenReady().then(() => {
       if (cloud) {
         const key = await integrationCredentials(engine);
         const service = engine === 'vultr' ? 'Vultr Aligner 1' : 'AudioShake';
-        const area = request.range || scoped ? 'the selected section of ' : '';
+        const area = flaggedPlan ? `${flaggedPlan.jobs.length} flagged ${flaggedPlan.jobs.length === 1 ? 'section' : 'sections'} of `
+          : request.range || scoped ? 'the selected section of ' : '';
         const window = request.range ? 'Audio section: ' + request.range.startSeconds + ' to ' + request.range.endSeconds + ' seconds.\n\n' : '';
         const { response } = await dialog.showMessageBox(mainWindow, {
           type: 'warning', buttons: ['Cancel', 'Upload and Sync'], defaultId: 0, cancelId: 0,
           title: service + ' Lyric Synchronization', message: 'Upload ' + area + path.basename(request.audioPath) + ' and its lyrics to ' + service + '?',
-          detail: window + 'The service processes the audio and supplied lyric text online. This request may incur a charge on your account.',
+          detail: window + (flaggedPlan ? 'Only those audio sections and their flagged lyrics will be sent. Each section may incur a charge.'
+            : 'The service processes the audio and supplied lyric text online. This request may incur a charge on your account.'),
         });
         if (response !== 1 || !isEditorFrame(event)) return null;
         notify('Synchronizing your supplied lyrics with ' + service + '…');
         const result = await synchronize(clip => runCloudAlignment(clip, key, ffmpegPath), false);
-        return { ...result, usedDiscoveredLead: Boolean(isolatedLead) };
+        return result && { ...result, usedDiscoveredLead: Boolean(isolatedLead) };
       }
       const script = path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'scripts', 'align_lyrics.py');
       if (request.range) notify('Preparing the selected audio section…');
@@ -756,9 +766,11 @@ if (instanceLock) app.whenReady().then(() => {
         return executable;
       }, engine);
       const result = await synchronize(align, true);
-      return { ...result, usedDiscoveredLead: Boolean(isolatedLead) };
+      return result && { ...result, usedDiscoveredLead: Boolean(isolatedLead) };
     } finally { alignmentBusy = false; }
-  }));
+  });
+  handleEditor('studio:align-lyrics', alignInEditor);
+  handleEditor('studio:align-flagged-lyrics', (event, input) => alignInEditor(event, input, true));
   const startupSplash = createStartupSplash(new URL('src/splash/index.html', editorUrl()).href, brandIcon());
   createWindow({ checkForUpdates: true, startupSplash });
 });

@@ -3,6 +3,12 @@ import type { LyricLine } from './project';
 
 export type AlignmentReview = ReadonlyMap<string, LyricLine>;
 
+export function normalizeFlaggedCueIds(value: unknown, lines: readonly Pick<LyricLine, 'id' | 'text'>[]): string[] {
+  if (!Array.isArray(value) || !value.length) return [];
+  const ids = new Set(value);
+  return lines.filter(line => line.text.trim() && ids.has(line.id)).map(line => line.id);
+}
+
 /** A successful sync replaces flags only for the cues it touched. */
 export function updateAlignmentReview(previous: AlignmentReview, aligned: readonly LyricLine[], indexes: readonly number[]): AlignmentReview {
   const next = new Map(previous);

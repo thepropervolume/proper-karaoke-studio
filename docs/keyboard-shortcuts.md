@@ -18,6 +18,7 @@ Open **Preferences → Keyboard Shortcuts** or press **Ctrl+/**, **Cmd+/**, or *
 | Toggle Full Screen | F11 or Ctrl+Cmd+F |
 | Export MP4 | Ctrl+Shift+E or Cmd+Shift+E |
 | Mark Line or Word during timing | Shift+Space |
+| Split Line at Playhead | Ctrl+Enter |
 | Undo / Redo Timing Mark | Ctrl+Z or Cmd+Z / Ctrl+Y or Ctrl+Shift+Z or Cmd+Shift+Z |
 | Cancel / Finish Timing | Escape / Enter |
 

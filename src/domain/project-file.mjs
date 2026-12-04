@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { normalizeLyricStyle } from './lyric-style.ts';
+import { normalizeFlaggedCueIds } from './alignment-review.ts';
 import { normalizeWordTimingDrafts } from './manual-timing.ts';
 import { savedLyricTimingText } from './lyric-timing-text.ts';
 import { normalizeSinger, normalizeSingers } from './singers.ts';
@@ -98,6 +99,7 @@ export function validateProject(input, projectPath) {
     };
   });
   const wordTimingDrafts = normalizeWordTimingDrafts(value.wordTimingDrafts, lyrics);
+  const flaggedCueIds = normalizeFlaggedCueIds(value.flaggedCueIds, lyrics);
   const lyricStyle = normalizeLyricStyle(value.lyricStyle);
   const singers = normalizeSingers(value.singers, lyricStyle.highlightColor);
   if (lyricStyle.customFont) lyricStyle.customFont.path = mediaPath(lyricStyle.customFont.path, 'Lyric font');
@@ -124,6 +126,7 @@ export function validateProject(input, projectPath) {
     videoPresentation,
     ...(singers.length ? { singers } : {}),
     ...(Object.keys(wordTimingDrafts).length ? { wordTimingDrafts } : {}),
+    ...(flaggedCueIds.length ? { flaggedCueIds } : {}),
   };
 }
 

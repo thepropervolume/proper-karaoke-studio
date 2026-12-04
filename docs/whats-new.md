@@ -1,5 +1,10 @@
 # What’s New in KaraStudio
 
+## 0.22.1
+
+- Split a lyric cue at the playhead with Ctrl+Enter or the cue’s context menu. Timed words and syllables keep their existing timing.
+- Mark cues while reviewing a song, then run **AI Sync Flagged Cues**. KaraStudio sends only the flagged lyrics and their bounded audio sections to the selected engine.
+
 ## 0.22.0
 
 - Open new `.json.psj` projects from your file manager. Older projects still open, and pickers remember the last folder you used.
