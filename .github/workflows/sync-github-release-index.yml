@@ -1,0 +1,18 @@
+name: Sync hosted KaraStudio downloads to GitHub Releases
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '13,43 * * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    permissions:
+      contents: write
+    uses: thepropervolume/proper-karaoke-booth/.github/workflows/sync-github-release-index.yml@6b4e23d570cd9cc50f8b0e9e9603dc7bf3f4fc50
+    with:
+      product: studio
+      tool_ref: 6b4e23d570cd9cc50f8b0e9e9603dc7bf3f4fc50

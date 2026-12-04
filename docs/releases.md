@@ -60,4 +60,6 @@ Publish a full release once all four platform pairs are staged. To publish the b
 
 Publication verifies the manifest's version, source commit, and package sizes. Repeat the check with `verify` for a full release or `verify-available` for a partial release. The server uses [deploy/studio-release.py](../deploy/studio-release.py) at `/opt/tpv-studio-releases/release-command.py`.
 
+The **Sync hosted KaraStudio downloads to GitHub Releases** workflow checks for new hosted releases twice an hour. It creates the matching `vVERSION` tag at the source commit in the verified manifest and adds the download links, checksums, and manifest to [GitHub Releases](https://github.com/thepropervolume/proper-karaoke-studio/releases). Run it manually after publication to list a release immediately. When the download site shows packages from an earlier version for a missing platform, the GitHub entry labels those downloads with their own version.
+
 Studio's download pages use the Booth release site's shared stylesheet and social icons. Deploy the updated shared assets to `/srv/tpv-downloads/public/assets/` before regenerating the Studio pages.
