@@ -2,12 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname, resolve } from 'node:path';
 import { newLyricLines, seedTimedWords } from '../domain/project.ts';
-import { editLyricTimingText } from '../domain/lyric-timing-text.ts';
+import { editLyricTimingText, lyricTimingTokens } from '../domain/lyric-timing-text.ts';
 import { shiftLyricTimings } from '../domain/shift-lyrics.ts';
 import { parseLyricsFile, parseStamp } from '../domain/lyrics-formats.ts';
 import { mapJsonLyrics } from '../domain/json-lyric-mapping.ts';
 import { loadProject, projectRevision, projectSchema, saveProject, stemRoles } from '../domain/project-file.mjs';
 import { defaultProjectFile } from '../domain/project-filename.mjs';
+import { normalizeFlaggedCueIds } from '../domain/alignment-review.ts';
+import { applyLyricLineSplit, planLyricLineSplit } from '../domain/split-lyric-line.ts';
+import { completedDraftWords, splitLineWords } from '../domain/manual-timing.ts';
+import { suggestLyricSyllables } from '../domain/lyric-syllables.ts';
+import { moveSyllableBoundary, syllableGroups } from '../domain/syllable-boundaries.ts';
+import { activeSingerCount, getLyricSinger, getStudioSinger, singerSlots } from '../domain/singers.ts';
 import operations from '../main/studio-operations.cjs';
 
 export { loadProject, projectRevision, saveProject } from '../domain/project-file.mjs';
@@ -89,6 +95,17 @@ function findIndex(items, key, label) {
   throw new Error(`No ${label} matches "${key}". Use an ID or a one-based index.`);
 }
 
+function lyricIndexes(lines, positional, { allByDefault = false } = {}) {
+  return new Set((!positional.length && allByDefault || positional.length === 1 && positional[0] === 'all')
+    ? lines.keys() : positional.map(key => findIndex(lines, key, 'line')));
+}
+
+function requiredTime(options, name) {
+  const value = timeOption(options, name);
+  if (value === undefined) throw Object.assign(new Error(`Supply --${name} in seconds or as a lyric timestamp.`), { exitCode: 2 });
+  return value;
+}
+
 export async function addProjectStems(project, files, options = {}) {
   const { probeAudio, ffmpegPath, role = 'other', roles = {}, voice = '', volume = 1, name, durationSeconds } = options;
   if (project.stems.length + files.length > stemLimit) {
@@ -168,14 +185,21 @@ async function runProject(action, project, positional, options) {
     case 'metadata':
       count(positional, 0, 0, 'project metadata [--title <title>] [--artist <artist>] [--duration <seconds>]');
       return updateMetadata(project, options);
-    case 'backdrop':
-      count(positional, 0, 1, 'project backdrop <image-or-video> [--no-loop] | project backdrop --clear');
+    case 'backdrop': {
+      count(positional, 0, 1, 'project backdrop [<image-or-video>] [--loop | --no-loop] | project backdrop --clear');
+      const loop = flag(options, 'loop');
+      const noLoop = flag(options, 'no-loop');
+      if (loop && noLoop) throw new Error('Choose --loop or --no-loop.');
       if (flag(options, 'clear')) {
-        if (positional.length || flag(options, 'no-loop')) throw new Error('Choose backdrop media or use --clear.');
+        if (positional.length || loop || noLoop) throw new Error('Choose backdrop media or use --clear.');
         return { ...project, backgroundPath: null, backgroundLoop: true };
       }
-      if (!positional.length) throw new Error('Choose a backdrop image or video, or use --clear.');
-      return { ...project, backgroundPath: await localFile(positional[0], backgroundExtensions, 'backdrop'), backgroundLoop: !flag(options, 'no-loop') };
+      if (!positional.length && (!project.backgroundPath || (!loop && !noLoop))) {
+        throw new Error('Choose a backdrop image or video, adjust looping on an existing backdrop, or use --clear.');
+      }
+      const backgroundPath = positional.length ? await localFile(positional[0], backgroundExtensions, 'backdrop') : project.backgroundPath;
+      return { ...project, backgroundPath, backgroundLoop: !noLoop };
+    }
     default:
       throw new Error(`Unknown project action: ${action}`);
   }
@@ -232,7 +256,44 @@ function withDurationAfterStemEdit(prior, current) {
   return prior.durationSeconds === priorStemDuration ? nextStemDuration : Math.max(prior.durationSeconds, nextStemDuration);
 }
 
-async function runLyrics(action, project, positional, options) {
+function withWordTimes(line, words) {
+  return {
+    ...line, words,
+    startSeconds: Math.min(...words.map(word => word.startSeconds)),
+    endSeconds: Math.max(...words.map(word => word.endSeconds)),
+  };
+}
+
+function editWord(project, lineIndex, key, options) {
+  const lyrics = project.lyrics.slice();
+  const prior = lyrics[lineIndex];
+  const savedDrafts = project.wordTimingDrafts ?? {};
+  if (Object.hasOwn(savedDrafts, prior.id)) {
+    const drafts = { ...savedDrafts };
+    const draft = drafts[prior.id].slice();
+    const index = findIndex(draft, key, 'word');
+    const startSeconds = timeOption(options, 'start') ?? draft[index].startSeconds;
+    const endSeconds = timeOption(options, 'end') ?? draft[index].endSeconds;
+    if (startSeconds !== undefined && endSeconds !== undefined && endSeconds < startSeconds) {
+      throw new Error('The cue end must be at or after its start.');
+    }
+    draft[index] = { startSeconds, endSeconds };
+    const words = completedDraftWords(prior, draft);
+    if (words) {
+      lyrics[lineIndex] = withWordTimes(prior, words);
+      delete drafts[prior.id];
+    } else drafts[prior.id] = draft;
+    return { ...project, lyrics, wordTimingDrafts: drafts };
+  }
+  const [line] = seedTimedWords([prior]);
+  const wordIndex = findIndex(line.words, key, 'word');
+  const words = line.words.slice();
+  words[wordIndex] = withTiming(words[wordIndex], options);
+  lyrics[lineIndex] = withWordTimes(line, words);
+  return { ...project, lyrics };
+}
+
+async function runLyrics(action, project, positional, options, alignmentLanguage) {
   switch (action) {
     case 'import':
       count(positional, 1, 1, 'lyrics import <file> [--mapping <mapping.json>]');
@@ -250,30 +311,159 @@ async function runLyrics(action, project, positional, options) {
       const index = findIndex(project.lyrics, positional[0], 'line');
       const lyrics = project.lyrics.slice(), line = lyrics[index];
       const text = option(options, 'text');
-      lyrics[index] = withTiming(text === undefined ? line : editLyricTimingText(line, text), options);
-      return { ...project, lyrics };
+      const drafts = { ...project.wordTimingDrafts };
+      let edited = text === undefined ? line : editLyricTimingText(line, text);
+      if (edited !== line) {
+        if (!line.words.length && edited.text === line.text && !Object.hasOwn(drafts, line.id)
+          && lyricTimingTokens(edited).length > lyricTimingTokens(line).length) {
+          const { words } = splitLineWords(project.lyrics, index);
+          if (words.length) edited = editLyricTimingText({ ...line, words }, text, 'even');
+        }
+        delete drafts[line.id];
+      }
+      lyrics[index] = withTiming(edited, options);
+      return { ...project, lyrics, wordTimingDrafts: drafts };
     }
-    case 'word': {
+    case 'word':
       count(positional, 2, 2, 'lyrics word <line ID or index> <word index> [--start <seconds>] [--end <seconds>]');
+      return editWord(project, findIndex(project.lyrics, positional[0], 'line'), positional[1], options);
+    case 'split': {
+      count(positional, 1, 1, 'lyrics split <line ID or index> --at <time>');
       const index = findIndex(project.lyrics, positional[0], 'line');
+      const line = project.lyrics[index];
+      const draft = project.wordTimingDrafts?.[line.id];
+      if (draft?.length) throw new Error('Complete the draft word timings before splitting this cue.');
+      const planned = planLyricLineSplit(line, requiredTime(options, 'at'));
+      if (!planned) throw new Error('Choose a time inside a cue with at least two words and a usable split boundary.');
+      const [left, right] = applyLyricLineSplit(planned, randomUUID());
       const lyrics = project.lyrics.slice();
-      const [line] = seedTimedWords([lyrics[index]]);
-      const wordIndex = findIndex(line.words, positional[1], 'word');
-      const words = line.words.slice();
-      words[wordIndex] = withTiming(words[wordIndex], options);
-      lyrics[index] = {
-        ...line, words,
-        startSeconds: Math.min(...words.map(word => word.startSeconds)),
-        endSeconds: Math.max(...words.map(word => word.endSeconds)),
-      };
+      lyrics.splice(index, 1, left, right);
+      const flags = project.flaggedCueIds ?? [];
+      return { ...project, lyrics, flaggedCueIds: flags.includes(line.id) ? [...flags, right.id] : flags };
+    }
+    case 'split-words': {
+      count(positional, 1, Infinity, 'lyrics split-words <line ID or index> ...');
+      const indexes = lyricIndexes(project.lyrics, positional);
+      const drafts = { ...project.wordTimingDrafts };
+      const lyrics = project.lyrics.map((line, index) => {
+        if (!indexes.has(index) || line.words.length || Object.hasOwn(drafts, line.id) || !line.text.trim()) return line;
+        const { words, draft } = splitLineWords(project.lyrics, index);
+        if (words.length) return withWordTimes(line, words);
+        if (draft.length) drafts[line.id] = draft;
+        return line;
+      });
+      return { ...project, lyrics, wordTimingDrafts: drafts };
+    }
+    case 'suggest-syllables': {
+      const indexes = lyricIndexes(project.lyrics, positional, { allByDefault: true });
+      const language = option(options, 'language') ?? alignmentLanguage ?? 'en';
+      if (language !== 'auto' && !/^en(?:-|$)/i.test(language)) {
+        throw new Error('Syllable suggestions are available for English. Use slash-separated parts in lyrics line --text for other languages.');
+      }
+      const drafts = project.wordTimingDrafts ?? {};
+      const lyrics = project.lyrics.map((line, index) => {
+        if (!indexes.has(index) || Object.hasOwn(drafts, line.id)) return line;
+        const base = line.words.length ? line : { ...line, words: splitLineWords(project.lyrics, index).words };
+        const suggested = suggestLyricSyllables(base, language === 'auto' ? 'en' : language);
+        return suggested.splitWords ? suggested.line : line;
+      });
       return { ...project, lyrics };
     }
+    case 'boundary': {
+      count(positional, 2, 2, 'lyrics boundary <line ID or index> <timed-part index> --at <time>');
+      const index = findIndex(project.lyrics, positional[0], 'line');
+      const line = project.lyrics[index];
+      const left = findIndex(line.words, positional[1], 'timed part');
+      const group = syllableGroups(line).find(group => left >= group.first && left < group.last);
+      if (!group) throw new Error('Choose the timed syllable immediately before a divider within the same word.');
+      const words = moveSyllableBoundary(line.words, group, left, requiredTime(options, 'at'));
+      const lyrics = project.lyrics.slice();
+      lyrics[index] = { ...line, words };
+      return { ...project, lyrics };
+    }
+    case 'flag': {
+      count(positional, 1, Infinity, 'lyrics flag <line ID or index> ... [--clear]');
+      const indexes = lyricIndexes(project.lyrics, positional);
+      const flags = new Set(project.flaggedCueIds);
+      const clear = flag(options, 'clear');
+      for (const index of indexes) {
+        const line = project.lyrics[index];
+        if (clear) flags.delete(line.id);
+        else if (line.text.trim()) flags.add(line.id);
+      }
+      if (!clear && ![...indexes].some(index => project.lyrics[index].text.trim())) {
+        throw new Error('Choose at least one lyric cue with text to mark for AI Sync.');
+      }
+      return { ...project, flaggedCueIds: [...flags] };
+    }
+    case 'remove-cdg':
+      count(positional, 0, 0, 'lyrics remove-cdg');
+      return { ...project, importedCdg: null };
     default:
       throw new Error(`Unknown lyrics action: ${action}`);
   }
 }
 
-export async function projectCommand(group, action, args, { probeAudio, expectedRevision } = {}) {
+function singerSlot(value) {
+  const slot = singerSlots.find(slot => String(slot) === value);
+  if (slot === undefined) throw Object.assign(new Error('Choose a singer slot between 1 and 4.'), { exitCode: 2 });
+  return slot;
+}
+
+function withSinger(line, slot) {
+  if (getLyricSinger(line) === slot) return line;
+  const { singer: _singer, ...cue } = line;
+  return slot === 1 ? cue : { ...cue, singer: slot };
+}
+
+function singerRoster(project, count = activeSingerCount(project.lyrics, project.singers)) {
+  return singerSlots.slice(0, count).map(slot => getStudioSinger(slot, project.singers, project.lyricStyle.highlightColor));
+}
+
+function runSingers(action, project, positional, options) {
+  const active = activeSingerCount(project.lyrics, project.singers);
+  switch (action) {
+    case 'count': {
+      count(positional, 1, 1, 'singers count <1-4> [--reassign]');
+      const total = singerSlot(positional[0]);
+      if (total === active) return project;
+      if (project.lyrics.some(line => getLyricSinger(line) > total) && !flag(options, 'reassign')) {
+        throw new Error('Use --reassign to move cues from the removed singers to Singer 1.');
+      }
+      const lyrics = project.lyrics.map(line => getLyricSinger(line) > total ? withSinger(line, 1) : line);
+      if (total === 1) {
+        const first = singerRoster(project, 1)[0];
+        return { ...project, lyrics, singers: [], lyricStyle: { ...project.lyricStyle, highlightColor: first.color } };
+      }
+      return { ...project, lyrics, singers: singerRoster(project, total) };
+    }
+    case 'edit': {
+      count(positional, 1, 1, 'singers edit <slot> [--name <name>] [--color <hex>]');
+      const slot = singerSlot(positional[0]);
+      if (slot > active) throw new Error('Set a larger singer count before editing this slot.');
+      const name = option(options, 'name');
+      const color = option(options, 'color');
+      if (name === undefined && color === undefined) return project;
+      if (name?.length > 80) throw new Error('Singer names can contain up to 80 characters.');
+      if (color !== undefined && !/^#?[a-f\d]{6}$/i.test(color)) throw new Error('Choose a six-digit hex singer color, such as #007bff.');
+      const singers = singerRoster(project);
+      const singer = singers[slot - 1];
+      singers[slot - 1] = { name: name ?? singer.name, color: color === undefined ? singer.color : '#' + color.replace(/^#/, '').toLowerCase() };
+      return { ...project, singers };
+    }
+    case 'assign': {
+      count(positional, 2, Infinity, 'singers assign <slot> <line ID or index> ...');
+      const slot = singerSlot(positional[0]);
+      if (slot > active) throw new Error('Set a larger singer count before assigning this slot.');
+      const indexes = lyricIndexes(project.lyrics, positional.slice(1));
+      return { ...project, lyrics: project.lyrics.map((line, index) => indexes.has(index) ? withSinger(line, slot) : line) };
+    }
+    default:
+      throw new Error(`Unknown singers action: ${action}`);
+  }
+}
+
+export async function projectCommand(group, action, args, { probeAudio, expectedRevision, alignmentLanguage } = {}) {
   const projectPath = projectFile(args);
   const { positional, options } = args;
   if (group === 'project' && action === 'init') {
@@ -298,7 +488,21 @@ export async function projectCommand(group, action, args, { probeAudio, expected
   if (group === 'lyrics' && action === 'show') {
     count(positional, 0, 1, 'lyrics show [<line ID or index>]');
     const lyrics = positional.length ? [project.lyrics[findIndex(project.lyrics, positional[0], 'line')]] : project.lyrics;
-    return { projectPath, lyrics, importedCdg: project.importedCdg };
+    const drafts = Object.fromEntries(lyrics.flatMap(({ id }) => Object.hasOwn(project.wordTimingDrafts ?? {}, id) ? [[id, project.wordTimingDrafts[id]]] : []));
+    return { projectPath, lyrics, importedCdg: project.importedCdg, flaggedCueIds: normalizeFlaggedCueIds(project.flaggedCueIds, lyrics), wordTimingDrafts: drafts };
+  }
+  if (group === 'lyrics' && action === 'flags') {
+    count(positional, 0, 0, 'lyrics flags');
+    const ids = new Set(project.flaggedCueIds);
+    const flaggedCues = project.lyrics.flatMap((line, index) => ids.has(line.id) ? [{ cue: index + 1, ...line }] : []);
+    return { projectPath, flaggedCues };
+  }
+  if (group === 'singers' && action === 'list') {
+    count(positional, 0, 0, 'singers list');
+    const singers = singerRoster(project).map((singer, index) => ({
+      slot: index + 1, ...singer, cues: project.lyrics.filter(line => getLyricSinger(line) === index + 1).length,
+    }));
+    return { projectPath, singers };
   }
   if (group === 'lyrics' && action === 'shift') {
     const rawOffset = option(options, 'offset-ms');
@@ -307,8 +511,7 @@ export async function projectCommand(group, action, args, { probeAudio, expected
       throw Object.assign(new Error('Provide a signed whole number of milliseconds with --offset-ms. For example, --offset-ms=-250.'), { exitCode: 2 });
     }
     if (!project.lyrics.length) throw new Error('Import or set lyrics before shifting their timing.');
-    const indexes = !positional.length || (positional.length === 1 && positional[0] === 'all')
-      ? project.lyrics.keys() : positional.map(key => findIndex(project.lyrics, key, 'line'));
+    const indexes = lyricIndexes(project.lyrics, positional, { allByDefault: true });
     const selected = new Set(Array.from(indexes, index => project.lyrics[index].id));
     const { lines, drafts, delta } = shiftLyricTimings(project.lyrics, project.wordTimingDrafts ?? {}, selected, offsetMs / 1000,
       project.durationSeconds || undefined);
@@ -318,8 +521,9 @@ export async function projectCommand(group, action, args, { probeAudio, expected
   let updated;
   if (group === 'project') updated = await runProject(action, project, positional, options);
   else if (group === 'stems') updated = await runStems(action, project, positional, options, probeAudio);
-  else if (group === 'lyrics') updated = await runLyrics(action, project, positional, options);
+  else if (group === 'lyrics') updated = await runLyrics(action, project, positional, options, alignmentLanguage);
+  else if (group === 'singers') updated = runSingers(action, project, positional, options);
   else throw new Error(`Unknown command group: ${group}`);
-  const saved = await saveProject(projectPath, updated, { expectedRevision: revision });
+  const saved = updated === project ? project : await saveProject(projectPath, updated, { expectedRevision: revision });
   return { projectPath, project: saved };
 }

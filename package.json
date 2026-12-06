@@ -1,6 +1,6 @@
 {
   "name": "proper-karaoke-studio",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "private": true,
   "license": "MPL-2.0",
   "type": "module",
@@ -12,6 +12,7 @@
   "description": "KaraStudio — create karaoke videos and TPV kits from audio stems and timed lyrics.",
   "main": "dist-electron/main.cjs",
   "bin": {
+    "karastudio-cli": "dist-electron/cli.cjs",
     "tpv-karastudio": "dist-electron/cli.cjs",
     "tpv-karaoke-studio": "dist-electron/cli.cjs",
     "tpv-studio": "dist-electron/cli.cjs"
@@ -78,6 +79,10 @@
       "icon": "assets/branding/app.ico",
       "extraFiles": [
         {
+          "from": "dist-electron/windows-cli/karastudio-cli.exe",
+          "to": "cli/karastudio-cli.exe"
+        },
+        {
           "from": "dist-electron/windows-cli/tpv-karastudio.exe",
           "to": "cli/tpv-karastudio.exe"
         },
@@ -115,8 +120,9 @@
     },
     "deb": {
       "fpm": [
-        "scripts/linux/tpv-karastudio=/usr/bin/tpv-karastudio",
-        "scripts/linux/tpv-karastudio=/usr/bin/tpv-karaoke-studio"
+        "scripts/linux/karastudio-cli=/usr/bin/karastudio-cli",
+        "scripts/linux/karastudio-cli=/usr/bin/tpv-karastudio",
+        "scripts/linux/karastudio-cli=/usr/bin/tpv-karaoke-studio"
       ]
     },
     "mac": {
@@ -133,7 +139,7 @@
     }
   },
   "dependencies": {
-    "@thepropervolume/karaoke-core": "file:vendor/thepropervolume-karaoke-core-0.1.2.tgz",
+    "@thepropervolume/karaoke-core": "file:vendor/thepropervolume-karaoke-core-0.1.3.tgz",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "yauzl": "3.4.0",

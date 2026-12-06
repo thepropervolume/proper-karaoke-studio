@@ -17,7 +17,7 @@ import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isCloudAlign
 import { toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats.ts';
 import { toPortableKitProject } from '../domain/project.ts';
 import { addProjectStems, loadProject, projectCommand, projectFile, projectRevision, saveProject } from './project-commands.mjs';
-import { alignLyricsFromFiles, formatLyricsFile } from './standalone-lyrics.mjs';
+import { alignFlaggedProject, alignLyricsFromFiles, formatLyricsFile } from './standalone-lyrics.mjs';
 import { normalizeLyricFormatOptions, validateLyricFormatOptions } from '../domain/lyric-format.ts';
 import { version } from '../../package.json';
 import { videoPresentationAssets } from '../domain/video-presentation.ts';
@@ -26,8 +26,13 @@ import { applyProjectVisuals, projectVisuals } from './project-visuals.mjs';
 import { createSong, renderProjectVideo } from './song-create.mjs';
 import { separatedStemRole } from '../domain/separated-stem-role.ts';
 import { commandHelp, diagnosticText, errorStatus, globalOptions, hasFileOutput, outputFormat, resultText } from './terminal.mjs';
-import { resolveSettings, settingsCommand, settingsFile } from './settings.mjs';
-import { completionCandidates, generateCompletion } from './completion.mjs';
+import { desktopSettingsCommand, resolveSettings, settingsCommand, settingsFile } from './settings.mjs';
+import { completionCandidates, generateCompletion, shellCompletionResponse } from './completion.mjs';
+import { installShellCompletion, resolveCompletionShell } from '@thepropervolume/karaoke-core/shell-completion';
+import { profileCommand, desktopProfileDirectory } from './profile-commands.mjs';
+import { projectFilesCommand } from './project-files.mjs';
+import { recordTiming } from './record-timing.mjs';
+import { integrationCommand, downloadStudioUpdate } from './service-commands.mjs';
 import { checkStudioUpdate } from './update-status.mjs';
 import smartAlignment from '../main/smart-alignment.cjs';
 
@@ -42,7 +47,10 @@ const commands = {
   'project open': ' [--app <desktop-executable>]',
   'project import-kit': ' <kit.tpvkit>',
   'project metadata': ' [--title <title>] [--artist <artist>] [--duration <seconds>]',
-  'project backdrop': ' <image-or-video> [--no-loop] | --clear',
+  'project backdrop': ' [<image-or-video>] [--loop | --no-loop] | --clear',
+  'project files': '',
+  'project relink': ' <asset> <file>',
+  'project copy': ' --output <project-file>',
   'project presentation': ' [--file <preset.json>] [--set <field=value>]... [--ffmpeg <exe>]',
   'project style': ' [--file <preset.json>] [--set <field=value>]...',
   'stems add': ' <audio...> [--role <role>] [--voice <name>] [--name <name>] [--volume <gain>] [--duration <seconds>] [--ffmpeg <exe>]',
@@ -65,10 +73,22 @@ const commands = {
   'lyrics line': ' <line> [--text <text>] [--start <seconds>] [--end <seconds>]',
   'lyrics word': ' <line> <word> [--start <seconds>] [--end <seconds>]',
   'lyrics shift': ' [<line> ...] --offset-ms <milliseconds>',
+  'lyrics split': ' <line> --at <time>',
+  'lyrics split-words': ' <line> ...',
+  'lyrics suggest-syllables': ' [<line> ...] [--language <code>]',
+  'lyrics flags': '',
+  'lyrics flag': ' <line> ... [--clear]',
+  'lyrics boundary': ' <line> <timed-part> --at <time>',
+  'lyrics remove-cdg': '',
+  'lyrics time': ' <line|word> --marks <file> [--from <time>] --end <time>',
+  'singers list': '',
+  'singers count': ' <1|2|3|4> [--reassign]',
+  'singers edit': ' <slot> [--name <name>] [--color <hex>]',
+  'singers assign': ' <slot> <line> ...',
   'lyrics download': ' [--artist <artist>] [--title <title>] [--album <album>] [--duration <seconds>] [--source <source>] [--output-dir <directory>] [--ktools-home <directory>] [--python <exe>] [--input-lyrics <file>] [--no-format] [--force] [--import] [--use <plain|formatted|synced>]',
   'lyrics format': ' --lyrics <file> --output <file> [--min-length <characters>] [--target-length <characters>] [--max-length <characters>] [--candidate <number>] [--force]',
   'lyrics align': ' [--audio <file>] [--lyrics <file>] [--output <file.lrc|file.srt|file.json>]' +
-    ' [--from-cue <number> | --first-cue <number> [--last-cue <number>]] [--audio-start <seconds> --audio-end <seconds>]' +
+    ' [--flagged | --from-cue <number> | --first-cue <number> [--last-cue <number>]] [--audio-start <seconds> --audio-end <seconds>]' +
     alignmentFlags + ' [--ffmpeg <exe>] [--approve-cloud] [--force]',
   'lyrics setup': ' [--engine <whisperx|qwen>] [--status]',
   'lyrics languages': ' [--engine <whisperx|qwen|vultr|audioshake>]',
@@ -80,19 +100,47 @@ const commands = {
   'settings set': ' <key> <value>',
   'settings toggle': ' <key>',
   'settings explain': ' <key>',
-  'completion generate': ' <bash|zsh|fish|powershell>',
+  'settings desktop': ' [<key> [<value>]] [--default | --reset]',
+  'fonts list': '',
+  'fonts import': ' <file>',
+  'presets list': ' <lyrics|title|palette>',
+  'presets save': ' <lyrics|title|palette> <name> [--file <style.json>] [--update]',
+  'presets apply': ' <lyrics|title|palette> [<name-or-id>]',
+  'presets default': ' <lyrics|title|palette> [--preset <name-or-id> | --file <style.json> | --from-project | --reset]',
+  'presets import': ' <lyrics|title|palette> <file>',
+  'presets export': ' <lyrics|title|palette> <name-or-id> --output <file> [--no-font] [--force]',
+  'recent list': '',
+  'recent clear': '',
+  'recovery list': '',
+  'recovery restore': ' <id> --output <project-file> [--draft-output <file>]',
+  'recovery discard': ' <id>',
+  'shortcuts list': '',
+  'shortcuts set': ' <action> [<binding> ...]',
+  'shortcuts reset': ' [<action>]',
+  'integrations list': '',
+  'integrations add': ' <name> [--website <https-url>]',
+  'integrations remove': ' <id>',
+  'integrations remove-key': ' <id>',
+  'integrations verify': ' <id>',
+  completion: ' [<bash|zsh|fish|powershell>]',
+  'completion install': ' [<bash|zsh|fish|powershell>] [--profile-file <file>]',
   'update status': '',
+  'update download': ' --output <file> [--kind <nsis|zip|appimage|deb|dmg|pkg>]',
 };
 
-const booleanOptions = new Set(['help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'clear', 'original', 'status', 'approve-cloud']);
+const booleanOptions = new Set(['help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'loop', 'clear', 'original', 'status',
+  'approve-cloud', 'flagged', 'reassign', 'update', 'no-font', 'from-project', 'reset', 'default']);
+const profileGroups = new Set(['fonts', 'presets', 'recent', 'recovery', 'shortcuts']);
 const standaloneCommands = new Set([
   'audio download', 'audio process', 'audio models', 'stems models', 'lyrics format',
   'lyrics setup', 'lyrics languages', 'models list', 'models download', 'song create',
-  'completion generate', 'update status',
+  'completion', 'completion install', 'update status', 'update download', 'settings desktop',
+  ...Object.keys(commands).filter(command => command.startsWith('integrations ')),
+  ...Object.keys(commands).filter(command => profileGroups.has(command.split(' ')[0]) && !['presets apply', 'presets save', 'presets default'].includes(command)),
 ]);
 const productName = 'KaraStudio';
-const commandName = 'tpv-karastudio';
-const grammar = { commandName, aliases: ['tpv-karaoke-studio', 'tpv-studio'], commands, globalOptions };
+const commandName = 'karastudio-cli';
+const grammar = { commandName, aliases: ['tpv-karastudio', 'tpv-karaoke-studio', 'tpv-studio'], commands, globalOptions };
 const helpContext = { ...grammar, productName, version, standaloneCommands };
 const buildInfo = typeof __STUDIO_BUILD_INFO__ === 'undefined'
   ? { commit: null, buildDate: null }
@@ -282,8 +330,17 @@ async function align(args, settings) {
       section.range = { startSeconds, endSeconds };
     }
   }
+  if (options.flagged && (supplied || section || options.output)) usage('--flagged synchronizes only the marked cues of an existing project.');
   const { engine, language, run } = await prepareAlignment(args, settings);
   const ffmpegPath = options.ffmpeg || settings.ffmpegPath;
+  if (options.flagged) {
+    const result = await alignFlaggedProject({ file: projectFile(args), audio: options.audio, language, engine,
+      preferences: settingsFile(options), ffmpegPath,
+      progress: args.reportProgress ? message => console.error(diagnosticText(message)) : undefined }, run);
+    result.issues = result.issues.map(issue => ({ ...issue, message: diagnosticText(issue.message) }));
+    if (result.issues.length) process.exitCode = 1;
+    return result;
+  }
   const cloud = isCloudAlignmentEngine(engine);
   const smart = !supplied && !section?.range && (!cloud || section)
     ? async ({ request, ...scope }) => smartAlignment.alignSmart({
@@ -373,9 +430,8 @@ function separationOptions(args, settings) {
   };
 }
 
-function studioModels() {
-  const root = path.join(path.dirname(path.dirname(settingsFile({}, { env: { APPDATA: process.env.APPDATA, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME } }))), 'proper-karaoke-studio', 'models');
-  return modelLibrary.createModelLibrary(root);
+function studioModels(options) {
+  return modelLibrary.createModelLibrary(path.join(desktopProfileDirectory(options), 'models'));
 }
 
 function prepareSeparation(args, settings, karaoke = false) {
@@ -411,7 +467,7 @@ function prepareSeparation(args, settings, karaoke = false) {
     const cloudJob = { credentials, sourcePath, outputDirectory: directory, model: options.model };
     if (provider) return provider.separate(cloudJob);
     if (useDango) return dango.separateWithDango({ ...cloudJob, modelOptions: model });
-    const library = studioModels();
+    const library = studioModels(args.options);
     const selectedModels = [options.model, ...ensembleModels, ...(backingModel ? [backingModel] : [])];
     const modelDirectory = await library.prepare(selectedModels, settings.uvrModelsPath, options.adapter);
     return operations.separate({ ...options, sourcePath, modelOptions: model, modelDirectory, ensembleModels, backingModel }, directory);
@@ -555,16 +611,25 @@ async function openDesktop(args) {
 
 async function dispatch(command, args) {
   const [group, action] = command.split(' ');
+  if (profileGroups.has(group)) return profileCommand(group, action, args);
+  if (group === 'integrations') return integrationCommand(action, args);
+  if (command === 'settings desktop') return desktopSettingsCommand(args, desktopProfileDirectory(args.options));
   if (command === 'update status') {
     positionals(args, 0);
     return checkStudioUpdate({ version });
   }
+  if (command === 'update download') return downloadStudioUpdate(args, { version });
   const state = resolveSettings(args.options, command);
   const { path: preferences, settings } = state;
-  const dependencies = { probeAudio: (file, executable) => operations.probeAudio(file, executable || settings.ffmpegPath) };
+  const dependencies = { alignmentLanguage: settings.alignmentLanguage,
+    probeAudio: (file, executable) => operations.probeAudio(file, executable || settings.ffmpegPath) };
   if (group === 'settings') return settingsCommand(action, args, state);
   if (group === 'export') return exportProject(action, args, settings);
   if (command === 'project open') return openDesktop(args);
+  if (group === 'project' && ['files', 'copy', 'relink'].includes(action)) {
+    return projectFilesCommand(action, args, { ...dependencies, ffmpegPath: settings.ffmpegPath,
+      fontDirectory: path.join(desktopProfileDirectory(args.options), 'lyric-fonts') });
+  }
   if (command === 'project style' || command === 'project presentation') {
     return projectVisuals(action, args, args.options.ffmpeg || settings.ffmpegPath, path.join(path.dirname(preferences), 'preset-fonts'));
   }
@@ -580,7 +645,7 @@ async function dispatch(command, args) {
   if (group === 'models') {
     positionals(args, action === 'download' ? 1 : 0);
     if (args.options.project !== undefined) usage('--project does not apply to model management.');
-    const library = studioModels();
+    const library = studioModels(args.options);
     if (action === 'download') await library.download(args.positional[0]);
     return library.inventory(settings.uvrModelsPath);
   }
@@ -608,6 +673,7 @@ async function dispatch(command, args) {
     });
   }
   if (command === 'lyrics align') return align(args, settings);
+  if (command === 'lyrics time') return recordTiming(args);
   if (command === 'lyrics setup') return alignmentSetup(args, settings);
   if (command === 'lyrics languages') return alignmentLanguages(args, settings);
   return projectCommand(group, action, args, dependencies);
@@ -627,6 +693,10 @@ function discover(argv) {
 }
 
 async function main(argv) {
+  if (argv[0] === '__complete') {
+    process.stdout.write(shellCompletionResponse(argv.slice(1), grammar));
+    return;
+  }
   if (argv[0] === 'completion' && argv[1] === 'candidates' && argv[2] === '--') {
     const candidates = completionCandidates(argv.slice(3), grammar);
     if (candidates.length) process.stdout.write(candidates.join('\n') + '\n');
@@ -636,7 +706,7 @@ async function main(argv) {
   const discovery = discover(argv);
   const [first, second, third] = discovery.positionals;
   const [group, action] = first === 'help' ? [second, third] : [first, second];
-  const command = action ? group + ' ' + action : group;
+  const command = group === 'completion' && action !== 'install' ? group : action ? group + ' ' + action : group;
   const knownCommand = Object.hasOwn(commands, command);
   const knownGroup = group && Object.keys(commands).some(name => name.startsWith(group + ' '));
 
@@ -655,7 +725,7 @@ async function main(argv) {
     console.log(commandHelp(helpContext));
     return;
   }
-  if ((knownGroup && !action) || first === 'help') {
+  if ((knownGroup && !action && !knownCommand) || first === 'help') {
     const { values } = parse(first === 'help' ? argv.slice(1) : argv, globalOptions);
     if (values.help || first === 'help' || argv.length === 1) {
       console.log(commandHelp(helpContext, command));
@@ -669,15 +739,23 @@ async function main(argv) {
     return;
   }
 
-  const args = { positional: parsed.positionals.slice(2), options: parsed.values };
+  const args = { positional: parsed.positionals.slice(command === 'completion' ? 1 : 2), options: parsed.values };
   const fileOutput = hasFileOutput(commands[command]);
   const format = outputFormat(args.options, fileOutput);
   if (!fileOutput) delete args.options.output;
   args.reportProgress = Boolean(process.stdout.isTTY && !args.options.quiet && format === 'text');
 
-  if (command === 'completion generate') {
-    positionals(args, 1);
-    process.stdout.write(generateCompletion(args.positional[0], grammar));
+  if (group === 'completion') {
+    if (command === 'completion' && args.positional[0] === 'generate') args.positional.shift();
+    if (args.positional.length > 1) usage('Choose one shell. Run ' + commandName + ' completion --help.');
+    const shell = resolveCompletionShell(args.positional[0]);
+    if (command === 'completion') process.stdout.write(generateCompletion(shell, grammar));
+    else {
+      const profile = args.options['profile-file'];
+      if (profile !== undefined && (shell !== 'powershell' || !profile.trim())) usage('--profile-file must be a PowerShell profile path.');
+      const result = await installShellCompletion(shell, { ...grammar, profilePath: profile === undefined ? undefined : path.resolve(profile) });
+      console.log(resultText({ ...result, next: 'Restart your shell to load completion.' }, format));
+    }
     return;
   }
   const log = !args.options.quiet && (args.options.verbose || args.options.debug);

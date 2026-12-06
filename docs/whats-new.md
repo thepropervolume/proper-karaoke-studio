@@ -1,5 +1,12 @@
 # What’s New in KaraStudio
 
+## 0.23.0
+
+- Use `karastudio-cli` in a new terminal. Existing launcher names still work.
+- Print shell completion with `completion [shell]` or install it for your user with `completion install [shell]`. The scripts use Karaoke Core.
+- Edit singers, cue splits, syllable timings, flags, and media links from the CLI. Re-sync marked sections with `lyrics align --flagged`.
+- Manage desktop preferences, fonts, presets, shortcuts, and project recovery. Check provider credentials and download verified Studio updates from the CLI.
+
 ## 0.22.1
 
 - Split a lyric cue at the playhead with Ctrl+Enter or the cue’s context menu. Timed words and syllables keep their existing timing.

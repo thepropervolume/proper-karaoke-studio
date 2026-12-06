@@ -2,7 +2,7 @@
 
 ## Current integration
 
-KaraStudio uses lyric timing types, LRC and SRT format adapters, and the desktop updater from Proper Karaoke Core 0.1.2. The versioned npm tarball and its SHA-256 checksum are pinned in the KaraStudio vendor directory. The archive includes its MPL 2.0 notice and corresponding source. A clean npm install uses the package from this checkout without registry credentials. [Proper Karaoke Core](https://github.com/thepropervolume/proper-karaoke-core)
+KaraStudio uses Proper Karaoke Core 0.1.3 for lyric timing types, LRC and SRT adapters, verified desktop updates, and shared shell completion scripts and installation. The CLI supplies its own grammar and completion candidates. The vendored tarball and its SHA-256 checksum are pinned. The archive includes its MPL 2.0 notice and corresponding source. A clean npm install uses the package from this checkout. [Proper Karaoke Core](https://github.com/thepropervolume/proper-karaoke-core)
 
 Enhanced LRC imports preserve closing timestamps, and outputs include the closing marker for the last word. KaraStudio still owns its project JSON, ASS formatting for MP4 and CD+G, waveform edits, and TPV kits.
 

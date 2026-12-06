@@ -5,6 +5,7 @@ import path from 'node:path';
 import { alignmentLanguageFor, isAlignmentEngine } from '../domain/alignment-engines.ts';
 import { defaultProjectFile } from '../domain/project-filename.mjs';
 import operations from '../main/studio-operations.cjs';
+import sessionPreferences from '../main/session-preferences.cjs';
 
 const { defaultSettings, separationDefaults, validateSettings } = operations;
 const profileFolder = 'tpv-karaoke-studio-cli';
@@ -243,4 +244,27 @@ export function settingsCommand(action, args, state) {
   const overrides = Object.fromEntries(settingsKeys.filter(key => next.sources[key] === 'user').map(key => [key, settings[key]]));
   saveUserSettings(state.path, overrides);
   return { path: state.path, settings };
+}
+
+export function desktopSettingsCommand(args, profileDirectory) {
+  const [key, raw] = args.positional;
+  const { options } = args;
+  if (args.positional.length > 2 || options.reset && (raw !== undefined || options.default)) {
+    throw failure('Run settings desktop --help for its options.', 2);
+  }
+  if (key !== undefined && !Object.hasOwn(descriptions, key)) throw failure('Choose a setting: ' + settingsKeys.join(', '), 2);
+  const file = path.join(profileDirectory, 'settings.json');
+  const preferences = sessionPreferences.createSessionPreferences(file);
+  const current = preferences.get();
+  const { saved, factory } = preferences.defaults();
+  if (raw === undefined && !options.reset) {
+    return key === undefined ? { path: file, settings: options.default ? saved : current, resetDefaults: saved, factory }
+      : { path: file, key, value: (options.default ? saved : current)[key], resetDefault: saved[key], factory: factory[key] };
+  }
+  const updates = options.reset ? key === undefined ? saved : { [key]: saved[key] }
+    : { [key]: inputValue(key, raw, 'Desktop settings', 2) };
+  const next = checked(applyLayer({ settings: current, sources: {} }, updates, 'desktop').settings, 'Invalid desktop preference', 2);
+  if (key === 'updateMode') preferences.saveUpdateMode(next.updateMode);
+  else preferences.save(next, options.default ? 'default' : 'session');
+  return { path: file, settings: preferences.get(), next: 'Restart KaraStudio to load desktop preferences.' };
 }

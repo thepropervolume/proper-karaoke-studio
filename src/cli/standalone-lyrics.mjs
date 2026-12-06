@@ -2,12 +2,14 @@ import { lstat, mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chooseAlignmentStem, isIsolatedAlignmentStem } from '../domain/alignment-source.ts';
 import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-alignment.ts';
+import { applyFlaggedAlignment } from '../domain/apply-flagged-alignment.ts';
 import { newLyricLines } from '../domain/project.ts';
 import { parseLyricsFile, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats.ts';
 import { formatLyricText, MAXIMUM_LYRIC_TEXT_BYTES, readTextForLyricFormat } from '../domain/lyric-format.ts';
 import { loadProject, projectRevision, projectSchema, saveProject } from '../domain/project-file.mjs';
 import alignmentMedia from '../main/alignment-media.cjs';
 import operations from '../main/studio-operations.cjs';
+import flaggedAlignment from '../main/flagged-alignment.cjs';
 import { addProjectStems } from './project-commands.mjs';
 
 export { formatLyricText };
@@ -109,6 +111,27 @@ async function alignmentSource(stems = [], audio, projectFile, ffmpegPath) {
     }
   }
   throw new Error('Select an available vocal or original audio file with --audio.');
+}
+
+export async function alignFlaggedProject({ file, audio, language, engine, preferences, ffmpegPath, progress }, align) {
+  if (await sameFile(file, preferences)) throw new Error('Choose a project path different from the KaraStudio settings file.');
+  const project = await loadProject(file);
+  const { cues, flagged } = flaggedAlignment.flaggedAlignmentInput({ cues: project.lyrics, ids: project.flaggedCueIds ?? [] });
+  const { audioPath } = await alignmentSource(project.stems, audio, file, ffmpegPath);
+  const request = await operations.prepareAlignmentInput({ audioPath, language,
+    lyrics: cues.filter(cue => flagged.has(cue.id)).map(cue => cue.text) }, engine);
+  const plan = flaggedAlignment.prepareFlaggedAlignment({ cues, flagged }, await operations.probeAudio(audioPath, ffmpegPath), engine);
+  const { issues, sections } = await flaggedAlignment.alignFlaggedSections(plan, request, ffmpegPath, align, progress ?? (() => {}), () => true);
+  const applied = applyFlaggedAlignment(cues, sections, issues);
+  const cleared = new Set(applied.resolved);
+  const flaggedCueIds = [...flagged].filter(id => !cleared.has(id));
+  if (applied.changed.size) {
+    const wordTimingDrafts = Object.fromEntries(Object.entries(project.wordTimingDrafts ?? {}).filter(([id]) => !applied.changed.has(id)));
+    await saveProject(file, { ...project, lyrics: applied.lyrics, wordTimingDrafts, flaggedCueIds }, { expectedRevision: projectRevision(project) });
+  }
+  return { project: file, alignedCues: applied.changed.size, flaggedCueIds, issues: applied.issues.map(issue => ({
+    firstCue: issue.startIndex + 1, lastCue: issue.endIndex + 1, message: issue.message,
+  })) };
 }
 
 export async function alignLyricsFromFiles({

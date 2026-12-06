@@ -4,9 +4,9 @@ The KaraStudio CLI creates and edits projects, downloads source audio and lyrics
 
 ### Run the CLI
 
-After running the Windows setup EXE, open a new terminal and run `tpv-karastudio --help`. The installer adds the command to the matching user or system PATH. The Debian package installs the command under `/usr/bin`. Both launchers use the runtime included with KaraStudio. For the Windows portable ZIP, run `cli\tpv-karastudio.exe` from the extracted folder.
+After running the Windows setup EXE, open a new terminal and run `karastudio-cli --help`. The installer adds the command to the matching user or system PATH. The Debian package installs the command under `/usr/bin`. Both launchers use the runtime included with KaraStudio. For the Windows portable ZIP, run `cli\karastudio-cli.exe` from the extracted folder.
 
-Existing scripts can continue using `tpv-karaoke-studio`. Both commands use the same CLI settings and project files.
+Existing scripts can continue using `tpv-karastudio` and `tpv-karaoke-studio`. All launchers use the same CLI settings and project files. Source installs also recognize `tpv-studio`.
 
 From a source checkout with Node.js 24 or newer, run `npm run build` once, then use `npm run cli --` or `node dist-electron/cli.cjs`. Use `npm link` after building to register the command through npm. Desktop packages also include `studio-cli.cjs` in their application resources folder for use with Node.js 24 or newer. Add `--help` to any command to view its arguments.
 
@@ -14,7 +14,7 @@ From a source checkout with Node.js 24 or newer, run `npm run build` once, then 
 
 Give `song create` a song URL or local audio file, a lyrics file, and the song details. Use a new output directory. This example uses Demucs for stem separation and the configured AI Sync engine for lyric timing.
 
-    tpv-karastudio song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --lyrics "Song.txt" --artist "Artist Name" --title "Song Title" --output-dir "./Song-karaoke" --adapter demucs --model htdemucs --model-options "two-stems=vocals"
+    karastudio-cli song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --lyrics "Song.txt" --artist "Artist Name" --title "Song Title" --output-dir "./Song-karaoke" --adapter demucs --model htdemucs --model-options "two-stems=vocals"
 
 - The result includes `song.json.psj`, `karaoke.mp4`, and the separated audio under `stems/`. URL jobs also save the downloaded audio as `source.wav`. If rendering fails after the project saves, open the project or retry with `export video`.
 - AI Sync uses the separated lead vocal when available and uses the original recording when there is no lead stem. Use `--align-source original` to align the original audio deliberately. Select an engine and language with `--engine` and `--language`.
@@ -28,8 +28,8 @@ The workflow uses FFmpeg and the selected separation tool. Set `--ffmpeg <execut
 
 Use a current yt-dlp release for supported HTTP(S) song links. A URL pointing to a video within a playlist uses that video. A playlist-only URL uses the first item. Quote a URL containing shell characters such as `&`.
 
-    tpv-karastudio audio download --url "https://example.com/song.mp4" --output "Song.wav"
-    tpv-karastudio audio process --url "https://example.com/song.mp4" --output "./stems" --adapter demucs --model htdemucs
+    karastudio-cli audio download --url "https://example.com/song.mp4" --output "Song.wav"
+    karastudio-cli audio process --url "https://example.com/song.mp4" --output "./stems" --adapter demucs --model htdemucs
 
 `audio download` saves a WAV. `audio process --url` uses a temporary download and saves the separated stems. Use `--audio <file>` with `audio process` or `song create` to start from a local recording.
 
@@ -37,10 +37,10 @@ For YouTube, install yt-dlp's JavaScript challenge solver and a supported JS run
 
 ## Work without a project
 
-    tpv-karastudio lyrics format --lyrics "Perfect.raw.txt" --output "Perfect.txt"
-    tpv-karastudio audio models --adapter demucs
-    tpv-karastudio audio process --adapter demucs --model htdemucs --model-options "two-stems=vocals,shifts=0" --audio "Perfect.wav" --output "./stems"
-    tpv-karastudio lyrics align --audio "Perfect.wav" --lyrics "Perfect.txt" --project "Perfect.json.psj"
+    karastudio-cli lyrics format --lyrics "Perfect.raw.txt" --output "Perfect.txt"
+    karastudio-cli audio models --adapter demucs
+    karastudio-cli audio process --adapter demucs --model htdemucs --model-options "two-stems=vocals,shifts=0" --audio "Perfect.wav" --output "./stems"
+    karastudio-cli lyrics align --audio "Perfect.wav" --lyrics "Perfect.txt" --project "Perfect.json.psj"
 
 Formatting preserves lyric words and stanza breaks while wrapping lines. The defaults are 10 minimum, 19 target, and 26 maximum characters per line. Change them with `--min-length`, `--target-length`, and `--max-length`. The formatter keeps an indivisible word intact even when it exceeds the maximum. It reads TXT, LRC, Enhanced LRC, SRT, KaraStudio lyric JSON, and JSON lyric search results. Use `--candidate 2` to pick the second usable version from a search result with multiple versions. Timed inputs produce a separate plain-text file so the original timing stays available. Plain-text files support using the same input and output filename.
 
@@ -50,30 +50,36 @@ With `--lyrics`, alignment can create the named project after it succeeds. For a
 
 ## Projects
 
-Project commands use `studio.json.psj` in the current directory unless you supply `--project <file>`. If the directory has only the older `studio.tpv.json`, KaraStudio uses that file. The file contains track metadata, cue and word timings, media paths, per-stem gain and roles, and visual settings. Select **Open Project** in KaraStudio to edit it visually. You can also run `tpv-karastudio project open --project <file>` to launch the editor. If KaraStudio is installed separately, pass `--app <desktop-executable>`.
+Project commands use `studio.json.psj` in the current directory unless you supply `--project <file>`. If the directory has only the older `studio.tpv.json`, KaraStudio uses that file. The file contains track metadata, cue and word timings, media paths, per-stem gain and roles, and visual settings. Select **Open Project** in KaraStudio to edit it visually. You can also run `karastudio-cli project open --project <file>` to launch the editor. If KaraStudio is installed separately, pass `--app <desktop-executable>`.
 
 Projects store nearby and same-Dropbox media as relative references. KaraStudio saves custom fonts from other locations in a sibling project assets folder. Use a TPV kit to package the stems, lyrics, and referenced assets for transfer. Desktop saves and CLI edits check whether someone else changed the project since it was read. If a save reports a newer revision, reopen the project or use **Save As** to keep a separate copy.
 
 KaraStudio lyric JSON carries the singer roster and assignments through `lyrics import`, `export lyrics json`, and `song create`. MP4 and authored CD+G exports use the singers' saved colors.
 
-    tpv-karastudio project init --title "Song Title" --artist "Artist Name"
-    tpv-karastudio stems add "Original Song.mp3" --role lead
-    tpv-karastudio project backdrop "Cover.png"
-    tpv-karastudio project backdrop "Stage Loop.mp4" --no-loop
-    tpv-karastudio lyrics import "Lyrics.txt"
-    tpv-karastudio lyrics align
-    tpv-karastudio lyrics line 1 --start 00:05.250 --end 9
-    tpv-karastudio lyrics word 1 2 --start 6.1 --end 6.6
-    tpv-karastudio lyrics shift 2 3 --offset-ms=-250
-    tpv-karastudio export lyrics lrc --output "Song.enhanced.lrc"
-    tpv-karastudio export lyrics cdg --output "Song.cdg"
-    tpv-karastudio export video --output "Song.mp4"
-    tpv-karastudio export video --output "Song UHD.mp4" --resolution 4k --quality high --lyric-offset-ms=-250
-    tpv-karastudio export kit --output "Song.tpvkit"
+    karastudio-cli project init --title "Song Title" --artist "Artist Name"
+    karastudio-cli stems add "Original Song.mp3" --role lead
+    karastudio-cli project backdrop "Cover.png"
+    karastudio-cli project backdrop "Stage Loop.mp4" --no-loop
+    karastudio-cli lyrics import "Lyrics.txt"
+    karastudio-cli lyrics align
+    karastudio-cli lyrics line 1 --start 00:05.250 --end 9
+    karastudio-cli lyrics word 1 2 --start 6.1 --end 6.6
+    karastudio-cli lyrics shift 2 3 --offset-ms=-250
+    karastudio-cli export lyrics lrc --output "Song.enhanced.lrc"
+    karastudio-cli export lyrics cdg --output "Song.cdg"
+    karastudio-cli export video --output "Song.mp4"
+    karastudio-cli export video --output "Song UHD.mp4" --resolution 4k --quality high --lyric-offset-ms=-250
+    karastudio-cli export kit --output "Song.tpvkit"
 
 Reopen a portable kit into a new editable project. KaraStudio extracts its media into a sibling folder and references those copies in the new project.
 
-    tpv-karastudio project import-kit "Song.tpvkit" --project "Restored Song.json.psj"
+    karastudio-cli project import-kit "Song.tpvkit" --project "Restored Song.json.psj"
+
+Use `project files` to check the project's audio and presentation references. `project relink` takes an asset label from that listing and a replacement file. `project copy` saves a separate editable project that refers to the same media.
+
+    karastudio-cli project files
+    karastudio-cli project relink stem:1 "Lead Vocal.wav"
+    karastudio-cli project copy --output "Alternate.json.psj"
 
 Video export uses the project's saved presentation settings. Resolution defaults to `1080p` and quality defaults to `standard`. Use `--lyric-offset-ms` with `export video` or `export lyrics` for a one-off timing adjustment. A TPV kit includes the logo, animations, custom title backdrop, and title footer font alongside the stems and other project media.
 
@@ -83,6 +89,17 @@ Stem and line selectors accept IDs or one-based indexes. Word selectors use one-
 
 In CLI plain-text lyrics and `lyrics line --text`, use `per/fect` to create two independently timed parts of `perfect`. Use `\/` for a visible slash. `lyrics word` addresses each timed part by its one-based index. The desktop editor uses its **Syllable Split Marker** preference, which defaults to `|`.
 
+    karastudio-cli lyrics split 4 --at 00:15.250
+    karastudio-cli lyrics split-words 5
+    karastudio-cli lyrics suggest-syllables all --language en
+    karastudio-cli lyrics boundary 5 2 --at 17.5
+    karastudio-cli lyrics time line --marks "Starts.json" --end 00:30
+    karastudio-cli singers count 2
+    karastudio-cli singers edit 2 --name Harmony --color "#fe9090"
+    karastudio-cli singers assign 2 6 8
+
+`lyrics time` applies recorded starts from a JSON array such as `[4.2, 6.7, 9.1]`. Choose `line` or `word` and use `--from` to start from an existing position. `lyrics boundary` adjusts the boundary after the given syllable fragment. Use `lyrics remove-cdg` to detach graphics while keeping audio and editable lyrics.
+
 Import a CD+G source with `lyrics import <file.cdg>`. Add its matching audio with `stems add` and use `export video` to render the graphics with audio. With editable lyric cues, `export lyrics cdg` draws a new graphics track. Add `--original` to copy the attached source byte for byte. The [CD+G guide](cdg.md) describes supported exports and playback.
 
 To import a timed lyric JSON file from another application, supply a [field mapping](json-lyric-import.md) with `lyrics import <file.json> --mapping <mapping.json>`. KaraStudio lyrics JSON exports can be imported directly.
@@ -91,8 +108,8 @@ To import a timed lyric JSON file from another application, supply a [field mapp
 
 Run `project style` or `project presentation` by itself to see the effective settings and their field names. Add one or more `--set "field=value"` arguments to save edits. The renderer uses those values when exporting from the CLI or from the editor.
 
-    tpv-karastudio project presentation --set "titleCard.enabled=true" --set "titleCard.placement=opening" --set "titleCard.duration=4" --set "titleCard.exit=cross-dissolve"
-    tpv-karastudio project style --set "countdownBar.enabled=true" --set "countdownBar.minimumBreak=6" --set "progressBar.enabled=true" --set "leadInCue.minimumGap=4"
+    karastudio-cli project presentation --set "titleCard.enabled=true" --set "titleCard.placement=opening" --set "titleCard.duration=4" --set "titleCard.exit=cross-dissolve"
+    karastudio-cli project style --set "countdownBar.enabled=true" --set "countdownBar.minimumBreak=6" --set "progressBar.enabled=true" --set "leadInCue.minimumGap=4"
 
 `project presentation` groups the title card, logo, and opening and closing animations. Use fields such as `titleCard.backgroundPath`, `titleCard.footer`, and `logo.path` to add media or text. The title tint accepts `#RRGGBB` or `#RRGGBBAA`. `--ffmpeg <executable>` selects the tool used to measure added animation media.
 
@@ -113,8 +130,8 @@ Use `--file` with either command to apply a partial JSON object, or use a lyric 
 }
 ```
 
-    tpv-karastudio project presentation --file "presentation.json"
-    tpv-karastudio project style --file "lyrics-appearance.json" --set "linesPerScreen=4"
+    karastudio-cli project presentation --file "presentation.json"
+    karastudio-cli project style --file "lyrics-appearance.json" --set "linesPerScreen=4"
 
 Relative asset paths in a partial JSON file are relative to that file. Paths supplied with `--set` are relative to the current directory. Direct assignments take precedence over file values. Export a desktop preset with **Include Font** to carry its custom font into a new CLI profile.
 
@@ -122,16 +139,16 @@ Relative asset paths in a partial JSON file are relative to that file. Paths sup
 
 The desktop app and CLI share the managed local runtimes. `lyrics align` uses the saved `alignmentEngine` setting by default. Pass `--engine` to override it for one run. Local setup starts on demand, or set it up in advance:
 
-    tpv-karastudio lyrics setup
-    tpv-karastudio lyrics setup --status
-    tpv-karastudio lyrics setup --engine qwen
-    tpv-karastudio lyrics languages
-    tpv-karastudio lyrics languages --engine qwen
+    karastudio-cli lyrics setup
+    karastudio-cli lyrics setup --status
+    karastudio-cli lyrics setup --engine qwen
+    karastudio-cli lyrics languages
+    karastudio-cli lyrics languages --engine qwen
 
 For cloud synchronization, set `VULTR_INFERENCE_API_KEY` or `AUDIOSHAKE_API_KEY` in the environment. `--approve-cloud` authorizes the CLI to upload the selected audio and lyrics and incur processing charges.
 
-    tpv-karastudio lyrics align --engine vultr --approve-cloud --project "Perfect.json.psj"
-    tpv-karastudio lyrics align --engine audioshake --approve-cloud --audio "Perfect.wav" --lyrics "Perfect.txt" --output "Perfect.enhanced.lrc"
+    karastudio-cli lyrics align --engine vultr --approve-cloud --project "Perfect.json.psj"
+    karastudio-cli lyrics align --engine audioshake --approve-cloud --audio "Perfect.wav" --lyrics "Perfect.txt" --output "Perfect.enhanced.lrc"
 
 Use `--language en` to select a language for one run. AudioShake detects it automatically. WhisperX downloads its acoustic model the first time you use a language. Qwen downloads one model for its supported languages. Pass `--python <executable>` to use a compatible external environment with either local engine. The `lyricAlignerExecutable` setting selects the external interpreter for WhisperX. Managed CPU runtimes support Windows x64, Linux x64, and Apple silicon Mac.
 
@@ -139,24 +156,30 @@ For an existing project, KaraStudio prefers an available isolated lead-vocal ste
 
 Repair a contiguous cue range using one-based cue numbers. KaraStudio locates the section from the existing lyric timings and preserves cues outside the selection. Use `--from-cue` or omit `--last-cue` to begin at a cue and continue through the end.
 
-    tpv-karastudio lyrics align --project "Song.json.psj" --first-cue 12 --last-cue 17
-    tpv-karastudio lyrics align --project "Song.json.psj" --from-cue 12
+    karastudio-cli lyrics align --project "Song.json.psj" --first-cue 12 --last-cue 17
+    karastudio-cli lyrics align --project "Song.json.psj" --from-cue 12
 
 If you know the exact audio bounds, give both times in seconds along with the first and last cue. A cloud engine makes one request for a selected range and asks for audio bounds if it cannot infer a section.
 
-    tpv-karastudio lyrics align --project "Song.json.psj" --first-cue 12 --last-cue 17 --audio-start 48.5 --audio-end 65
+    karastudio-cli lyrics align --project "Song.json.psj" --first-cue 12 --last-cue 17 --audio-start 48.5 --audio-end 65
+
+Flag individual cues and align them in batches. This uses the same bounded clips as the editor. Unmarked timings stay intact, and a failed or uncertain cue remains flagged. `lyrics flags` and `lyrics flag --clear` show or clear selected flags.
+
+    karastudio-cli lyrics flag 12 17
+    karastudio-cli lyrics flags
+    karastudio-cli lyrics align --flagged
 
 ## List separation models and use cloud separation
 
-    tpv-karastudio models list
-    tpv-karastudio models download "UVR-MDX-NET-Inst_HQ_3.onnx"
-    tpv-karastudio stems models --adapter audio-separator
-    tpv-karastudio stems models --adapter dango
-    tpv-karastudio stems separate "Original Song.wav" --adapter dango --output-dir "./stems" --approve-cloud
-    tpv-karastudio audio models --adapter mvsep
-    tpv-karastudio audio process --adapter mvsep --model 49 --audio "Original Song.wav" --output "./stems" --approve-cloud
-    tpv-karastudio audio models --adapter gaudio
-    tpv-karastudio audio process --adapter gaudio --audio "Original Song.wav" --output "./stems" --approve-cloud
+    karastudio-cli models list
+    karastudio-cli models download "UVR-MDX-NET-Inst_HQ_3.onnx"
+    karastudio-cli stems models --adapter audio-separator
+    karastudio-cli stems models --adapter dango
+    karastudio-cli stems separate "Original Song.wav" --adapter dango --output-dir "./stems" --approve-cloud
+    karastudio-cli audio models --adapter mvsep
+    karastudio-cli audio process --adapter mvsep --model 49 --audio "Original Song.wav" --output "./stems" --approve-cloud
+    karastudio-cli audio models --adapter gaudio
+    karastudio-cli audio process --adapter gaudio --audio "Original Song.wav" --output "./stems" --approve-cloud
 
 `models list` shows downloadable models, cache status, and detected Ultimate Vocal Remover weights. `models download` takes a catalog ID and verifies the model files before saving them. `audio models --adapter <name>` and `stems models --adapter <name>` show the selected backend's available models and options.
 
@@ -168,20 +191,20 @@ By default KaraStudio checks `~/Dropbox/Audio/Karaoke/Tools/ktools` and, on macO
 
 Download using explicit song details or the current project's artist, title and duration.
 
-    tpv-karastudio lyrics download --artist "Artist Name" --title "Song Title" --source lrclib --output-dir "./lyrics"
-    tpv-karastudio lyrics download --project "./studio.json.psj" --source lrclib --import --use plain
+    karastudio-cli lyrics download --artist "Artist Name" --title "Song Title" --source lrclib --output-dir "./lyrics"
+    karastudio-cli lyrics download --project "./studio.json.psj" --source lrclib --import --use plain
 
 Supply `--album` or `--duration` to help distinguish versions. ktools chooses the best candidate and returns the generated file paths, its manifest, and any version warnings. Downloads use your selected ktools provider and send song lookup metadata. Review warnings before using provider timestamps. Automatic import prefers verified synchronized lyrics when available and otherwise uses plain text. Choose `--use synced` to use provider timing explicitly. Choose `--use plain` to align the supplied text to your own recording. An import replaces the project's current cues.
 
 ## Output and automation
 
-Run `tpv-karastudio --help` for command groups, `tpv-karastudio lyrics --help` for the group, and `tpv-karastudio lyrics align --help` for usage and examples.
+Run `karastudio-cli --help` for command groups, `karastudio-cli lyrics --help` for the group, and `karastudio-cli lyrics align --help` for usage and examples.
 
 Results go to stdout as readable text by default. Existing scripts that parse JSON should add `--json` (equivalent to `--format json` or `-F json`). Commands without an output-file option also accept `--output json`. On file-producing commands, `--output` still names the destination.
 
-    tpv-karastudio --version --json
-    tpv-karastudio project info --project "Song.json.psj" -F json
-    tpv-karastudio export video --output "Karaoke.mp4" --json
+    karastudio-cli --version --json
+    karastudio-cli project info --project "Song.json.psj" -F json
+    karastudio-cli export video --output "Karaoke.mp4" --json
 
 Errors and progress go to stderr. JSON mode emits a compact error object on stderr, and automation can use `-q`/`--quiet` to suppress progress or `--verbose`/`--debug` to trace command execution. Output is plain text or JSON and works with `--no-color` and `NO_COLOR`. Redirected runs do not prompt or emit interactive progress. Use `--force` where documented to allow replacing an existing file.
 
@@ -209,22 +232,38 @@ CLI settings resolve in this order from highest to lowest priority.
 
 Project configuration supports `separatorAdapter`, `alignmentEngine`, `alignmentLanguage`, and `lyricFormat`. Tool paths and secrets belong in their existing user or environment configuration. The CLI profile is independent of desktop preferences.
 
-    tpv-karastudio settings show
-    tpv-karastudio settings get alignmentLanguage
-    tpv-karastudio settings set alignmentLanguage en
-    tpv-karastudio settings explain syllableMarker
-    tpv-karastudio settings explain alignmentEngine
-    tpv-karastudio settings toggle updateMode
+    karastudio-cli settings show
+    karastudio-cli settings get alignmentLanguage
+    karastudio-cli settings set alignmentLanguage en
+    karastudio-cli settings explain syllableMarker
+    karastudio-cli settings explain alignmentEngine
+    karastudio-cli settings toggle updateMode
 
-Set and toggle update only the CLI profile. `explain` reports the effective value, its source, and available override names. The manual `update status` command reads the signed release feed for this platform and prints the latest compatible release without installing it.
+Set and toggle update only the CLI profile. `explain` reports the effective value, its source, and available override names. Use `settings desktop` to view or change the desktop profile. Restart an open editor to load those changes. `update status` and `update download` verify the signed release feed, and the download also verifies the installer bytes. Use your normal installer or package manager to apply it.
+
+## Desktop profile commands
+
+These commands use the desktop profile unless you specify `--profile <folder>` or set `KARASTUDIO_PROFILE`. CLI workflows use provider credentials from the environment. The desktop keyring manages saved desktop credentials. Live microphone recording and interactive playback take place in the editor. Import an existing recording with `stems add`, or use a video export to review a project outside the editor.
+
+    karastudio-cli settings desktop alignmentEngine qwen
+    karastudio-cli fonts import "Vocal.ttf"
+    karastudio-cli presets save lyrics "Blue Stage"
+    karastudio-cli presets apply lyrics "Blue Stage"
+    karastudio-cli presets save palette Brand --file "Palette.json"
+    karastudio-cli shortcuts set split-line Control+Enter
+    karastudio-cli recent list
+    karastudio-cli recovery list
+    karastudio-cli integrations list
+    karastudio-cli integrations verify vultr
+
+Use `presets default` to inspect or change the saved defaults, `presets import` and `presets export` to transfer settings, and `recovery restore <id> --output <project-file>` to make an editable copy. A pending lyric draft is saved beside the recovered project as a separate text file. Use **Reload Shortcuts** in an open editor to pick up CLI shortcut edits.
 
 ## Shell completion
 
-Generate completions for your shell and load the result through that shell's startup configuration.
+Run `karastudio-cli completion install` and restart the shell. The command detects the running shell where possible. Pass `bash`, `zsh`, `fish`, or `powershell` when you want to choose it explicitly. Installation edits a marked block in your user profile and is safe to run again.
 
-    tpv-karastudio completion generate bash > tpv-karastudio.bash
-    tpv-karastudio completion generate zsh > tpv-karastudio.zsh
-    tpv-karastudio completion generate fish > ~/.config/fish/completions/tpv-karastudio.fish
-    tpv-karastudio completion generate powershell > tpv-karastudio.ps1
+    karastudio-cli completion install
+    karastudio-cli completion install powershell
+    karastudio-cli completion bash > karastudio-cli.bash
 
-Source the Bash or Zsh script from your shell profile (run `autoload -Uz compinit && compinit` first in Zsh). Dot-source the PowerShell script from `$PROFILE`. Completions include command groups, actions, option values, and local paths. The legacy CLI names continue to work.
+`completion [shell]` prints a script for manual setup. Existing `completion generate [shell]` commands still print the same script. The shell adapters and installer come from Karaoke Core, and each app offers suggestions from its own command grammar.

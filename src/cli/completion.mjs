@@ -1,8 +1,9 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+import { completionShells, renderShellCompletion } from '@thepropervolume/karaoke-core/shell-completion';
+
 const fileCandidate = '__tpv_complete_file__';
 const emptyWord = '__tpv_completion_empty__';
 const modes = ['text', 'json'];
-const shells = ['bash', 'zsh', 'fish', 'powershell'];
 const optionPattern = /--([a-z][a-z0-9-]*)(?:\s+<([^>]+)>)?/g;
 const pathType = /(?:^|-)(?:file|directory|dir|exe|executable)(?:$|[.-])|^(?:audio|image-or-video)(?:$|\.)|\.(?:json|tpvkit)$/;
 
@@ -43,13 +44,17 @@ export function completionCandidates(words, { commands, globalOptions = {} }) {
     output: { type: 'string', choices: modes, ...globalOptions.output },
     project: { type: 'string', file: true, ...globalOptions.project },
     settings: { type: 'string', file: true, ...globalOptions.settings },
+    profile: { type: 'string', file: true, ...globalOptions.profile },
+    'project-config': { type: 'string', file: true, ...globalOptions['project-config'] },
   };
   const commandNames = Object.keys(grammar);
   const groups = [...new Set(commandNames.map(command => command.split(' ')[0]))];
   const candidateWord = words.at(-1) ?? '';
   const prefix = candidateWord === emptyWord ? '' : candidateWord;
   const positionals = [];
-  const optionsFor = () => ({ ...global, ...grammar[positionals.slice(0, 2).join(' ')]?.options });
+  const currentCommand = () => positionals[0] === 'completion' && positionals[1] !== 'install'
+    ? 'completion' : positionals.slice(0, 2).join(' ');
+  const optionsFor = () => ({ ...global, ...grammar[currentCommand()]?.options });
   let pending;
   let positionalOnly = false;
 
@@ -82,6 +87,11 @@ export function completionCandidates(words, { commands, globalOptions = {} }) {
       option.short ? ['--' + name, '-' + option.short] : ['--' + name]), prefix);
   }
   if (positionals.length === 0) return matching(groups, prefix);
+  if (positionals[0] === 'completion' && Object.hasOwn(grammar, 'completion')) {
+    if (positionals.length === 1) return matching(['install', ...completionShells], prefix);
+    if (positionals.length === 2 && ['install', 'generate'].includes(positionals[1])) return matching(completionShells, prefix);
+    return [];
+  }
   if (positionals.length === 1) {
     return matching(commandNames.filter(command => command.startsWith(positionals[0] + ' '))
       .map(command => command.split(' ')[1]), prefix);
@@ -90,129 +100,15 @@ export function completionCandidates(words, { commands, globalOptions = {} }) {
   return parameterCandidates(parameters[positionals.length - 2] ?? (parameters.at(-1)?.repeat ? parameters.at(-1) : undefined), prefix);
 }
 
-const scriptName = '_tpv_karastudio_complete';
-
-function bashCompletion(names) {
-  return [
-    scriptName + '() {',
-    '  local current="${COMP_WORDS[COMP_CWORD]-}" line',
-    '  local -a prior=("${COMP_WORDS[@]:1:COMP_CWORD-1}")',
-    '  COMPREPLY=()',
-    '  while IFS= read -r line; do',
-    '    if [[ "$line" == ' + fileCandidate + ' ]]; then',
-    '      compopt -o default 2>/dev/null',
-    '      return',
-    '    fi',
-    '    [[ -z "$line" ]] || COMPREPLY+=("$line")',
-    '  done < <(command "${COMP_WORDS[0]}" completion candidates -- "${prior[@]}" "${current:-' + emptyWord + '}" 2>/dev/null)',
-    '}',
-    'complete -F ' + scriptName + ' ' + names.join(' '),
-  ].join('\n');
-}
-
-function zshCompletion(names) {
-  return [
-    scriptName + '() {',
-    '  local -a prior replies',
-    '  local line',
-    '  if (( CURRENT > 2 )); then',
-    '    prior=("${(@)words[2,CURRENT-1]}")',
-    '  fi',
-    '  while IFS= read -r line; do',
-    '    if [[ "$line" == ' + fileCandidate + ' ]]; then',
-    "      compset -P 1 '-*='",
-    '      _files',
-    '      return',
-    '    fi',
-    '    [[ -z "$line" ]] || replies+=("$line")',
-    '  done < <(command "${words[1]}" completion candidates -- "${prior[@]}" "${PREFIX:-' + emptyWord + '}" 2>/dev/null)',
-    '  if (( $#replies )); then',
-    '    compadd -- "${replies[@]}"',
-    '  fi',
-    '}',
-    'compdef ' + scriptName + ' ' + names.join(' '),
-  ].join('\n');
-}
-
-function fishCompletion(names) {
-  return [
-    'function ' + scriptName,
-    '  set -l prior (commandline -xpc 2>/dev/null)',
-    '  or set prior (commandline -opc)',
-    '  set -l executable $prior[1]',
-    '  set -e prior[1]',
-    '  set -l current (commandline -ct)',
-    '  set -l prefix "$current"',
-    '  if test -z "$prefix"',
-    '    set prefix ' + emptyWord,
-    '  end',
-    '  for candidate in (command "$executable" completion candidates -- $prior "$prefix" 2>/dev/null)',
-    '    if test "$candidate" = ' + fileCandidate,
-    "      if string match -qr -- '^-{1,2}[^=]+=' \"$current\"",
-    "        set -l flag (string replace -r -- '^(-{1,2}[^=]+=).*' '$1' \"$current\")",
-    "        set -l value (string replace -r -- '^-{1,2}[^=]+=' '' \"$current\")",
-    '        for file in (__fish_complete_path "$value")',
-    '          printf "%s%s\\n" "$flag" "$file"',
-    '        end',
-    '      else',
-    '        __fish_complete_path "$current"',
-    '      end',
-    '    else',
-    '      printf "%s\\n" "$candidate"',
-    '    end',
-    '  end',
-    'end',
-    ...names.map(name => 'complete -c ' + name + ' -f -a \'(' + scriptName + ')\''),
-  ].join('\n');
-}
-
-function powershellCompletion(names) {
-  const executableNames = names.flatMap(name => ['', '.exe', '.cmd'].map(extension => "'" + name + extension + "'"));
-  return [
-    'Register-ArgumentCompleter -Native -CommandName ' + executableNames.join(', ') + ' -ScriptBlock {',
-    '  param($wordToComplete, $commandAst, $cursorPosition)',
-    '  $executable = $commandAst.GetCommandName()',
-    '  if (-not $executable) { return }',
-    '  $prior = @()',
-    '  $prefix = $wordToComplete',
-    '  $elements = $commandAst.CommandElements',
-    '  for ($i = 1; $i -lt $elements.Count; $i++) {',
-    '    $element = $elements[$i]',
-    '    if ($element.Extent.StartOffset -ge $cursorPosition) { break }',
-    '    $literal = $element -is [System.Management.Automation.Language.StringConstantExpressionAst]',
-    '    if ($element.Extent.EndOffset -ge $cursorPosition) {',
-    '      if ($literal -and $element.Extent.EndOffset -eq $cursorPosition) { $prefix = $element.Value }',
-    '      break',
-    '    }',
-    '    $prior += if ($literal) { $element.Value } else { $element.Extent.Text }',
-    '  }',
-    "  if (-not $prefix) { $prefix = '" + emptyWord + "' }",
-    '  foreach ($candidate in (& $executable completion candidates -- @prior $prefix 2>$null)) {',
-    "    if ($candidate -eq '" + fileCandidate + "') {",
-    "      if ($prefix -match '^(-{1,2}[^=]+=)(.*)$') {",
-    '        $flag = $Matches[1]',
-    '        foreach ($file in [System.Management.Automation.CompletionCompleters]::CompleteFilename($Matches[2])) {',
-    "          [System.Management.Automation.CompletionResult]::new($flag + $file.CompletionText, $file.ListItemText, $file.ResultType, $file.ToolTip)",
-    '        }',
-    '      } else {',
-    '        [System.Management.Automation.CompletionCompleters]::CompleteFilename($wordToComplete)',
-    '      }',
-    '    } elseif ($candidate) {',
-    "      [System.Management.Automation.CompletionResult]::new($candidate, $candidate, 'ParameterValue', $candidate)",
-    '    }',
-    '  }',
-    '}',
-  ].join('\n');
-}
-
-export function generateCompletion(shell, { commandName, aliases = [] }) {
-  const names = [...new Set([commandName, ...aliases])];
-  if (!names.every(name => typeof name === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(name))) {
-    throw new TypeError('Invalid completion command name.');
+export function shellCompletionResponse(words, grammar) {
+  const last = words.at(-1);
+  const prefix = last?.startsWith('@cursor=') ? last.slice('@cursor='.length) : last ?? '';
+  const candidates = completionCandidates(last === undefined ? [''] : [...words.slice(0, -1), prefix], grammar);
+  if (candidates.includes(fileCandidate)) {
+    const assignment = /^(-{1,2}[a-zA-Z][a-zA-Z0-9-]*=)/.exec(prefix)?.[0];
+    return '@file' + (assignment ? '=' + assignment : '') + '\n';
   }
-  const renderers = { bash: bashCompletion, zsh: zshCompletion, fish: fishCompletion, powershell: powershellCompletion };
-  if (!Object.hasOwn(renderers, shell)) {
-    throw Object.assign(new Error('Choose a shell: ' + shells.join(', ') + '.'), { exitCode: 2 });
-  }
-  return renderers[shell](names) + '\n';
+  return candidates.length ? candidates.join('\n') + '\n' : '';
 }
+
+export const generateCompletion = renderShellCompletion;

@@ -7,6 +7,8 @@ import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import operations from '../src/main/studio-operations.cjs';
 import flaggedAlignment from '../src/main/flagged-alignment.cjs';
+import { alignFlaggedProject } from '../src/cli/standalone-lyrics.mjs';
+import { loadProject, saveProject } from '../src/domain/project-file.mjs';
 
 const ffmpegAvailable = spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status === 0;
 const sampleRate = 16_000;
@@ -111,4 +113,27 @@ test('flagged sync hands the aligner separate cropped audio and only flagged lyr
     sections: [{ startIndex: 0, endIndex: 0, duration: 2, words: [{ word: 'One', start: .18, end: .38 }] }],
     issues: [{ startIndex: 2, endIndex: 2, message: 'Could not align late section.' }],
   });
+});
+
+test('CLI flagged alignment updates only marked cues and persists unresolved flags', { skip: !ffmpegAvailable }, async t => {
+  const { audioPath } = await track(t);
+  const file = join(dirname(audioPath), 'fixture.json.psj');
+  const lyrics = [
+    { id: 'early', text: 'One', startSeconds: .15, endSeconds: .4, words: [] },
+    { id: 'leave', text: 'Unrelated', startSeconds: .6, endSeconds: 1.2, words: [] },
+    { id: 'late', text: 'Three', startSeconds: 1.48, endSeconds: 1.8, words: [] },
+  ];
+  await saveProject(file, { schema: 'com.thepropervolume.karaoke-studio', version: 1, title: '', artist: '', durationSeconds: 2,
+    lyrics, stems: [], flaggedCueIds: ['early', 'late'] });
+  const result = await alignFlaggedProject({ file, audio: audioPath, language: 'en', engine: 'whisperx', ffmpegPath: 'ffmpeg' }, clip => {
+    if (clip.lyrics[0] === 'Three') throw new Error('Could not align late cue.');
+    return { duration: clip.duration, words: [{ word: 'One', start: .21, end: .38 }] };
+  });
+  assert.equal(result.alignedCues, 1);
+  assert.deepEqual(result.flaggedCueIds, ['late']);
+  assert.deepEqual(result.issues, [{ firstCue: 3, lastCue: 3, message: 'Could not align late cue.' }]);
+  const saved = await loadProject(file);
+  assert.equal(saved.lyrics[0].startSeconds, .21);
+  assert.deepEqual(saved.lyrics.slice(1), lyrics.slice(1));
+  assert.deepEqual(saved.flaggedCueIds, ['late']);
 });

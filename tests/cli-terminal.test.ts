@@ -1,7 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -35,7 +35,7 @@ function run(...args: string[]) {
 test('CLI prints contextual help and reports build metadata to automation', () => {
   const group = run('lyrics', '-h');
   assert.equal(group.status, 0);
-  assert.match(group.stdout, /Usage:[\r\n]+ {2}tpv-karastudio lyrics import/);
+  assert.match(group.stdout, /Usage:[\r\n]+ {2}karastudio-cli lyrics import/);
   const command = run('help', 'lyrics', 'align');
   assert.match(command.stdout, /--first-cue/);
   assert.match(command.stdout, /--from-cue/);
@@ -45,6 +45,48 @@ test('CLI prints contextual help and reports build metadata to automation', () =
   assert.deepEqual(Object.keys(JSON.parse(version.stdout)), ['version', 'commit', 'buildDate']);
   assert.equal(JSON.parse(version.stdout).commit, 'abc123');
   assert.equal(version.stderr, '');
+});
+
+test('completion prints scripts and installs one managed stanza in a disposable profile', () => {
+  const script = run('completion', 'powershell');
+  assert.equal(script.status, 0, script.stderr);
+  assert.match(script.stdout, /karastudio-cli/);
+  assert.match(script.stdout, /tpv-karastudio/);
+  assert.equal(run('completion', 'generate', 'powershell').stdout, script.stdout);
+  assert.match(run('completion', '--help').stdout, /karastudio-cli completion install/);
+  const profile = join(work, 'Profile.ps1');
+  const original = '# Keep existing profile settings\n';
+  writeFileSync(profile, original);
+  const args = ['completion', 'install', 'powershell', '--profile-file', profile, '--json'];
+  const installed = run(...args);
+  assert.equal(installed.status, 0, installed.stderr);
+  assert.equal(JSON.parse(installed.stdout).changed, true);
+  assert.equal(JSON.parse(run(...args).stdout).changed, false);
+  assert.ok(readFileSync(profile, 'utf8').startsWith(original));
+  assert.equal(run('__complete', 'completion', 'install', '@cursor=po').stdout, 'powershell\n');
+});
+
+test('canonical CLI edits timings, saves flags and configures a separate desktop profile', () => {
+  const project = join(work, 'studio-parity.json.psj');
+  const profile = join(work, 'desktop-parity');
+  const invoke = (...args: string[]) => {
+    const result = run(...args, '--project', project, '--profile', profile, '--json');
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  invoke('project', 'init', '--title', 'Fixture', '--duration', '12');
+  invoke('lyrics', 'set', '--text', 'Two words\nSecond cue');
+  invoke('lyrics', 'split', '1', '--at', '3');
+  invoke('lyrics', 'flag', '2');
+  const marks = join(work, 'fixture-marks.json');
+  writeFileSync(marks, '[0.5, 4, 7]');
+  assert.equal(invoke('lyrics', 'time', 'line', '--marks', marks, '--end', '10').marks, 3);
+  assert.equal(invoke('lyrics', 'flags').flaggedCues[0].startSeconds, 4);
+  const copied = invoke('project', 'copy', '--output', join(work, 'parity-copy'));
+  assert.match(copied.output, /parity-copy\.json\.psj$/);
+  assert.equal(invoke('settings', 'desktop', 'alignmentEngine', 'qwen').settings.alignmentEngine, 'qwen');
+  assert.equal(invoke('settings', 'desktop', 'alignmentEngine', '--default').value, 'whisperx');
+  assert.equal(invoke('settings', 'desktop', 'alignmentEngine', '--reset').settings.alignmentEngine, 'whisperx');
 });
 
 test('CLI rejects conflicting or invalid alignment scopes before running an engine', () => {

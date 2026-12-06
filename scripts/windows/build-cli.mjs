@@ -16,7 +16,7 @@ if (!compiler) throw new Error('The Windows .NET Framework 4 C# compiler is requ
 await mkdir(output, { recursive: true });
 
 for (const [file, executable] of [
-  ['cli-launcher.cs', 'tpv-karastudio.exe'],
+  ['cli-launcher.cs', 'karastudio-cli.exe'],
   ['cli-path.cs', 'studio-path.exe'],
 ]) {
   const result = spawnSync(compiler, ['/nologo', '/optimize+', '/warnaserror', '/target:exe',
@@ -27,4 +27,5 @@ for (const [file, executable] of [
 }
 
 // Keep the former command available to existing scripts without a second launcher implementation.
-await copyFile(path.join(output, 'tpv-karastudio.exe'), path.join(output, 'tpv-karaoke-studio.exe'));
+await Promise.all(['tpv-karastudio.exe', 'tpv-karaoke-studio.exe'].map(alias =>
+  copyFile(path.join(output, 'karastudio-cli.exe'), path.join(output, alias))));

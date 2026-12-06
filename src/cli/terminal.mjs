@@ -7,10 +7,17 @@ const commandsByGroup = {
   audio: 'Download source audio or separate it into stems.',
   stems: 'Inspect, edit, and separate the tracks that make up a project.',
   lyrics: 'Fetch, format, edit, shift, and synchronize lyrics.',
+  singers: 'Configure singers and assign lyric cues.',
   export: 'Render a video, timed lyric file, or portable kit.',
   models: 'Inspect and download verified separation models.',
-  settings: 'Read, change, and explain CLI preferences.',
-  completion: 'Generate tab completion for your shell.',
+  settings: 'Read, change, and explain preferences.',
+  fonts: 'List and import fonts into the desktop profile.',
+  presets: 'Manage lyric, title, and palette presets.',
+  recent: 'Manage recent desktop projects.',
+  recovery: 'List, restore, and discard recovery drafts.',
+  shortcuts: 'Edit desktop keyboard shortcuts.',
+  integrations: 'Manage provider entries and verify environment credentials.',
+  completion: 'Print or install shell completion for the current user.',
   update: 'Check for signed KaraStudio releases.',
 };
 
@@ -23,6 +30,8 @@ const examples = {
   'project backdrop': 'project backdrop "Stage Loop.mp4"',
   'project style': 'project style --set "countdownBar.enabled=true"',
   'project presentation': 'project presentation --set "titleCard.enabled=true"',
+  'project copy': 'project copy --project "Song.json.psj" --output "Alternate.json.psj"',
+  'project relink': 'project relink stem:1 "Stem.wav"',
   'song create': 'song create --audio "Song.wav" --lyrics "Song.txt" --artist "Artist" --title "Song" --output-dir "Song-karaoke"',
   'audio process': 'audio process --audio "Song.wav" --output "stems"',
   'audio download': 'audio download --url "https://example.com/recording.mp4" --output "Song.wav"',
@@ -44,6 +53,14 @@ const examples = {
   'lyrics align': 'lyrics align --project "Song.json.psj" --first-cue 12 --last-cue 17',
   'lyrics format': 'lyrics format --lyrics "Song.txt" --output "Formatted.txt"',
   'lyrics shift': 'lyrics shift 2 3 --offset-ms=-250',
+  'lyrics split': 'lyrics split 4 --at 00:15.250',
+  'lyrics split-words': 'lyrics split-words 4 5',
+  'lyrics suggest-syllables': 'lyrics suggest-syllables 4 --language en',
+  'lyrics flag': 'lyrics flag 7 11',
+  'lyrics boundary': 'lyrics boundary 4 2 --at 14.5',
+  'lyrics time': 'lyrics time line --marks times.json --end 00:30',
+  'singers edit': 'singers edit 2 --name "Harmony" --color "#fe9090"',
+  'singers assign': 'singers assign 2 5 8',
   'export video': 'export video --output "Karaoke.mp4" --resolution 1080p',
   'export lyrics': 'export lyrics lrc --output "Song.lrc"',
   'export kit': 'export kit --output "Song.tpvkit"',
@@ -54,8 +71,17 @@ const examples = {
   'settings get': 'settings get alignmentLanguage',
   'settings toggle': 'settings toggle updateMode',
   'settings explain': 'settings explain alignmentEngine',
-  'completion generate': 'completion generate powershell',
+  'settings desktop': 'settings desktop alignmentEngine qwen',
+  'fonts import': 'fonts import "Vocal.ttf"',
+  'presets save': 'presets save lyrics "Blue Stage" --project "Song.json.psj"',
+  'presets apply': 'presets apply lyrics "Blue Stage"',
+  'recovery restore': 'recovery restore DRAFT_ID --output "Recovered.json.psj"',
+  'shortcuts set': 'shortcuts set split-line Control+Enter',
+  completion: 'completion powershell',
+  'completion install': 'completion install powershell',
   'update status': 'update status',
+  'update download': 'update download --output KaraStudio.AppImage',
+  'integrations verify': 'integrations verify vultr',
 };
 
 export const globalOptions = {
@@ -71,6 +97,7 @@ export const globalOptions = {
   project: { type: 'string' },
   settings: { type: 'string' },
   'project-config': { type: 'string' },
+  profile: { type: 'string', directory: true },
 };
 
 export const hasFileOutput = syntax => /--output(?=[ =]|$)/.test(syntax);
@@ -93,7 +120,15 @@ export function commandHelp({ commandName, productName, version, commands, stand
     '      --no-color       Suppress ANSI color. Respects NO_COLOR.',
     '      --settings <file>  Use this CLI preferences file.',
     '      --project-config <file>  Use this project configuration.',
+    '      --profile <folder>  Use this desktop profile for desktop assets and preferences.',
   ];
+  if (target === 'completion') {
+    return [commandsByGroup.completion, '', 'Usage:',
+      '  ' + commandName + ' completion' + commands.completion,
+      '  ' + commandName + ' completion install' + commands['completion install'], '',
+      'Omit the shell to detect it. The install action loads completion when the shell next starts.', '',
+      'Examples:', '  ' + commandName + ' completion powershell', '  ' + commandName + ' completion install bash'].join('\n');
+  }
   if (Object.hasOwn(commands, target)) {
     const project = standaloneCommands.has(target) ? [] : ['      --project <file>   Use this project file. [default: studio.json.psj]'];
     const output = hasFileOutput(commands[target]) ? [] : ['      --output <mode>    Alias for --format.'];
@@ -107,7 +142,7 @@ export function commandHelp({ commandName, productName, version, commands, stand
   }
   const groups = [...new Set(Object.keys(commands).map(name => name.split(' ')[0]))];
   return [productName + ' ' + version, '', 'Usage:', '  ' + commandName + ' <group> <command> [options]',
-    '  ' + commandName + ' <group> --help', '', 'Groups:', ...groups.map(group => '  ' + group.padEnd(12) + commandsByGroup[group]),
+    '  ' + commandName + ' <group> --help', '', 'Groups:', ...groups.map(group => '  ' + group.padEnd(15) + commandsByGroup[group]),
     '', ...globals, '', 'Example:', '  ' + commandName + ' ' + examples['song create']].join('\n');
 }
 

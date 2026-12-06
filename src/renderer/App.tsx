@@ -12,6 +12,7 @@ import { separatedStemRole } from '../domain/separated-stem-role';
 import { parseLyricsFile, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
 import { formatLyricText, readLyricVersions, type LyricFormatOptions, type LyricVersion } from '../domain/lyric-format';
 import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-alignment';
+import { applyFlaggedAlignment } from '../domain/apply-flagged-alignment';
 import { normalizeFlaggedCueIds, pruneAlignmentReview, reviewAuditionSpan, updateAlignmentReview, type AlignmentReview } from '../domain/alignment-review';
 import { applyLyricLineSplit, planLyricLineSplit } from '../domain/split-lyric-line';
 import { chooseAlignmentStem, isIsolatedAlignmentStem } from '../domain/alignment-source';
@@ -786,24 +787,7 @@ export function App() {
       });
       if (!result) { setStatus('Flagged cue synchronization canceled.'); return; }
       if (JSON.stringify(linesRef.current) !== lyricsAtStart) throw new Error('The cues changed during synchronization. Run AI Sync Flagged Cues again.');
-      const next = lines.slice();
-      const changed = new Set<string>();
-      const resolved: string[] = [];
-      const updates: { aligned: LyricLine[]; review: number[] }[] = [];
-      const issues = [...result.issues];
-      for (const { startIndex, endIndex, ...section } of result.sections) {
-        const selected = lines.slice(startIndex, endIndex + 1);
-        try {
-          const aligned = applyForcedAlignment(selected, section.words, section.duration);
-          const review = new Set(alignmentLinesToReview(aligned, section.reviewLineIndexes));
-          aligned.forEach((line, index) => {
-            next[startIndex + index] = line;
-            changed.add(line.id);
-            if (!review.has(index)) resolved.push(line.id);
-          });
-          updates.push({ aligned, review: [...review] });
-        } catch (cause) { issues.push({ startIndex, endIndex, message: preferenceError(cause) }); }
-      }
+      const { lyrics: next, changed, resolved, updates, issues } = applyFlaggedAlignment(lines, result.sections, result.issues);
       if (changed.size) {
         setLines(next);
         setWordTimingDrafts(current => Object.fromEntries(Object.entries(current).filter(([id]) => !changed.has(id))));

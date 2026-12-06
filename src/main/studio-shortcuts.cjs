@@ -1,6 +1,6 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 const { randomUUID } = require('node:crypto');
-const { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs');
+const { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const { dirname } = require('node:path');
 const { DEFAULT_STUDIO_SHORTCUTS, parseStudioShortcuts } = require('../domain/studio-shortcuts.ts');
 
@@ -17,12 +17,33 @@ function ensureJsonFile(file, value) {
   }
 }
 
+function lockShortcuts(file, action) {
+  mkdirSync(dirname(file), { recursive: true });
+  const lockPath = file + '.lock';
+  let lock;
+  try { lock = openSync(lockPath, 'wx', 0o600); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error('Keyboard shortcuts are being edited in another KaraStudio process. Try again.', { cause: error });
+  }
+  try { return action(); }
+  finally { closeSync(lock); rmSync(lockPath, { force: true }); }
+}
+
+function shortcutValues(contents) {
+  return contents === previousFactoryFile ? parseStudioShortcuts(DEFAULT_STUDIO_SHORTCUTS)
+    : parseStudioShortcuts(JSON.parse(contents.replace(/^\uFEFF/, '')));
+}
+
 function readShortcuts(file) {
   ensureJsonFile(file, DEFAULT_STUDIO_SHORTCUTS);
   const contents = readFileSync(file, 'utf8');
   // Legacy files contained all defaults. Only an untouched factory file can safely migrate.
-  if (contents === previousFactoryFile) return writeShortcuts(file, DEFAULT_STUDIO_SHORTCUTS);
-  return parseStudioShortcuts(JSON.parse(contents.replace(/^\uFEFF/, '')));
+  if (contents === previousFactoryFile) return lockShortcuts(file, () => {
+    const latest = readFileSync(file, 'utf8');
+    return latest === previousFactoryFile ? writeShortcuts(file, DEFAULT_STUDIO_SHORTCUTS) : shortcutValues(latest);
+  });
+  return shortcutValues(contents);
 }
 
 function writeShortcuts(file, input) {
@@ -61,7 +82,17 @@ function createStudioShortcuts(file) {
     reload,
     ensureFile: () => ensureJsonFile(file, DEFAULT_STUDIO_SHORTCUTS),
     save(input) {
-      value = writeShortcuts(file, input);
+      value = lockShortcuts(file, () => writeShortcuts(file, input));
+      warning = '';
+      loaded = true;
+      return state();
+    },
+    update(edit) {
+      value = lockShortcuts(file, () => {
+        ensureJsonFile(file, DEFAULT_STUDIO_SHORTCUTS);
+        const current = shortcutValues(readFileSync(file, 'utf8'));
+        return writeShortcuts(file, edit(current));
+      });
       warning = '';
       loaded = true;
       return state();

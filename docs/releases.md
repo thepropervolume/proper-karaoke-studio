@@ -1,6 +1,6 @@
 # KaraStudio installers
 
-KaraStudio preview installers are served from [the KaraStudio download page](https://release.thepropervolume.com/studio). Each version links its corresponding source commit and SHA-256 checksums. Compare the checksum from the version page with the file you downloaded. Run `Get-FileHash -Algorithm SHA256 -LiteralPath <installer>` on Windows, `sha256sum <installer>` on Linux, or `shasum -a 256 <installer>` on macOS before opening it. On platforms with a signed release feed, `tpv-karastudio update status` verifies the release information before it reports a compatible version.
+KaraStudio preview installers are served from [the KaraStudio download page](https://release.thepropervolume.com/studio). Each version links its corresponding source commit and SHA-256 checksums. Compare the checksum from the version page with the file you downloaded. Run `Get-FileHash -Algorithm SHA256 -LiteralPath <installer>` on Windows, `sha256sum <installer>` on Linux, or `shasum -a 256 <installer>` on macOS before opening it. On platforms with a signed release feed, `karastudio-cli update status` verifies the release information before it reports a compatible version.
 
 ## Install a preview
 
@@ -8,7 +8,7 @@ KaraStudio preview installers are served from [the KaraStudio download page](htt
 - On Linux x64, install the Debian package on a compatible system or make the AppImage executable and launch it.
 - On macOS, choose Apple silicon for an M-series Mac or Intel for an Intel Mac. Open the DMG and move the app into Applications. Studio previews are currently unsigned for distribution.
 
-The Windows installer registers `tpv-karastudio` on PATH for the selected installation scope. Open a new terminal after setup. Windows lists the Studio name and version separately. Upgrades in the same installation folder and scope preserve the existing shortcut identity used for Start and taskbar pins. The Debian package adds the command under `/usr/bin`. Portable and drag-and-drop builds can run the CLI from the application folder. See the [CLI guide](cli.md).
+The Windows installer registers `karastudio-cli` on PATH for the selected installation scope. Open a new terminal after setup. Windows lists the Studio name and version separately. Upgrades in the same installation folder and scope preserve the existing shortcut identity used for Start and taskbar pins. The Debian package adds the command under `/usr/bin`. Portable and drag-and-drop builds can run the CLI from the application folder. See the [CLI guide](cli.md).
 
 Keep project media beside your editable project or back it up in a TPV kit before switching machines. On supported platforms, Studio sets up its AI Sync runtime on demand. Local stem separation and video export use separately installed tools.
 

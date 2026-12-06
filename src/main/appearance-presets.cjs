@@ -200,11 +200,11 @@ function createAppearancePresets(directory, fonts) {
         return { library, preset };
       });
     },
-    async export(kind, id, destination, includeFont) {
+    async export(kind, id, destination, includeFont, overwrite = true) {
       const preset = selected(await load(normalizeKind(kind)), id);
       if (kind === 'palette') {
         const portable = { schema: portableSchema, version: 1, kind, name: preset.name, style: preset.style };
-        return writeOutput(destination, true, target => fs.writeFile(target, JSON.stringify(portable, null, 2) + '\n', { mode: 0o600 }));
+        return writeOutput(destination, overwrite, target => fs.writeFile(target, JSON.stringify(portable, null, 2) + '\n', { mode: 0o600 }));
       }
       const [selection, asset] = fontFields(kind);
       const { [asset]: customFont, ...style } = preset.style;
@@ -221,7 +221,7 @@ function createAppearancePresets(directory, fonts) {
           ...(includeFont === false ? {} : { data: bytes.toString('base64') }),
         };
       }
-      return writeOutput(destination, true, target => fs.writeFile(target, JSON.stringify(portable, null, 2) + '\n', { mode: 0o600 }));
+      return writeOutput(destination, overwrite, target => fs.writeFile(target, JSON.stringify(portable, null, 2) + '\n', { mode: 0o600 }));
     },
     async import(kind, source) {
       normalizeKind(kind);

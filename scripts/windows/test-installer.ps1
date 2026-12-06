@@ -151,7 +151,7 @@ foreach ($scope in 'User', 'Machine') {
             # An existing shell still has its old environment after the installer runs.
             # Restrict the test PATH so the launcher must use its own bundled runtime.
             $env:Path = "$cliDirectory;$env:SystemRoot\System32"
-            foreach ($name in 'tpv-karastudio', 'tpv-karaoke-studio') {
+            foreach ($name in 'karastudio-cli', 'tpv-karastudio', 'tpv-karaoke-studio') {
                 $command = Get-Command $name -CommandType Application
                 if ($command.Source -ne (Join-Path $cliDirectory "$name.exe")) {
                     throw "The installed $name command did not resolve inside the CLI folder."
@@ -161,7 +161,7 @@ foreach ($scope in 'User', 'Machine') {
                     throw "The installed $name command did not return version $($package.version)."
                 }
                 $usage = & $command.Source project info --help
-                if ($LASTEXITCODE -ne 0 -or ($usage -join "`n") -cnotmatch '(?m)^  tpv-karastudio project info\b') {
+                if ($LASTEXITCODE -ne 0 -or ($usage -join "`n") -cnotmatch '(?m)^  karastudio-cli project info\b') {
                     throw "The installed $name command did not show the expected project help."
                 }
             }
