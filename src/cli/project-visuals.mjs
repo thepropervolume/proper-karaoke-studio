@@ -175,6 +175,28 @@ async function filePatchFor(action, defaults, file, fontDirectory) {
   return action === 'style' ? style : { titleCard: style };
 }
 
+export async function readAppearanceBundle(file, fontDirectory) {
+  const source = resolve(file);
+  const value = await appearance.readPortableAppearanceFile(source);
+  const library = fontDirectory && fonts.createFontLibrary(resolve(fontDirectory));
+  const preset = appearance.parsePortableAppearance('appearance', value);
+  const { style, fontMissing } = await appearance.materializePortableAppearance(preset, library);
+  if (fontMissing) throw new Error('The preset font is unavailable. Export the preset with its custom fonts, then try again.');
+  return style;
+}
+
+export function applyAppearanceBundle(project, { lyrics, title }, presetName) {
+  const updated = { ...project };
+  if (lyrics) updated.lyricStyle = presetName ? { ...lyrics, presetName } : lyrics;
+  if (title) {
+    const current = project.videoPresentation?.titleCard;
+    updated.videoPresentation = normalizeVideoPresentation({ ...project.videoPresentation,
+      titleCard: { ...title, title: current?.title, subtitle: current?.subtitle },
+    });
+  }
+  return updated;
+}
+
 async function visualPatch(action, project, file, assignments = [], ffmpegPath = 'ffmpeg', fontDirectory) {
   const { property, defaults, normalize } = visualSettings[action];
   const current = normalize(project[property]);
@@ -190,12 +212,14 @@ async function visualPatch(action, project, file, assignments = [], ffmpegPath =
   return normalized;
 }
 
-export async function applyProjectVisuals(project, { presentationFile, styleFile, ffmpegPath, fontDirectory } = {}) {
+export async function applyProjectVisuals(project, { appearanceFile, presentationFile, styleFile, ffmpegPath, fontDirectory } = {}) {
+  const styled = appearanceFile === undefined ? project :
+    applyAppearanceBundle(project, await readAppearanceBundle(appearanceFile, fontDirectory));
   const [videoPresentation, lyricStyle] = await Promise.all([
-    visualPatch('presentation', project, presentationFile, [], ffmpegPath, fontDirectory),
-    visualPatch('style', project, styleFile, [], ffmpegPath, fontDirectory),
+    visualPatch('presentation', styled, presentationFile, [], ffmpegPath, fontDirectory),
+    visualPatch('style', styled, styleFile, [], ffmpegPath, fontDirectory),
   ]);
-  return { ...project, videoPresentation, lyricStyle };
+  return { ...styled, videoPresentation, lyricStyle };
 }
 
 export async function projectVisuals(action, args, ffmpegPath, fontDirectory) {

@@ -1,50 +1,163 @@
-import { useEffect, useState } from 'react';
-import type { AppearanceKind, AppearanceLibrary, AppearanceStyles } from '../domain/appearance-presets';
-import type { TitleCardStyle } from '../domain/video-presentation';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { AppearanceBundle, AppearanceLibrary, AppearanceSection, AppearanceStyles } from '../domain/appearance-presets';
+import type { BrandPalette } from '../domain/brand-palette';
+import { normalizeLyricStyle } from '../domain/lyric-style';
+import { normalizeTitleCard } from '../domain/video-presentation';
 import { HelpTip } from './HelpTip';
 import { preferenceError } from './PreferencesDialog';
 
-export function AppearancePresetControls<K extends AppearanceKind>({ kind, value, onChange, onDefaultSaved, restoreStyle }: {
-  kind: K;
-  value: AppearanceStyles[K];
-  onChange(value: AppearanceStyles[K]): void;
-  onDefaultSaved?(value: AppearanceStyles[K]): void;
-  restoreStyle?(value: AppearanceStyles[K]): void;
+type Props = {
+  kind: 'appearance'; value: AppearanceBundle;
+  onChange(value: AppearanceBundle, presetName?: string): void;
+  onDefaultSaved(value: AppearanceBundle): void;
+} | {
+  kind: 'palette'; value: BrandPalette;
+  onChange(value: BrandPalette): void;
+  restoreStyle(value: BrandPalette): void;
+};
+
+type PresetItem = { id: string; name: string };
+type TransferOptions = { sections: AppearanceSection[]; fonts: AppearanceSection[] };
+type Transfer = TransferOptions & {
+  name: string;
+  returnFocus: HTMLButtonElement;
+  source: { operation: 'export'; id: string } | { operation: 'import'; revision: string };
+};
+const paletteMemoryKey = 'tpv-studio-selected-preset-palette';
+const sectionLabels = {
+  lyrics: { label: 'Lyric Appearance', font: 'Custom lyric font' },
+  title: { label: 'Title Screen Appearance', font: 'Custom footer font' },
+};
+
+function getExportOptions(style: AppearanceBundle): TransferOptions {
+  const sections: AppearanceSection[] = [];
+  const fonts: AppearanceSection[] = [];
+  if (style.lyrics) {
+    sections.push('lyrics');
+    if (style.lyrics.font === 'custom' && style.lyrics.customFont) fonts.push('lyrics');
+  }
+  if (style.title) {
+    sections.push('title');
+    if (style.title.footerFont === 'custom' && style.title.footerCustomFont) fonts.push('title');
+  }
+  return { sections, fonts };
+}
+
+function appearanceChanged(applied: AppearanceBundle, current: AppearanceBundle) {
+  const lyricStyle = (style: AppearanceBundle['lyrics']) => {
+    const { presetName: _presetName, ...visuals } = normalizeLyricStyle(style);
+    return visuals;
+  };
+  return Boolean(
+    applied.lyrics && JSON.stringify(lyricStyle(applied.lyrics)) !== JSON.stringify(lyricStyle(current.lyrics)) ||
+    applied.title && JSON.stringify(normalizeTitleCard(applied.title)) !== JSON.stringify(normalizeTitleCard(current.title))
+  );
+}
+
+function PresetTransferDialog({ transfer, working, error, confirm, cancel }: {
+  transfer: Transfer; working: boolean; error: string;
+  confirm(selection: TransferOptions): void; cancel(): void;
 }) {
-  const presetName = 'presetName' in value ? value.presetName ?? '' : '';
-  const memoryKey = 'tpv-studio-selected-preset-' + kind;
-  const [library, setLibrary] = useState<AppearanceLibrary<K>>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const text = useId();
+  const [sections, setSections] = useState(transfer.sections);
+  const [fonts, setFonts] = useState(transfer.fonts);
+  const action = transfer.source.operation === 'import' ? 'Import' : 'Export';
+  useEffect(() => {
+    const modal = dialog.current;
+    const returnFocus = transfer.returnFocus;
+    modal?.showModal();
+    return () => {
+      modal?.close();
+      requestAnimationFrame(() => {
+        if (returnFocus.isConnected) returnFocus.focus();
+      });
+    };
+  }, [transfer.returnFocus]);
+
+  const toggle = (values: AppearanceSection[], section: AppearanceSection, checked: boolean) =>
+    checked ? [...values, section] : values.filter(item => item !== section);
+  return <dialog ref={dialog} className="settings-card preset-transfer" aria-labelledby={heading} aria-describedby={text}
+    onCancel={event => { event.preventDefault(); if (!working) cancel(); }}
+    onKeyDown={event => event.stopPropagation()}>
+    <h2 id={heading}>{action} Appearance Preset</h2>
+    <p id={text}>Choose what to include from <strong>{transfer.name}</strong>.</p>
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (!working && sections.length) confirm({ sections, fonts: fonts.filter(section => sections.includes(section)) });
+    }} aria-busy={working}>
+      <fieldset className="preset-transfer-options" disabled={working}>
+        <legend>Preset contents</legend>
+        {transfer.sections.map(section => {
+          const enabled = sections.includes(section);
+          return <div key={section}>
+            <label className="row">
+              <input type="checkbox" checked={enabled}
+                onChange={event => setSections(toggle(sections, section, event.target.checked))} />
+              {sectionLabels[section].label}
+            </label>
+            {transfer.fonts.includes(section) && <label className="row preset-font-option">
+              <input type="checkbox" checked={enabled && fonts.includes(section)} disabled={!enabled}
+                onChange={event => setFonts(toggle(fonts, section, event.target.checked))} />
+              {sectionLabels[section].font}
+            </label>}
+          </div>;
+        })}
+      </fieldset>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row preference-actions">
+        <button type="button" disabled={working} onClick={cancel}>Cancel</button>
+        <button type="submit" className="primary" disabled={working || !sections.length}>{action} Preset</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
+export function AppearancePresetControls(props: Props) {
+  const { kind } = props;
+  const presetName = props.kind === 'appearance' ? props.value.lyrics?.presetName ?? '' : '';
+  const restorePalette = props.kind === 'palette' ? props.restoreStyle : undefined;
+  const [library, setLibrary] = useState<AppearanceLibrary<typeof kind>>();
   const [id, setId] = useState('');
   const [name, setName] = useState(presetName);
-  const [includeFont, setIncludeFont] = useState(true);
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [transfer, setTransfer] = useState<Transfer>();
+  const [transferError, setTransferError] = useState('');
+  const mounted = useRef(false);
+  const pendingImport = useRef(false);
 
   useEffect(() => {
+    mounted.current = true;
     let active = true;
     void window.studio.listAppearancePresets(kind).then(result => {
       if (!active) return;
       setLibrary(result);
-      if (kind !== 'lyrics') {
-        const remembered = result.presets.find(item => item.id === localStorage.getItem(memoryKey));
+      if (restorePalette) {
+        const remembered = result.presets.find(item => item.id === localStorage.getItem(paletteMemoryKey));
         setId(remembered?.id ?? '');
         setName(remembered?.name ?? '');
-        restoreStyle?.(remembered?.style ?? result.defaultStyle);
+        const style = remembered?.style ?? result.defaultStyle;
+        if ('colors' in style) restorePalette(style);
       }
     }, cause => {
       if (active) setError(preferenceError(cause));
     });
-    return () => { active = false; };
-  }, [kind, memoryKey, restoreStyle]);
+    return () => {
+      mounted.current = false;
+      active = false;
+      if (pendingImport.current) void window.studio.cancelAppearancePresetImport().catch(() => {});
+    };
+  }, [kind, restorePalette]);
 
   useEffect(() => {
-    if (kind !== 'lyrics') return;
-    const rememberedId = localStorage.getItem(memoryKey);
-    const preset = library?.presets.find(item => presetName ? item.name === presetName : item.id === rememberedId);
-    setName(presetName || preset?.name || '');
+    if (kind !== 'appearance') return;
+    const preset = library?.presets.find(item => item.name.toLowerCase() === presetName.toLowerCase());
     setId(preset?.id ?? '');
-  }, [kind, memoryKey, presetName, library]);
+    setName(preset?.name ?? presetName);
+  }, [kind, presetName, library]);
 
   async function run(action: () => Promise<void>) {
     setWorking(true);
@@ -56,43 +169,114 @@ export function AppearancePresetControls<K extends AppearanceKind>({ kind, value
   }
 
   const selected = library?.presets.find(preset => preset.id === id);
-  const hasCustomFont = selected && (('font' in selected.style && selected.style.font === 'custom') || ('footerFont' in selected.style && selected.style.footerFont === 'custom'));
   const disabled = working || !library;
-  function apply(style: AppearanceStyles[K], preset: { id: string; name: string }) {
-    setId(preset.id);
-    setName(preset.name);
-    localStorage.setItem(memoryKey, preset.id);
-    onChange(kind === 'lyrics' ? { ...style, presetName: preset.name } : style);
+  const changed = props.kind === 'appearance' && selected && presetName.toLowerCase() === selected.name.toLowerCase() &&
+    !('colors' in selected.style) && appearanceChanged(selected.style, props.value);
+  function apply(style: AppearanceStyles[typeof kind], preset?: PresetItem) {
+    setId(preset?.id ?? '');
+    setName(preset?.name ?? '');
+    if (props.kind === 'appearance' && !('colors' in style)) props.onChange(style, preset?.name);
+    if (props.kind === 'palette' && 'colors' in style) {
+      if (preset) localStorage.setItem(paletteMemoryKey, preset.id);
+      else localStorage.removeItem(paletteMemoryKey);
+      props.onChange(style);
+    }
   }
+
   async function save(updateId?: string) {
-    const result = await window.studio.saveAppearancePreset({ kind, id: updateId, name, style: value });
+    const result = await window.studio.saveAppearancePreset({ kind, id: updateId, name, style: props.value });
     setLibrary(result.library);
     apply(result.preset.style, result.preset);
     setNotice('Saved ' + result.preset.name + '.');
   }
 
+  async function saveDefault() {
+    if (props.kind === 'appearance') {
+      const result = await window.studio.saveAppearanceDefault({ kind: props.kind, style: props.value });
+      setLibrary(result);
+      props.onDefaultSaved(result.defaultStyle);
+      setNotice('Saved as the default for new projects.');
+    } else {
+      const result = await window.studio.saveAppearanceDefault({ kind: props.kind, style: props.value });
+      setLibrary(result);
+      localStorage.removeItem(paletteMemoryKey);
+      props.onChange(result.defaultStyle);
+      setNotice('Saved as the default palette.');
+    }
+  }
+
+  async function startImport(returnFocus: HTMLButtonElement) {
+    if (props.kind === 'palette') {
+      const result = await window.studio.importAppearancePreset('palette');
+      if (!result) return;
+      setLibrary(result.library);
+      apply(result.preset.style, result.preset);
+      setNotice('Imported ' + result.preset.name + '.');
+      return;
+    }
+    const result = await window.studio.inspectAppearancePresetImport();
+    if (!result) return;
+    if (!mounted.current) {
+      await window.studio.cancelAppearancePresetImport();
+      return;
+    }
+    pendingImport.current = true;
+    setTransferError('');
+    setTransfer({ ...result, returnFocus, source: { operation: 'import', revision: result.revision } });
+  }
+
+  async function startExport(returnFocus: HTMLButtonElement) {
+    if (!selected) return;
+    if (props.kind === 'appearance' && !('colors' in selected.style)) {
+      setTransferError('');
+      setTransfer({ ...getExportOptions(selected.style), name: selected.name, returnFocus, source: { operation: 'export', id: selected.id } });
+    } else if (await window.studio.exportAppearancePreset({ kind: 'palette', id: selected.id, includeFont: false })) {
+      setNotice('Exported ' + selected.name + '.');
+    }
+  }
+
+  async function finishTransfer(selection: TransferOptions) {
+    if (!transfer || working) return;
+    setWorking(true);
+    setTransferError('');
+    try {
+      if (transfer.source.operation === 'import') {
+        const result = await window.studio.finishAppearancePresetImport({ ...selection, revision: transfer.source.revision });
+        pendingImport.current = false;
+        setLibrary(result.library);
+        apply(result.preset.style, result.preset);
+        setNotice('Imported ' + result.preset.name + (result.fontMissing ? ' with a bundled font because the custom font was unavailable.' : '.'));
+      } else {
+        if (!await window.studio.exportAppearancePreset({ kind: 'appearance', id: transfer.source.id, ...selection })) return;
+        setNotice('Exported ' + transfer.name + '.');
+      }
+      setTransfer(undefined);
+    } catch (cause) { setTransferError(preferenceError(cause)); }
+    finally { setWorking(false); }
+  }
+
+  function cancelTransfer() {
+    setTransfer(undefined);
+    if (pendingImport.current) {
+      pendingImport.current = false;
+      void window.studio.cancelAppearancePresetImport().catch(cause => setError(preferenceError(cause)));
+    }
+  }
+
   return <div className="settings-group appearance-presets">
     <div className="row spaced">
-      <div className="row"><h3>Presets</h3><HelpTip label="Presets">Save looks to reuse across projects or move them to another computer.</HelpTip></div>
+      <div className="row"><h3>{kind === 'appearance' ? 'Appearance Presets' : 'Palette Presets'}</h3>
+        <HelpTip label="Presets">{kind === 'appearance'
+          ? 'Save lyric and title screen appearance together. The footer is shared and every project keeps its own title and subtitle.'
+          : 'Save palettes to reuse across projects or move them to another computer.'}</HelpTip>
+      </div>
       <div className="row">
-        <button type="button" disabled={disabled} onClick={() => {
-          if (!library) return;
-          localStorage.removeItem(memoryKey);
-          setId(''); setName('presetName' in library.defaultStyle ? library.defaultStyle.presetName ?? '' : '');
-          onChange(library.defaultStyle);
-        }}>Use Default</button>
-        <button type="button" disabled={disabled} onClick={() => void run(async () => {
-          const result = await window.studio.saveAppearanceDefault({ kind, style: value });
-          setLibrary(result);
-          if (kind === 'palette') localStorage.removeItem(memoryKey);
-          onChange(result.defaultStyle);
-          onDefaultSaved?.(result.defaultStyle);
-          setNotice('Saved as the default for new projects.');
-        })}>Save as Default</button>
+        <button type="button" disabled={disabled} onClick={() => library && apply(library.defaultStyle)}>Use Default</button>
+        <button type="button" disabled={disabled} onClick={() => void run(saveDefault)}>Save as Default</button>
       </div>
     </div>
     <div className="row">
-      <select aria-label="Appearance preset" disabled={disabled} value={id} onChange={event => {
+      <select aria-label={kind === 'appearance' ? 'Appearance preset' : 'Palette preset'} disabled={disabled} value={id} onChange={event => {
         const next = event.target.value;
         setId(next);
         setName(library?.presets.find(item => item.id === next)?.name ?? '');
@@ -101,34 +285,25 @@ export function AppearancePresetControls<K extends AppearanceKind>({ kind, value
         {library?.presets.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
       </select>
       <button type="button" disabled={disabled || !selected} onClick={() => selected && apply(selected.style, selected)}>Apply</button>
-      <button type="button" disabled={disabled} onClick={() => void run(async () => {
-        const result = await window.studio.importAppearancePreset(kind);
-        if (!result) return;
-        setLibrary(result.library);
-        apply(result.preset.style, result.preset);
-        setNotice(result.fontMissing ? 'Imported ' + result.preset.name + ' with a bundled font because the custom font was unavailable.' : 'Imported ' + result.preset.name + '.');
-      })}>Import…</button>
-      <button type="button" disabled={disabled || !selected} onClick={() => void run(async () => {
-        if (selected && await window.studio.exportAppearancePreset({ kind, id, includeFont })) setNotice('Exported ' + selected.name + '.');
-      })}>Export…</button>
-      {hasCustomFont && <label className="row lyric-caps"><input type="checkbox" checked={includeFont}
-        disabled={working} onChange={event => setIncludeFont(event.target.checked)} />Include Font</label>}
+      <button type="button" disabled={disabled} onClick={event => {
+        const button = event.currentTarget;
+        void run(() => startImport(button));
+      }}>Import…</button>
+      <button type="button" disabled={disabled || !selected} onClick={event => {
+        const button = event.currentTarget;
+        void run(() => startExport(button));
+      }}>Export…</button>
     </div>
     <div className="row">
       <input type="text" aria-label="Preset name" placeholder="Preset name" disabled={disabled} maxLength={80}
+        className={changed ? 'preset-changed' : undefined} title={changed ? 'Appearance has changed since this preset was applied.' : undefined}
         value={name} onChange={event => setName(event.target.value)} />
       <button type="button" disabled={disabled || !name.trim()} onClick={() => void run(() => save())}>Save New</button>
       <button type="button" disabled={disabled || !selected || !name.trim()} onClick={() => void run(() => save(id))}>Update Selected</button>
     </div>
     {notice && <div className="muted" role="status">{notice}</div>}
     {error && <div className="error" role="alert">{error}</div>}
+    {transfer && <PresetTransferDialog transfer={transfer} working={working} error={transferError}
+      confirm={selection => void finishTransfer(selection)} cancel={cancelTransfer} />}
   </div>;
-}
-
-export function TitlePresetControls({ value, onChange, onDefaultSaved }: {
-  value: TitleCardStyle;
-  onChange(value: TitleCardStyle): void;
-  onDefaultSaved?(value: TitleCardStyle): void;
-}) {
-  return <AppearancePresetControls kind="title" value={value} onChange={onChange} onDefaultSaved={onDefaultSaved} />;
 }

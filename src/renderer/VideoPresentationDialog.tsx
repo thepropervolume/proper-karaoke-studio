@@ -1,7 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { lyricFonts, type CustomLyricFont } from '../domain/lyric-style';
 import { logoCorners, logoMarginLimit, normalizeVideoPresentation, videoTransitions, type TitleCardStyle, type VideoAnimation, type VideoPresentation, type VideoTransition } from '../domain/video-presentation';
-import { TitlePresetControls } from './AppearancePresetControls';
 import { HelpTip } from './HelpTip';
 import { preferenceError } from './PreferencesDialog';
 import { VisualSettingsPanel } from './VisualSettingsPanel';
@@ -70,10 +69,10 @@ function PresentationSection({ title, children, expanded }: { title: string; chi
   </details>;
 }
 
-export function VideoPresentationDialog({ value, change, save, close, pick, preview, songTitle, artist, titleDefault, missing }: {
+export function VideoPresentationDialog({ value, change, save, close, pick, preview, songTitle, artist, presets, missing }: {
   value: VideoPresentation; change(value: VideoPresentation): void; save(): void; close(): void;
   pick(asset: PresentationAsset): Promise<void>; preview: ReactNode; songTitle: string; artist: string;
-  titleDefault(value: TitleCardStyle): void; missing: boolean;
+  presets: ReactNode; missing: boolean;
 }) {
   const [section, setSection] = useState<'title' | 'logo' | 'clips' | 'preview'>('title');
   const [picking, setPicking] = useState(false);
@@ -118,7 +117,7 @@ export function VideoPresentationDialog({ value, change, save, close, pick, prev
     {error && <p role="alert" className="error">{error}</p>}
     {missing && <p className="error" role="status">A presentation file is missing. Restore it or select a replacement.</p>}
     {section === 'title' && <div className="stack">
-      <TitlePresetControls value={titleCard} onChange={next => change({ ...value, titleCard: next })} onDefaultSaved={titleDefault} />
+      {presets}
       <div className="settings-group">
         <label className="row"><input type="checkbox" checked={titleCard.enabled} onChange={event => title({ enabled: event.target.checked })} /> Show Title Screens</label>
         <div className="presentation-fields">

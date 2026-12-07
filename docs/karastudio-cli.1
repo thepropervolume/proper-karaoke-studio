@@ -33,6 +33,29 @@ override the bundled downloader. A source build can use yt-dlp on PATH.
 FFmpeg is required to prepare the audio. Select it with
 .B \-\-ffmpeg
 or the ffmpegPath setting.
+.SH APPEARANCE PRESETS
+.B presets save appearance
+saves lyric and title-screen styling together from the current project.
+The footer is shared. Title and subtitle text stay with the project.
+.B presets apply appearance
+applies a saved preset to the project.
+.B presets default appearance
+shows or updates the shared default.
+.PP
+.B presets inspect
+lists the sections and font references in an exported preset.
+.BR "presets import appearance" " and " "presets export appearance"
+select all available sections and fonts by default.
+.B --sections
+chooses lyrics, title, or lyrics,title.
+.B --fonts
+chooses custom fonts for those same sections.
+.B --no-font
+omits embedded font files on export and uses fallback fonts on import.
+.PP
+Use
+.B song create --appearance
+with the exported JSON to style a new karaoke project.
 .SH PROVIDER CREDENTIALS
 The CLI checks for a complete environment credential and then a one-line credential file in
 .BR ~/.config/tpv-ktools/ .

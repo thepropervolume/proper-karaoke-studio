@@ -1,5 +1,10 @@
 # What’s New in KaraStudio
 
+## 0.26.0
+
+- Use one preset library from Lyric Appearance or Video Presentation. Save lyric and title-screen styles together, including footer text. Each song keeps its own title and subtitle text.
+- Choose the sections and custom fonts to transfer when importing or exporting. All available options start selected. Existing single-section preset files still work.
+
 ## 0.25.1
 
 - Name recordings downloaded from a URL `Artist - Song Title.wav` before production. Provider uploads keep the audio filename with its correct extension. The original WAV stays beside the editable project for your library.

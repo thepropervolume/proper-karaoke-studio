@@ -11,10 +11,10 @@ export async function readSongBranding(file) {
   let value;
   try { value = JSON.parse(contents.replace(/^\uFEFF/, '')); }
   catch { throw error('Use a JSON object with paths to your branding assets.'); }
-  const names = ['style', 'presentation', 'backdrop'];
+  const names = ['appearance', 'style', 'presentation', 'backdrop'];
   if (!value || typeof value !== 'object' || Array.isArray(value)
       || Object.keys(value).some(key => !names.includes(key) && key !== 'backgroundLoop')) {
-    throw error('Supported keys are style, presentation, backdrop, and backgroundLoop.');
+    throw error('Supported keys are appearance, style, presentation, backdrop, and backgroundLoop.');
   }
   if (value.backgroundLoop !== undefined && typeof value.backgroundLoop !== 'boolean') throw error('Set backgroundLoop to true or false.');
   const result = { backgroundLoop: value.backgroundLoop };

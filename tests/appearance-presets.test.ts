@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -16,7 +16,7 @@ async function setup(t: TestContext) {
   return { directory, library };
 }
 
-test('lyric and title defaults and named presets survive a restart independently', async t => {
+test('legacy section commands share presets and preserve the other section', async t => {
   const { library } = await setup(t);
   const first = library('studio');
   const blue = { ...defaultLyricStyle, highlightColor: '#007bff' };
@@ -26,7 +26,7 @@ test('lyric and title defaults and named presets survive a restart independently
   const { preset } = await first.save({ kind: 'lyrics', name: 'Modern', style: blue });
   await assert.rejects(first.save({ kind: 'lyrics', name: 'modern', style: pink }), /already exists/);
   await first.save({ kind: 'lyrics', id: preset.id, name: 'Modern', style: pink });
-  const title = { ...defaultTitleCard, enabled: true, title: 'Show Opener' };
+  const title = { ...defaultTitleCard, enabled: true, title: 'Show Opener', subtitle: 'Song Artist', footer: 'The Proper Volume' };
   await first.saveDefault({ kind: 'title', style: title });
   await first.save({ kind: 'title', name: 'Modern', style: title });
 
@@ -35,8 +35,97 @@ test('lyric and title defaults and named presets survive a restart independently
   assert.equal(restoredLyrics.defaultStyle.highlightColor, '#007bff');
   assert.deepEqual(restoredLyrics.presets, [{ ...preset, style: pink }]);
   const restoredTitle = await reopened.list('title');
-  assert.equal(restoredTitle.defaultStyle.title, 'Show Opener');
-  assert.equal(restoredTitle.presets[0].style.title, 'Show Opener');
+  assert.equal(restoredTitle.presets[0].id, preset.id);
+  for (const style of [restoredTitle.defaultStyle, restoredTitle.presets[0].style]) {
+    assert.equal(style.footer, 'The Proper Volume');
+    assert.equal(Object.hasOwn(style, 'title'), false);
+    assert.equal(Object.hasOwn(style, 'subtitle'), false);
+  }
+  assert.equal((await reopened.list('appearance')).presets.length, 1);
+});
+
+test('legacy libraries migrate by name and retain partial presets and defaults', async t => {
+  const { directory, library } = await setup(t);
+  const lyric = { ...defaultLyricStyle, highlightColor: '#007bff' };
+  const title = { ...defaultTitleCard, enabled: true, title: 'Old Song', subtitle: 'Old Artist', footer: 'By TPV' };
+  const firstId = '00000000-0000-0000-0000-000000000001';
+  const profile = join(directory, 'legacy');
+  await mkdir(profile);
+  const file = join(profile, 'appearance-presets.json');
+  await writeFile(file, JSON.stringify({ version: 1,
+    lyrics: { defaultStyle: lyric, presets: [{ id: firstId, name: 'Brand', style: lyric }] },
+    title: { defaultStyle: title, presets: [
+      { id: '00000000-0000-0000-0000-000000000002', name: 'brand', style: title },
+      { id: firstId, name: 'Title only', style: title },
+    ] },
+  }));
+
+  const presets = library('legacy');
+  const before = await presets.list('appearance');
+  assert.deepEqual(before.presets.map(item => Object.keys(item.style)), [['lyrics', 'title'], ['title']]);
+  assert.equal(before.presets[0].id, firstId);
+  assert.notEqual(before.presets[1].id, firstId);
+  assert.equal(before.defaultStyle.lyrics.highlightColor, '#007bff');
+  assert.equal(before.defaultStyle.title.footer, 'By TPV');
+  assert.equal(before.presets[0].style.title.title, undefined);
+  assert.equal(before.presets[0].style.title.subtitle, undefined);
+
+  await presets.saveDefault({ kind: 'appearance', style: { lyrics: lyric } });
+  const raw = await readFile(file, 'utf8');
+  assert.equal(JSON.parse(raw).version, 2);
+  assert.doesNotMatch(raw, /Old Song|Old Artist/);
+  assert.deepEqual(await library('legacy').list('appearance'), before);
+});
+
+test('merged transfers default to all sections, support partial selection and hide song title text', async t => {
+  const { directory, library } = await setup(t);
+  const original = library('original');
+  const destination = library('destination');
+  const customFont = await fontOperations.describeLyricFont(resolve('public', 'lyric-fonts', 'LiberationSans-Bold.ttf'));
+  const { preset } = await original.save({ kind: 'appearance', name: 'Brand', style: {
+    lyrics: { ...defaultLyricStyle, highlightColor: '#007bff', font: 'custom', customFont },
+    title: { ...defaultTitleCard, enabled: true, title: 'Private Song', subtitle: 'Private Artist', footer: 'By TPV',
+      footerFont: 'custom', footerCustomFont: customFont },
+  } });
+  const full = join(directory, 'full.json');
+  await original.export('appearance', preset.id, full);
+  const raw = await readFile(full, 'utf8');
+  assert.doesNotMatch(raw, /Private Song|Private Artist/);
+  const payload = JSON.parse(raw);
+  assert.equal(payload.style.title.footer, 'By TPV');
+  assert.ok(payload.fonts.lyrics.data && payload.fonts.title.data);
+  const invalid = join(directory, 'invalid.json');
+  await writeFile(invalid, JSON.stringify({ ...payload, fonts: {
+    ...payload.fonts, title: { ...payload.fonts.title, sha256: '0'.repeat(64) },
+  } }));
+  await assert.rejects(library('invalid').import('appearance', invalid), /failed its integrity check/);
+  assert.deepEqual(await fontOperations.createFontLibrary(join(directory, 'invalid', 'fonts')).list(), []);
+  const inspected = await destination.inspect('appearance', full);
+  assert.deepEqual(inspected.sections, ['lyrics', 'title']);
+  assert.deepEqual(inspected.fonts, ['lyrics', 'title']);
+  const imported = await destination.import('appearance', full);
+  assert.equal(imported.preset.style.lyrics.font, 'custom');
+  assert.equal(imported.preset.style.title.footerFont, 'custom');
+
+  const partial = await destination.import('appearance', full, { sections: ['title'], fonts: [], revision: inspected.revision });
+  assert.deepEqual(Object.keys(partial.preset.style), ['title']);
+  assert.equal(partial.preset.style.title.footer, 'By TPV');
+  assert.equal(partial.preset.style.title.footerFont, 'lyrics');
+  assert.equal(partial.fontMissing, false);
+  await assert.rejects(destination.import('appearance', full, { sections: [] }), /at least one appearance section/);
+  payload.style.title.footer = 'Different footer';
+  await writeFile(full, JSON.stringify(payload));
+  await assert.rejects(destination.import('appearance', full, { revision: inspected.revision }), /preset file changed/);
+  assert.equal((await destination.list('appearance')).presets.length, 2);
+
+  const subset = join(directory, 'lyric-only.json');
+  await original.export('appearance', preset.id, subset, { sections: ['lyrics'], fonts: [] });
+  const exported = JSON.parse(await readFile(subset, 'utf8'));
+  assert.deepEqual(Object.keys(exported.style), ['lyrics']);
+  assert.equal(exported.fonts.lyrics.data, undefined);
+  assert.equal(exported.fonts.lyrics.sha256, payload.fonts.lyrics.sha256);
+  assert.equal(appearance.parsePortableAppearance('lyrics', exported).style.highlightColor, '#007bff');
+  await assert.rejects(original.export('appearance', preset.id, subset, { sections: [] }), /at least one appearance section/);
 });
 
 test('portable lyric presets embed the selected font by default and allow a fontless export', async t => {
@@ -68,11 +157,14 @@ test('portable lyric presets embed the selected font by default and allow a font
   const matched = await destination.import('lyrics', withoutFont);
   assert.equal(matched.fontMissing, false);
   assert.equal(matched.preset.style.customFont.path, imported.preset.style.customFont.path);
+  const skipped = await destination.import('lyrics', withFont, { fonts: [] });
+  assert.equal(skipped.fontMissing, false);
+  assert.equal(skipped.preset.style.font, 'sans');
 
   embedded.font.sha256 = '0'.repeat(64);
   await writeFile(withFont, JSON.stringify(embedded));
   await assert.rejects(destination.import('lyrics', withFont), /failed its integrity check/);
-  assert.equal((await destination.list('lyrics')).presets.length, 3);
+  assert.equal((await destination.list('lyrics')).presets.length, 4);
 });
 
 test('title presets travel separately and retain their selected font family source', async t => {
@@ -85,8 +177,13 @@ test('title presets travel separately and retain their selected font family sour
   await original.export('title', preset.id, destination, true);
   const portable = JSON.parse(await readFile(destination, 'utf8'));
   assert.equal(portable.font, undefined);
+  portable.style.title = 'Legacy Song';
+  portable.style.subtitle = 'Legacy Artist';
+  await writeFile(destination, JSON.stringify(portable));
   const imported = await library('new').import('title', destination);
   assert.deepEqual(imported.preset.style, preset.style);
+  const merged = await library('merged').import('appearance', destination);
+  assert.deepEqual(merged.preset.style, { title: preset.style });
   await assert.rejects(library('new').import('lyrics', destination), /exported from the KaraStudio appearance panel/);
 });
 

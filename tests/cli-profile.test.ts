@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { desktopProfileDirectory, profileCommand } from '../src/cli/profile-commands.mjs';
+import { applyProjectVisuals } from '../src/cli/project-visuals.mjs';
 import { loadProject, projectRevision, projectSchema, saveProject } from '../src/domain/project-file.mjs';
 import recentProjects from '../src/main/recent-projects.cjs';
 import recoveryStore from '../src/main/recovery.cjs';
@@ -80,6 +81,63 @@ test('title and palette presets can be listed, updated, and assigned as defaults
   await assert.rejects(call('presets', 'save', ['palette', 'Invalid'], { file: palette }), /brand colors/);
   await call('presets', 'default', ['palette'], { reset: true });
   assert.equal((await call('presets', 'list', ['palette'])).presets.length, 1);
+});
+
+test('CLI transfers both appearance sections and applies a partial import without replacing song text', async t => {
+  const { directory, profile, project, call } = await fixture(t);
+  const font = await call('fonts', 'import', [path.resolve('public', 'lyric-fonts', 'LiberationSans-Bold.ttf')]);
+  const source = {
+    schema: projectSchema, version: 1, title: 'Song', artist: 'Artist', durationSeconds: 4, stems: [], lyrics: [],
+    lyricStyle: { letterSpacing: 3, font: 'custom', customFont: font },
+    videoPresentation: { titleCard: { enabled: true, title: 'Original Card', subtitle: 'Original Subtitle',
+      footer: 'The Proper Volume', footerFont: 'custom', footerCustomFont: font } },
+  };
+  await saveProject(project, source);
+  const { preset } = await call('presets', 'save', ['appearance', 'TPV Stage']);
+  assert.equal(preset.style.lyrics.letterSpacing, 3);
+  assert.equal(preset.style.title.footer, 'The Proper Volume');
+  assert.equal(Object.hasOwn(preset.style.title, 'title'), false);
+  assert.equal(Object.hasOwn(preset.style.title, 'subtitle'), false);
+
+  const output = path.join(directory, 'full.json');
+  const partial = path.join(directory, 'lyrics.json');
+  await call('presets', 'export', ['appearance', preset.id], { output });
+  assert.deepEqual(await call('presets', 'inspect', [output]), {
+    name: 'TPV Stage', sections: ['lyrics', 'title'], fonts: ['lyrics', 'title'],
+  });
+  const portable = await readFile(output, 'utf8');
+  assert.doesNotMatch(portable, /Original Card|Original Subtitle/);
+  const fontDirectory = path.join(profile, 'lyric-fonts');
+  const branded = await applyProjectVisuals({ ...source, videoPresentation: undefined }, {
+    appearanceFile: output, fontDirectory,
+  });
+  assert.equal(branded.lyricStyle.font, 'custom');
+  assert.equal(branded.videoPresentation.titleCard.title, '');
+  assert.equal(branded.videoPresentation.titleCard.subtitle, '');
+  assert.equal(branded.videoPresentation.titleCard.footer, 'The Proper Volume');
+  const footerOnly = await applyProjectVisuals(source, { presentationFile: output, fontDirectory });
+  assert.equal(footerOnly.videoPresentation.titleCard.title, 'Original Card');
+  assert.equal(footerOnly.videoPresentation.titleCard.subtitle, 'Original Subtitle');
+
+  await call('presets', 'export', ['appearance', preset.id], { output: partial, sections: 'lyrics' });
+  assert.deepEqual((await call('presets', 'inspect', [partial])).sections, ['lyrics']);
+  const other = path.join(directory, 'other');
+  const imported = await call('presets', 'import', ['appearance', output], { profile: other, sections: 'title', 'no-font': true });
+  assert.equal(imported.preset.style.lyrics, undefined);
+  assert.equal(imported.preset.style.title.footer, 'The Proper Volume');
+  assert.notEqual(imported.preset.style.title.footerFont, 'custom');
+  const newProject = { ...source, lyricStyle: { letterSpacing: 9 }, videoPresentation: {
+    titleCard: { title: 'This Song', subtitle: 'This Artist', footer: 'Previous Footer' },
+  } };
+  await saveProject(project, newProject);
+  await call('presets', 'apply', ['appearance', imported.preset.id], { profile: other });
+  const updated = await loadProject(project);
+  assert.equal(updated.lyricStyle.letterSpacing, 9);
+  assert.equal(updated.videoPresentation.titleCard.title, 'This Song');
+  assert.equal(updated.videoPresentation.titleCard.subtitle, 'This Artist');
+  assert.equal(updated.videoPresentation.titleCard.footer, 'The Proper Volume');
+  await assert.rejects(call('presets', 'apply', ['appearance', imported.preset.id], { profile: other, sections: 'lyrics' }),
+    { exitCode: 2 });
 });
 
 test('recent, recovery, and shortcut commands preserve the desktop session data', async t => {

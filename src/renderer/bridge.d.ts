@@ -2,7 +2,7 @@ import type { LyricLine, StudioProject, StudioRole } from '../domain/project';
 import type { VideoPresentation } from '../domain/video-presentation';
 import type { VideoExportOptions } from '../domain/video-export-options';
 import type { CustomLyricFont, LyricStyle } from '../domain/lyric-style';
-import type { AppearanceKind, AppearanceLibrary, AppearancePreset, AppearanceStyles } from '../domain/appearance-presets';
+import type { AppearanceImportReview, AppearanceKind, AppearanceLibrary, AppearancePreset, AppearanceStyles, AppearanceTransferSelection } from '../domain/appearance-presets';
 import type { LyricFormatOptions } from '../domain/lyric-format';
 import type { StudioModelLibrary } from '../domain/model-library';
 import type { StudioShortcuts } from '../domain/studio-shortcuts';
@@ -108,7 +108,13 @@ declare global {
     importAppearancePreset<K extends AppearanceKind>(kind: K): Promise<{
       library: AppearanceLibrary<K>; preset: AppearancePreset<K>; fontMissing: boolean;
     } | null>;
-    exportAppearancePreset(input: { kind: AppearanceKind; id: string; includeFont: boolean }): Promise<string | null>;
+    inspectAppearancePresetImport(): Promise<AppearanceImportReview | null>;
+    finishAppearancePresetImport(input: AppearanceTransferSelection & { revision: string }): Promise<{
+      library: AppearanceLibrary<'appearance'>; preset: AppearancePreset<'appearance'>; fontMissing: boolean;
+    }>;
+    cancelAppearancePresetImport(): Promise<void>;
+    exportAppearancePreset(input: ({ kind: 'appearance'; id: string } & AppearanceTransferSelection)
+      | { kind: Exclude<AppearanceKind, 'appearance'>; id: string; includeFont: boolean }): Promise<string | null>;
     addLyricFont(): Promise<CustomLyricFont | null>;
     registerLyricFont(filePath: string): Promise<CustomLyricFont & { url: string }>;
     readCdg(filePath: string): Promise<Uint8Array>;

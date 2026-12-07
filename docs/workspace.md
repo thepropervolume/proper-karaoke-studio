@@ -46,7 +46,9 @@ Use **Help → Check for Updates** to check immediately. Choose and save the sta
 
 **Help → About** shows your installed version. **Help → What’s New** opens the bundled release notes. [What’s New](whats-new.md)
 
-In **Lyric Appearance → Presets**, use **Save as Default** to start new projects with the current style. Existing projects retain their saved style. Name a look with **Save New**, then choose it from the list to **Apply**, **Update Selected**, or **Export** it. Move the resulting JSON to another computer and use **Import**. Custom lyric fonts travel with presets by default. If you clear **Include Font**, KaraStudio uses a matching font already in its library or falls back to Sans Serif. Title screens have a separate preset list. A title preset set to use the lyric font inherits the project's selected lyric font.
+**Lyric Appearance** and **Video Presentation** share one preset list. **Save New**, **Update Selected**, and **Save as Default** capture lyric styling and title-screen styling together. **Use Default** applies the saved default to the project you are editing. New projects start with that default. Presets can carry footer text. The main title and subtitle text come from the project.
+
+Choose **Export** to select the sections and custom fonts to include in the JSON. Choose **Import** and open a JSON file to select what to bring in. Every available option starts selected. Applying a partial preset changes only the sections it contains. Existing lyric and title-screen preset files can still be imported. A title screen set to use the lyric font inherits the project's selected lyric font. Exported presets inherit the song backdrop in place of a custom title backdrop. Use a TPV kit to carry that media between computers.
 
 Drag the divider beside the inspector to resize it. When focused, the divider also accepts the Left and Right arrows. Double-click to restore the default width. Set the app's Day or Night theme and blue, pink, or purple accent from **View** or the toolbar palette. KaraStudio remembers the selected app appearance and inspector width on this computer.
 

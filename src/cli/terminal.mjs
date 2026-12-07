@@ -13,7 +13,7 @@ const commandsByGroup = {
   models: 'Inspect and download verified separation models.',
   settings: 'Read, change, and explain preferences.',
   fonts: 'List and import fonts into the desktop profile.',
-  presets: 'Manage lyric, title, and palette presets.',
+  presets: 'Manage shared appearance presets and brand palettes.',
   recent: 'Manage recent desktop projects.',
   recovery: 'List, restore, and discard recovery drafts.',
   shortcuts: 'Edit desktop keyboard shortcuts.',
@@ -76,8 +76,11 @@ const examples = {
   'settings explain': 'settings explain alignmentEngine',
   'settings desktop': 'settings desktop alignmentEngine qwen',
   'fonts import': 'fonts import "Vocal.ttf"',
-  'presets save': 'presets save lyrics "Blue Stage" --project "Song.json.psj"',
-  'presets apply': 'presets apply lyrics "Blue Stage"',
+  'presets save': 'presets save appearance "Blue Stage" --project "Song.json.psj"',
+  'presets apply': 'presets apply appearance "Blue Stage"',
+  'presets inspect': 'presets inspect "Blue Stage.json"',
+  'presets import': 'presets import appearance "Blue Stage.json" --sections lyrics',
+  'presets export': 'presets export appearance "Blue Stage" --output "Blue Stage.json"',
   'recovery restore': 'recovery restore DRAFT_ID --output "Recovered.json.psj"',
   'shortcuts set': 'shortcuts set split-line Control+Enter',
   completion: 'completion powershell',
@@ -141,6 +144,22 @@ function usage(commandName, command, syntax, standaloneCommands) {
   return commandName + ' ' + command + syntax + project + ' [--settings <file>] [options]';
 }
 
+function presetHelp(target) {
+  if (target === 'presets' || target === 'presets apply' || target === 'presets save') {
+    return ['', 'Appearance presets share lyric styling and title-screen styling, including the footer.',
+      'Title and subtitle text stay with the project. Legacy lyrics and title kinds select one section.',
+      ...(target === 'presets save' ? ['For appearance, --file reads a preset exported by KaraStudio.'] : [])];
+  }
+  if (target === 'presets import' || target === 'presets export') {
+    const fontNote = target === 'presets export'
+      ? 'Use --no-font to keep verified font references and omit embedded files.'
+      : 'Use --no-font to use bundled fonts for the imported appearance sections.';
+    return ['', 'Appearance preset transfers include all available sections and custom fonts by default.',
+      'With the appearance kind, use --sections and --fonts to choose lyrics, title, or lyrics,title.', fontNote];
+  }
+  return [];
+}
+
 export function commandHelp({ commandName, productName, version, commands, standaloneCommands }, target = '') {
   const globals = [
     'Options:',
@@ -170,12 +189,12 @@ export function commandHelp({ commandName, productName, version, commands, stand
       ? ['', 'Use KARASTUDIO_YT_DLP or --yt-dlp to choose a different downloader.',
         'Install FFmpeg on PATH or set --ffmpeg to its executable.'] : [];
     return [commandsByGroup[target.split(' ')[0]], '', 'Usage:', '  ' + usage(commandName, target, commands[target], standaloneCommands),
-      '', ...globals, ...project, ...output, ...tools, ...credentialHelp(target), '', 'Example:', '  ' + commandName + ' ' + (examples[target] ?? target)].join('\n');
+      '', ...globals, ...project, ...output, ...tools, ...presetHelp(target), ...credentialHelp(target), '', 'Example:', '  ' + commandName + ' ' + (examples[target] ?? target)].join('\n');
   }
   if (target) {
     const members = Object.entries(commands).filter(([name]) => name.startsWith(target + ' '));
     return [commandsByGroup[target], '', 'Usage:', ...members.map(([name, syntax]) => '  ' + usage(commandName, name, syntax, standaloneCommands)),
-      '', ...globals, ...credentialHelp(target), '', 'Examples:', ...members.filter(([name]) => examples[name]).slice(0, 3).map(([name]) => '  ' + commandName + ' ' + examples[name])].join('\n');
+      '', ...globals, ...presetHelp(target), ...credentialHelp(target), '', 'Examples:', ...members.filter(([name]) => examples[name]).slice(0, 3).map(([name]) => '  ' + commandName + ' ' + examples[name])].join('\n');
   }
   const groups = [...new Set(Object.keys(commands).map(name => name.split(' ')[0]))];
   return [productName + ' ' + version, '', 'Usage:', '  ' + commandName + ' <group> <command> [options]',

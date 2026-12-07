@@ -44,6 +44,9 @@ const separationFlags = ' [--adapter <audio-separator|demucs|dango|mvsep|gaudio>
 const alignmentFlags = ' [--engine <whisperx|qwen|vultr|audioshake>] [--language <code>] [--python <exe>]';
 const videoFlags = ' [--resolution <720p|1080p|4k>] [--quality <standard|high|maximum>] [--lyric-offset-ms <ms>]';
 const audioSourceFlags = ' (--audio <file> | --url <url>) [--yt-dlp <exe>] [--ffmpeg <exe>]';
+const presetKind = ' <appearance|palette|lyrics|title>';
+const presetSections = ' [--sections <lyrics|title|lyrics,title>]';
+const presetTransfer = presetSections + ' [--fonts <lyrics|title|lyrics,title> | --no-font]';
 
 const commands = {
   'project init': ' [--title <title>] [--artist <artist>] [--duration <seconds>] [--force]',
@@ -72,7 +75,7 @@ const commands = {
   'song create': audioSourceFlags + ' --artist <artist> --title <title> --output-dir <new-directory>' +
     ' [--lyrics <file> | --lyrics-source <source>] [--album <album>] [--lyrics-duration <seconds>] [--ktools-home <directory>] [--lyrics-python <exe>]' +
     separationFlags + alignmentFlags + ' [--timing <align|keep>] [--align-source <lead|original>] [--backing-volume <0–1>]' +
-    ' [--branding <branding.json>] [--style <preset.json>] [--presentation <preset.json>] [--backdrop <file>] [--no-loop]' +
+    ' [--branding <branding.json>] [--appearance <preset.json>] [--style <preset.json>] [--presentation <preset.json>] [--backdrop <file>] [--no-loop]' +
     videoFlags + ' [--package] [--approve-cloud]',
   'lyrics import': ' <file> [--mapping <mapping.json>]',
   'lyrics show': ' [<line>]',
@@ -111,12 +114,13 @@ const commands = {
   'settings desktop': ' [<key> [<value>]] [--default | --reset]',
   'fonts list': '',
   'fonts import': ' <file>',
-  'presets list': ' <lyrics|title|palette>',
-  'presets save': ' <lyrics|title|palette> <name> [--file <style.json>] [--update]',
-  'presets apply': ' <lyrics|title|palette> [<name-or-id>]',
-  'presets default': ' <lyrics|title|palette> [--preset <name-or-id> | --file <style.json> | --from-project | --reset]',
-  'presets import': ' <lyrics|title|palette> <file>',
-  'presets export': ' <lyrics|title|palette> <name-or-id> --output <file> [--no-font] [--force]',
+  'presets list': presetKind,
+  'presets save': presetKind + ' <name> [--file <style.json>] [--update]',
+  'presets apply': presetKind + ' [<name-or-id>]' + presetSections,
+  'presets default': presetKind + ' [--preset <name-or-id> | --file <style.json> | --from-project | --reset]',
+  'presets inspect': ' <file>',
+  'presets import': presetKind + ' <file>' + presetTransfer,
+  'presets export': presetKind + ' <name-or-id> --output <file>' + presetTransfer + ' [--force]',
   'recent list': '',
   'recent clear': '',
   'recovery list': '',
@@ -609,6 +613,7 @@ async function produceSong(args, settings) {
     acquire, separate, align, progress, renderPackage: options.package ? exportSongPackage : undefined,
     styleProject: async project => {
       const styled = await applyProjectVisuals(project, {
+        appearanceFile: optional('appearance') ?? branding.appearance,
         presentationFile: optional('presentation') ?? branding.presentation, styleFile: optional('style') ?? branding.style,
         ffmpegPath, fontDirectory: path.join(path.dirname(settingsFile(options)), 'preset-fonts'),
       });

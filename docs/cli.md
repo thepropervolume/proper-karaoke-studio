@@ -20,18 +20,18 @@ Give `song create` a song URL or local audio file and the exact artist and title
 - AI Sync uses the separated lead vocal when available and uses the original recording when there is no lead stem. Use `--align-source original` to align the original audio deliberately. Select an engine and language with `--engine` and `--language`.
 - Use `--timing keep` with LRC, Enhanced LRC, SRT, or KaraStudio lyrics JSON to use the file's existing timestamps. Supply the lyrics for the same recording and version.
 - The mix plays the instrumental and any backing vocals. The project retains the other stems with their gains set to zero. Set backing gain from 0 to 1 with `--backing-volume`. Use `stems edit` to adjust the saved mix for another export.
-- Add reusable `--style "style.json"` and `--presentation "presentation.json"` files, or choose a local `--backdrop "Stage Loop.mp4"`. Use `--resolution`, `--quality`, and `--lyric-offset-ms` for the video export.
+- Add a shared preset with `--appearance "Stage.json"`, separate settings with `--style "style.json"` or `--presentation "presentation.json"`, or a local `--backdrop "Stage Loop.mp4"`. Use `--resolution`, `--quality`, and `--lyric-offset-ms` for the video export.
 - Use `--lyrics-source`, `--album`, or `--lyrics-duration` to help ktools choose the recording. After local AI Sync checks for drift, remaining uncertain cues stay flagged in the project. Use `lyrics flags` to list them and `lyrics align --flagged` to retry them. Review the complete song before sharing it.
 
 The workflow uses FFmpeg and the selected separation tool. Set `--ffmpeg <executable>`, `--executable <separator>`, or `--yt-dlp <executable>` for tools outside PATH. Local AI Sync sets up its managed runtime as needed. For cloud separation or alignment, configure [provider credentials](#provider-credentials) and pass `--approve-cloud`. That flag approves each selected provider's upload and potential charges for the run.
 
 ### Produce a branded review package
 
-Create one branding JSON file that references the lyric style and presentation you want to reuse. Paths are relative to this file. Save a custom font with the lyric preset when exporting it, and set an enabled title card and your logo path in the presentation JSON. Explicit `--style`, `--presentation`, and `--backdrop` flags can override the corresponding branding paths for one run.
+Create one branding JSON file that references the shared appearance preset, any additional presentation settings, and the backdrop. Paths are relative to this file. Include custom fonts when exporting the preset. Enable the title card in the preset and set the logo path in the presentation JSON. The presentation and optional style files override specific settings from the shared preset. Explicit `--appearance`, `--style`, `--presentation`, and `--backdrop` flags can override the corresponding branding paths for one run.
 
 ```json
 {
-  "style": "tpv-lyrics.json",
+  "appearance": "tpv-stage.json",
   "presentation": "tpv-presentation.json",
   "backdrop": "assets/Stage Loop.mp4",
   "backgroundLoop": true
@@ -280,8 +280,6 @@ These commands use the desktop profile unless you specify `--profile <folder>` o
 
     karastudio-cli settings desktop alignmentEngine qwen
     karastudio-cli fonts import "Vocal.ttf"
-    karastudio-cli presets save lyrics "Blue Stage"
-    karastudio-cli presets apply lyrics "Blue Stage"
     karastudio-cli presets save palette Brand --file "Palette.json"
     karastudio-cli shortcuts set split-line Control+Enter
     karastudio-cli recent list
@@ -289,7 +287,20 @@ These commands use the desktop profile unless you specify `--profile <folder>` o
     karastudio-cli integrations list
     karastudio-cli integrations verify vultr
 
-Use `presets default` to inspect or change the saved defaults, `presets import` and `presets export` to transfer settings, and `recovery restore <id> --output <project-file>` to make an editable copy. A pending lyric draft is saved beside the recovered project as a separate text file. Use **Reload Shortcuts** in an open editor to pick up CLI shortcut edits.
+Use `recovery restore <id> --output <project-file>` to make an editable copy. A pending lyric draft is saved beside the recovered project as a separate text file. Use **Reload Shortcuts** in an open editor to pick up CLI shortcut edits.
+
+### Share lyric and title-screen appearance
+
+    karastudio-cli presets save appearance "Blue Stage" --project "Song.json.psj"
+    karastudio-cli presets apply appearance "Blue Stage" --project "Another Song.json.psj"
+    karastudio-cli presets default appearance --preset "Blue Stage"
+    karastudio-cli presets export appearance "Blue Stage" --output "Blue Stage.json"
+    karastudio-cli presets inspect "Blue Stage.json"
+    karastudio-cli presets import appearance "Blue Stage.json" --sections title
+
+The shared appearance preset includes lyric styling and title-screen styling with footer text. A song's custom title and subtitle stay with its project. Import and export include every available section and custom font by default. Set `--sections` to `lyrics`, `title`, or `lyrics,title` to choose sections. Use `--fonts` with the same values to choose custom fonts. On export, an omitted font is saved as a reference without its file. On import, an omitted font uses a fallback. `--no-font` omits all custom font files.
+
+You can apply selected sections with `presets apply appearance ... --sections lyrics`. A project keeps its settings for sections outside the selection. `presets inspect` lists the available sections and font references in an appearance file. Older lyric-only and title-only preset files are accepted. The `lyrics` and `title` kinds remain available for scripts that use just one section.
 
 ## Provider credentials
 

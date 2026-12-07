@@ -426,10 +426,50 @@ if (instanceLock) app.whenReady().then(() => {
   handleEditor('studio:list-appearance-presets', (_event, kind) => appearancePresets.list(kind));
   handleEditor('studio:save-appearance-default', (_event, input) => appearancePresets.saveDefault(input));
   handleEditor('studio:save-appearance-preset', (_event, input) => appearancePresets.save(input));
-  handleEditor('studio:import-appearance-preset', async (_event, kind) => {
+  async function chooseAppearancePreset() {
     const result = await fileDialogs.open({ title: 'Import Appearance Preset', properties: ['openFile'],
       filters: [{ name: 'KaraStudio Preset JSON', extensions: ['json'] }] });
-    return result.canceled || !result.filePaths[0] ? null : appearancePresets.import(kind, result.filePaths[0]);
+    return result.canceled ? undefined : result.filePaths[0];
+  }
+  handleEditor('studio:import-appearance-preset', async (_event, kind) => {
+    if (kind !== 'palette') throw new Error('Review the sections before importing an appearance preset.');
+    const file = await chooseAppearancePreset();
+    return file ? appearancePresets.import(kind, file) : null;
+  });
+  let pendingAppearanceImport;
+  handleEditor('studio:inspect-appearance-preset-import', async event => {
+    const pending = { frame: event.senderFrame, file: null };
+    pendingAppearanceImport = pending;
+    try {
+      const file = await chooseAppearancePreset();
+      if (!file || pendingAppearanceImport !== pending || !isEditorFrame(event)) return null;
+      const review = await appearancePresets.inspect('appearance', file);
+      if (pendingAppearanceImport !== pending || !isEditorFrame(event)) return null;
+      // Keep the picker-approved path in the main process for the selection step.
+      pending.file = file;
+      pending.revision = review.revision;
+      return review;
+    } finally {
+      if (!pending.file && pendingAppearanceImport === pending) pendingAppearanceImport = undefined;
+    }
+  });
+  handleEditor('studio:finish-appearance-preset-import', async (event, input) => {
+    const pending = pendingAppearanceImport;
+    if (!pending?.file || pending.frame !== event.senderFrame || input?.revision !== pending.revision) {
+      throw new Error('Choose an appearance preset file again.');
+    }
+    if (pending.saving) throw new Error('Wait for the current preset import to finish.');
+    pending.saving = true;
+    try {
+      const result = await appearancePresets.import('appearance', pending.file, input);
+      if (pendingAppearanceImport === pending) pendingAppearanceImport = undefined;
+      return result;
+    } finally {
+      pending.saving = false;
+    }
+  });
+  handleEditor('studio:cancel-appearance-preset-import', event => {
+    if (pendingAppearanceImport?.frame === event.senderFrame && !pendingAppearanceImport.saving) pendingAppearanceImport = undefined;
   });
   handleEditor('studio:export-appearance-preset', async (_event, input) => {
     const library = await appearancePresets.list(input.kind);
@@ -437,7 +477,8 @@ if (instanceLock) app.whenReady().then(() => {
     if (!preset) throw new Error('Choose a saved appearance preset.');
     const title = preset.name.replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '') || 'Appearance';
     const destination = await chooseSave(title + '.tpv-preset.json', 'KaraStudio Preset JSON', 'json');
-    return destination ? appearancePresets.export(input.kind, input.id, destination, input.includeFont) : null;
+    const selection = input.kind === 'appearance' ? { sections: input.sections, fonts: input.fonts } : input.includeFont;
+    return destination ? appearancePresets.export(input.kind, input.id, destination, selection) : null;
   });
   handleEditor('studio:list-lyric-fonts', () => fonts.list());
   handleEditor('studio:add-lyric-font', async () => {
@@ -607,9 +648,7 @@ if (instanceLock) app.whenReady().then(() => {
     const abort = () => controller.abort();
     event.sender.once('destroyed', abort);
     try {
-      const [{ defaultStyle: lyricStyle }, { defaultStyle: titleCard }] = await Promise.all([
-        appearancePresets.list('lyrics'), appearancePresets.list('title'),
-      ]);
+      const { defaultStyle: { lyrics: lyricStyle, title: titleCard } } = await appearancePresets.list('appearance');
       const result = await importSong({ url: input.url, parentDirectory: songImportDirectory,
         artist: input.artist, title: input.title, lyricStyle, videoPresentation: { titleCard }, ffmpegPath: preferences.get().ffmpegPath,
         signal: controller.signal, onProgress: message => {

@@ -132,3 +132,14 @@ test('CLI completion command passes through script and candidate output', () => 
   assert.equal(candidates.status, 0);
   assert.equal(candidates.stdout.trim(), 'align');
 });
+
+test('appearance transfers expose section choices in CLI help and completion', () => {
+  const result = run('presets', 'import', '--help');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /<appearance\|palette\|lyrics\|title>/);
+  assert.match(result.stdout, /all available sections and custom fonts by default/);
+  assert.equal(run('__complete', 'presets', 'save', '@cursor=app').stdout, 'appearance\n');
+  assert.equal(run('__complete', 'presets', 'export', 'appearance', 'Stage', '--sections', '@cursor=t').stdout, 'title\n');
+  assert.equal(run('__complete', 'presets', 'inspect', '@cursor=').stdout, '@file\n');
+  assert.equal(run('__complete', 'song', 'create', '--appearance', '@cursor=').stdout, '@file\n');
+});

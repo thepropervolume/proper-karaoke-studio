@@ -29,7 +29,7 @@ The workflow is available through `song create --package` and `export package`. 
 - Show the Studio Bouncing Ball and website link on the desktop splash, using the saved Day or Night appearance.
 - Save a bundled or custom lyric font, font size, leading, casing, colors, and two to six rows. Four rows are the default. Finished lines hold until halfway through the next sung line when the row is available. The preview and MP4 share lyric and bar timing. Authored CD+G uses the lyric timing with a format-specific layout and palette.
 - A moving lead-in cursor meets the first lyric at its sung onset, with 1.5 seconds of approach. Preview and MP4 add only the silent time needed to show it. Repeats after later lyric gaps are optional and default to gaps of at least four seconds.
-- Save defaults and reusable presets for lyric appearance and title cards. Export and import presets between computers, with optional inclusion of custom lyric fonts.
+- Save shared defaults and reusable presets for lyric appearance and title cards. Select the sections and custom fonts when exporting or importing, with all available options selected by default. Presets carry footer text and leave song title and subtitle text in the project.
 - Edit lyric appearance and video presentation beside the live preview with Save and Cancel. Retain each look's preset name and transfer separate brand palettes of up to 15 colors.
 - Format imported or pasted lyrics with adjustable minimum, target, and maximum line lengths. The formatter leaves timed cues available until the user rebuilds them. [Formatting guide](workspace.md)
 - Fetch and format a draft by artist and title through the installed ktools scripts. Preview the result before applying the draft. [Lyric workspace](workspace.md)

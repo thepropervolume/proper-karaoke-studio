@@ -86,11 +86,11 @@ function BarControls<Style extends LyricBarStyle>({ title, description, value, d
   </details>;
 }
 
-export function LyricAppearance({ value, change, close, save, backdrop, loop, changeLoop, chooseBackdrop, clearBackdrop, busy, onDefaultSaved, showHighlight = true }: {
+export function LyricAppearance({ value, change, close, save, backdrop, loop, changeLoop, chooseBackdrop, clearBackdrop, busy, presets, showHighlight = true }: {
   value: LyricStyle; change(next: LyricStyle): void; close(): void; save(): void;
   backdrop?: { path: string; url?: string; motion?: boolean };
   loop: boolean; changeLoop(value: boolean): void; chooseBackdrop(): void; clearBackdrop(): void; busy: boolean;
-  onDefaultSaved(value: LyricStyle): void; showHighlight?: boolean;
+  presets: ReactNode; showHighlight?: boolean;
 }) {
   const [fonts, setFonts] = useState<CustomLyricFont[]>([]);
   const [fontBusy, setFontBusy] = useState(false);
@@ -113,7 +113,7 @@ export function LyricAppearance({ value, change, close, save, backdrop, loop, ch
   }
   return <VisualSettingsPanel title="Lyric Appearance" busy={busy || fontBusy} onSave={save} onCancel={close}>
       <datalist id={swatches}>{[...new Set(brandPalette.colors)].map(color => <option key={color} value={color} />)}</datalist>
-      <AppearancePresetControls kind="lyrics" value={value} onChange={change} onDefaultSaved={onDefaultSaved} />
+      {presets}
       <div className="preferences-fields">
         <PreferenceField label="Font" hint="The selected font is used in both the singer preview and video exports." reset={() => change({ ...value, font: defaultLyricStyle.font })}>
           {id => <div className="row font-select"><select id={id} value={selected} onChange={event => {

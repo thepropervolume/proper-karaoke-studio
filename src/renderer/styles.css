@@ -580,6 +580,14 @@ option[data-model-ready="true"] { color: var(--muted); }
 .appearance-presets { display: grid; gap: 8px; }
 .appearance-presets .row { flex-wrap: wrap; }
 .appearance-presets select, .appearance-presets input[type="text"] { flex: 1; min-width: 150px; }
+.appearance-presets .preset-changed { color: var(--muted); font-style: italic; }
+.settings-card.preset-transfer { width: min(450px, calc(100vw - 24px)); }
+.preset-transfer::backdrop { background: #0009; }
+.preset-transfer > p { margin: 8px 0 16px; overflow-wrap: anywhere; }
+.preset-transfer-options { display: grid; gap: 9px; margin: 0 0 14px; padding: 9px 12px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.preset-transfer-options legend { padding: 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.preset-transfer-options .preset-font-option { padding-inline-start: 22px; margin-top: 5px; }
+.preset-transfer .preference-actions { padding: 0; }
 .font-select { align-items: stretch; }
 .font-select select { min-width: 0; flex: 1; }
 .font-select button { white-space: nowrap; }
