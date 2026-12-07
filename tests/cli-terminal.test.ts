@@ -1,9 +1,9 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { after, test } from 'node:test';
 import { buildSync } from 'esbuild';
 
@@ -107,6 +107,9 @@ test('CLI preserves output paths, supports scripted JSON and reports usable exit
   assert.equal(info.status, 0);
   assert.match(info.stdout, /"title":"Test Song"/);
   assert.equal(info.stderr, '');
+  const invalidOutput = run('project', 'info', '--output', join(work, 'report.json'));
+  assert.equal(invalidOutput.status, 2);
+  assert.match(invalidOutput.stderr, /--output/);
   const text = run('project', 'info', '--debug');
   assert.match(text.stdout, /Title  Test Song/);
   assert.match(text.stderr, /Running project info/);
@@ -122,6 +125,32 @@ test('CLI preserves output paths, supports scripted JSON and reports usable exit
   assert.equal(unknown.status, 2);
   assert.equal(JSON.parse(unknown.stderr).exitCode, 2);
   assert.equal(run('lyrics', 'word').status, 2);
+});
+
+test('song import treats --output as a folder with no format option', () => {
+  const parent = join(work, 'Music Library', 'Example Artist');
+  mkdirSync(parent, { recursive: true });
+  const sentinel = join(parent, 'Keep this recording.txt');
+  writeFileSync(sentinel, 'Keep my library\n');
+  const args = ['song', 'import', '--url', 'https://example.invalid/song.mp4', '--ffmpeg', join(work, 'missing-ffmpeg')];
+  const intoLibrary = run(...args, '--output', parent + sep);
+  assert.equal(intoLibrary.status, 1);
+  assert.match(intoLibrary.stderr, /^KaraStudio: Could not start FFmpeg/);
+  const intoNewFolder = run(...args, '--output-dir', join(parent, 'New Song'), '--json');
+  assert.equal(intoNewFolder.status, 1);
+  assert.match(JSON.parse(intoNewFolder.stderr).error, /Could not start FFmpeg/);
+  assert.deepEqual(readdirSync(parent), ['Keep this recording.txt']);
+  assert.equal(readFileSync(sentinel, 'utf8'), 'Keep my library\n');
+
+  for (const options of [[], ['--output', parent, '--output-dir', join(parent, 'New Song')]]) {
+    const rejected = run(...args, ...options);
+    assert.equal(rejected.status, 2);
+    assert.match(rejected.stderr, /--output .*--output-dir/);
+  }
+  const help = run('song', 'import', '--help');
+  assert.match(help.stdout, /--output <existing-directory>.*--output-dir <new-directory>/);
+  assert.doesNotMatch(help.stdout, /--output <mode>/);
+  assert.equal(run('__complete', 'song', 'import', '--output', '@cursor=').stdout, '@file\n');
 });
 
 test('CLI completion command passes through script and candidate output', () => {

@@ -34,7 +34,7 @@ const examples = {
   'project copy': 'project copy --project "Song.json.psj" --output "Alternate.json.psj"',
   'project relink': 'project relink stem:1 "Stem.wav"',
   'song create': 'song create --audio "Song.wav" --lyrics "Song.txt" --artist "Artist" --title "Song" --output-dir "Song-karaoke"',
-  'song import': 'song import --url "https://example.com/recording.mp4" --output-dir "Song Project"',
+  'song import': 'song import --url "https://example.com/recording.mp4" --output "Music Library"',
   'audio process': 'audio process --audio "Song.wav" --output "stems"',
   'audio download': 'audio download --url "https://example.com/recording.mp4" --output "Song.wav"',
   'audio models': 'audio models --adapter demucs',
@@ -188,6 +188,8 @@ export function commandHelp({ commandName, productName, version, commands, stand
     const tools = ['song import', 'song create', 'audio download', 'audio process'].includes(target)
       ? ['', 'Use KARASTUDIO_YT_DLP or --yt-dlp to choose a different downloader.',
         'Install FFmpeg on PATH or set --ffmpeg to its executable.'] : [];
+    if (target === 'song import') tools.push('', 'Use --output to create a song folder inside an existing directory.',
+      'Use --output-dir to name the new song folder yourself.');
     return [commandsByGroup[target.split(' ')[0]], '', 'Usage:', '  ' + usage(commandName, target, commands[target], standaloneCommands),
       '', ...globals, ...project, ...output, ...tools, ...presetHelp(target), ...credentialHelp(target), '', 'Example:', '  ' + commandName + ' ' + (examples[target] ?? target)].join('\n');
   }
@@ -205,7 +207,8 @@ export function commandHelp({ commandName, productName, version, commands, stand
 export function outputFormat(options, hasFileOutput) {
   const mode = options.format ?? (!hasFileOutput ? options.output : undefined);
   if (mode !== undefined && mode !== 'text' && mode !== 'json') {
-    throw Object.assign(new Error('Choose text or json for --format.'), { exitCode: 2 });
+    const flag = options.format === undefined ? '--output' : '--format';
+    throw Object.assign(new Error('Choose text or json for ' + flag + '.'), { exitCode: 2 });
   }
   if (options.json && mode && mode !== 'json') {
     throw Object.assign(new Error('Use --json or --format text.'), { exitCode: 2 });

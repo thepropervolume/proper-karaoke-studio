@@ -1,5 +1,9 @@
 # What’s New in KaraStudio
 
+## 0.26.1
+
+- Use `karastudio-cli song import --output` to import a recording into a new subfolder of an existing library directory. The command prints the WAV and project paths as text by default.
+
 ## 0.26.0
 
 - Use one preset library from Lyric Appearance or Video Presentation. Save lyric and title-screen styles together, including footer text. Each song keeps its own title and subtitle text.

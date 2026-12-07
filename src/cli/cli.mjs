@@ -71,7 +71,8 @@ const commands = {
   'models download': ' <model>',
   'audio process': audioSourceFlags + ' --output <directory> [--artist <artist>] [--title <title>]' + separationFlags + ' [--approve-cloud]',
   'audio download': ' --url <url> --output <file.wav> [--yt-dlp <exe>] [--ffmpeg <exe>] [--force]',
-  'song import': ' --url <url> --output-dir <new-directory> [--artist <artist>] [--title <title>] [--yt-dlp <exe>] [--ffmpeg <exe>]',
+  'song import': ' --url <url> (--output <existing-directory> | --output-dir <new-directory>)' +
+    ' [--artist <artist>] [--title <title>] [--yt-dlp <exe>] [--ffmpeg <exe>]',
   'song create': audioSourceFlags + ' --artist <artist> --title <title> --output-dir <new-directory>' +
     ' [--lyrics <file> | --lyrics-source <source>] [--album <album>] [--lyrics-duration <seconds>] [--ktools-home <directory>] [--lyrics-python <exe>]' +
     separationFlags + alignmentFlags + ' [--timing <align|keep>] [--align-source <lead|original>] [--backing-volume <0–1>]' +
@@ -554,15 +555,21 @@ async function downloadAudio(args, settings) {
 async function importSong(args, settings) {
   positionals(args, 0);
   const { options } = args;
-  if (options.project !== undefined) usage('song import makes a new project inside --output-dir.');
+  if (options.project !== undefined) usage('song import creates an editable project in the imported song folder.');
   const url = requiredOption(options, 'url');
   try { songSource.validateSongUrl(url); }
   catch (error) { usage(error.message); }
+  const existingFolder = options.output !== undefined;
+  const newFolder = options['output-dir'] !== undefined;
+  if (existingFolder === newFolder) usage('Choose either --output for an existing folder or --output-dir for a new song folder.');
+  const destination = existingFolder
+    ? { parentDirectory: requiredOption(options, 'output') }
+    : { directory: requiredOption(options, 'output-dir') };
   const controller = new AbortController();
   const cancel = () => controller.abort();
   process.on('SIGINT', cancel);
   try {
-    return await songImport.importSong({ url, directory: requiredOption(options, 'output-dir'), title: options.title, artist: options.artist,
+    return await songImport.importSong({ url, ...destination, title: options.title, artist: options.artist,
       ffmpegPath: options.ffmpeg || settings.ffmpegPath, signal: controller.signal,
       ytDlpPath: options['yt-dlp'] === undefined ? undefined : requiredOption(options, 'yt-dlp'),
       onProgress: args.reportProgress ? message => console.error(diagnosticText(message)) : undefined });

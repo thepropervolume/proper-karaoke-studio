@@ -52,9 +52,9 @@ The manifest marks each successful export as `needs-review`. Review and upload a
 
 Use a link to one HTTP(S) recording supported by yt-dlp. Quote links that contain shell characters such as `&`.
 
-    karastudio-cli song import --url "https://example.com/recording.mp4" --output-dir "Song Project"
+    karastudio-cli song import --url "https://example.com/recording.mp4" --output "Music Library"
 
-KaraStudio writes `Artist - Song Title.wav` and `song.json.psj` in a new directory. An existing folder is protected. The project holds the original recording as a playable audio stem. Use `--artist` and `--title` to override the recording metadata. If only the title is available, KaraStudio uses `Song Title.wav`. Open the result with `karastudio-cli project open --project "Song Project/song.json.psj"`.
+Use `--output` with an existing directory such as an artist's folder. KaraStudio creates a separate song folder inside it. To name the new folder yourself, use `--output-dir "Song Project"`. KaraStudio writes `Artist - Song Title.wav` and `song.json.psj` together. The project holds the original recording as a playable audio stem. Use `--artist` and `--title` to override the recording metadata. If only the title is available, KaraStudio uses `Song Title.wav`. The command prints the saved paths as text by default. Use `karastudio-cli project open --project` with the reported project path to open it.
 
 Installed builds include yt-dlp and use the app's Node runtime for website challenges. For a different build, use `--yt-dlp <executable>` or set `KARASTUDIO_YT_DLP`. Source checkouts can also use `yt-dlp` on PATH. FFmpeg is used to prepare the WAV. Put it on PATH or select it with `--ffmpeg <executable>` or the `ffmpegPath` setting. [yt-dlp's JavaScript runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS)
 
@@ -232,7 +232,7 @@ Supply `--album` or `--duration` to help distinguish versions. ktools chooses th
 
 Run `karastudio-cli --help` for command groups, `karastudio-cli lyrics --help` for the group, and `karastudio-cli lyrics align --help` for usage and examples.
 
-Results go to stdout as readable text by default. Existing scripts that parse JSON should add `--json` (equivalent to `--format json` or `-F json`). Commands without an output-file option also accept `--output json`. On file-producing commands, `--output` still names the destination.
+Results go to stdout as readable text by default. Existing scripts that parse JSON should add `--json` (equivalent to `--format json` or `-F json`). When a command documents `--output` as a destination, pass a path. Commands that use `--output` as a format alias describe it in their help.
 
     karastudio-cli --version --json
     karastudio-cli project info --project "Song.json.psj" -F json

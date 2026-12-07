@@ -18,10 +18,15 @@ checks a provider connection.
 .SH SOURCE RECORDINGS
 .B song import
 accepts an HTTP or HTTPS recording URL with
-.B \-\-url
-and a new directory with
+.BR \-\-url .
+Use
+.B \-\-output
+to create a song folder inside an existing directory, or name the new folder with
 .BR \-\-output-dir .
 It saves Artist \- Song Title.wav and song.json.psj together.
+The command prints the saved paths as text by default. Use
+.B \-\-json
+for machine-readable output.
 .B \-\-artist
 and
 .B \-\-title
