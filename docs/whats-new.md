@@ -1,5 +1,12 @@
 # What’s New in KaraStudio
 
+## 0.25.0
+
+- Import a supported recording URL from File, Audio Stems, or `karastudio-cli song import`. KaraStudio opens an editable project saved beside its source WAV.
+- Use the yt-dlp build included with the installer. Set `KARASTUDIO_YT_DLP` or pass `--yt-dlp` to choose your own executable.
+- Open the saved source project if lyric lookup or stem separation fails during `song create`.
+- Studio detects supported provider credentials from the user profile and environment. See the exact names in CLI help or `man karastudio-cli` on Debian.
+
 ## 0.24.0
 
 - Run `song create --package` to make a local MP4, paired CD+G/MP3 ZIP, Enhanced LRC, and title thumbnail. Pass `--branding` to reuse your visual settings and assets.

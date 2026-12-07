@@ -1,6 +1,6 @@
 {
   "name": "proper-karaoke-studio",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "private": true,
   "license": "MPL-2.0",
   "type": "module",
@@ -30,6 +30,7 @@
   "build": {
     "appId": "com.thepropervolume.karaokestudio",
     "productName": "KaraStudio",
+    "afterPack": "./scripts/package-ytdlp.mjs",
     "fileAssociations": [
       {
         "ext": "psj",
@@ -122,7 +123,8 @@
       "fpm": [
         "scripts/linux/karastudio-cli=/usr/bin/karastudio-cli",
         "scripts/linux/karastudio-cli=/usr/bin/tpv-karastudio",
-        "scripts/linux/karastudio-cli=/usr/bin/tpv-karaoke-studio"
+        "scripts/linux/karastudio-cli=/usr/bin/tpv-karaoke-studio",
+        "docs/karastudio-cli.1=/usr/share/man/man1/karastudio-cli.1"
       ]
     },
     "mac": {

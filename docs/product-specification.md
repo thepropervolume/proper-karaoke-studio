@@ -13,9 +13,9 @@ KaraStudio is a desktop authoring tool for creating karaoke tracks from audio st
 5. Render the branded MP4, a JPEG from the composed title screen, a CD+G/MP3 ZIP, and Enhanced LRC. The CD+G graphics, paired MP3, and Enhanced LRC use the same song clock. The MP4 also carries the presentation timing for titles and animation. Keep a review manifest with the outputs and flagged cues.
 6. Review the recording version, audible backing mix, cue accuracy, and title layout. Revise the project and regenerate the package without repeating the download or separation. Publication to YouTube requires a separate human action.
 
-The workflow is available through `song create --package` and `export package`. Work still needed for the URL-only workflow includes identifying the song and distinguishing covers, live takes, and album versions from video metadata. The brand file groups presentation assets. A complete production profile would also retain the separator and model, alignment engine, lyric source, output quality, and naming. Backing-vocal behavior and timing quality need verification on representative recordings before choosing defaults. A resumable job can later retain the source and completed stages across early failures.
+The workflow is available through `song create --package` and `export package`. Use **File → Import Song from URL** or `song import` to download a recording as a WAV and start an editable `.json.psj` without running production. Imports use structured track metadata when available and allow edits. The production command checkpoints the project after acquiring audio, after lyric lookup, and after separation. Picking the right version for fully automatic production and resuming a production job in one command remain separate work. A complete production profile would retain the separator and model, alignment engine, lyric source, output quality, naming, and branding.
 
-## Prototype 0.24.0
+## Prototype 0.25.0
 
 ### Implemented
 

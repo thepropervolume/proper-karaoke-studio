@@ -1,0 +1,73 @@
+.TH KARASTUDIO-CLI 1
+.SH NAME
+karastudio-cli \- create, synchronize, and export karaoke projects
+.SH SYNOPSIS
+.B karastudio-cli
+.I group command
+.RI [ options ]
+.br
+.B karastudio-cli
+.I group command
+.B \-\-help
+.SH DESCRIPTION
+Use command help for the available project, audio, lyric, export, and profile actions.
+.B integrations list
+reports credential presence.
+.B integrations verify
+checks a provider connection.
+.SH SOURCE RECORDINGS
+.B song import
+accepts an HTTP or HTTPS recording URL with
+.B \-\-url
+and a new directory with
+.BR \-\-output-dir .
+It saves source.wav and song.json.psj together.
+.B \-\-artist
+and
+.B \-\-title
+override the source metadata.
+.B \-\-yt-dlp
+or
+.B KARASTUDIO_YT_DLP
+override the bundled downloader. A source build can use yt-dlp on PATH.
+FFmpeg is required to prepare the audio. Select it with
+.B \-\-ffmpeg
+or the ffmpegPath setting.
+.SH PROVIDER CREDENTIALS
+The CLI checks for a complete environment credential and then a one-line credential file in
+.BR ~/.config/tpv-ktools/ .
+An absolute
+.B XDG_CONFIG_HOME
+adds its
+.B tpv-ktools
+directory ahead of that fallback.
+.B KARASTUDIO_CREDENTIALS_DIR
+selects an absolute credential directory explicitly.
+Keep credential files private to your account, such as mode 0600 on Unix.
+.TP
+.BR DANGO_APP_KEY " and " DANGO_APP_SECRET
+Dango AI. Set both variables or save app-key:app-secret in
+.BR dango.credentials .
+.TP
+.B MVSEP_API_KEY
+MVSEP. Save the API key in
+.BR mvsep.credentials .
+.TP
+.B GAUDIO_API_KEY
+Gaudio. Save the API key in
+.BR gaudio.credentials .
+.TP
+.B VULTR_INFERENCE_API_KEY
+Vultr. Save the API key or id:api-key in
+.BR vultr.inference.credentials .
+.TP
+.B AUDIOSHAKE_API_KEY
+AudioShake. Save the API key in
+.BR audioshake.credentials .
+.TP
+.BR GENIUS_ACCESS_TOKEN " or " APIKEY_GENIUSLYRICS_ACCESSTOKEN
+Genius via ktools. Save the access token in
+.BR genius.credentials .
+.PP
+Cloud separation and lyric alignment still require
+.BR \-\-approve-cloud .

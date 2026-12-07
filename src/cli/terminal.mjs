@@ -1,9 +1,10 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import { stripVTControlCharacters } from 'node:util';
+import credentialsStore from '../main/provider-credentials.cjs';
 
 const commandsByGroup = {
   project: 'Create, open, inspect, and style karaoke projects.',
-  song: 'Create a karaoke project, video, and review package from a recording.',
+  song: 'Import a recording into a KaraStudio project or build a karaoke review package.',
   audio: 'Download source audio or separate it into stems.',
   stems: 'Inspect, edit, and separate the tracks that make up a project.',
   lyrics: 'Fetch, format, edit, shift, and synchronize lyrics.',
@@ -33,6 +34,7 @@ const examples = {
   'project copy': 'project copy --project "Song.json.psj" --output "Alternate.json.psj"',
   'project relink': 'project relink stem:1 "Stem.wav"',
   'song create': 'song create --audio "Song.wav" --lyrics "Song.txt" --artist "Artist" --title "Song" --output-dir "Song-karaoke"',
+  'song import': 'song import --url "https://example.com/recording.mp4" --output-dir "Song Project"',
   'audio process': 'audio process --audio "Song.wav" --output "stems"',
   'audio download': 'audio download --url "https://example.com/recording.mp4" --output "Song.wav"',
   'audio models': 'audio models --adapter demucs',
@@ -103,6 +105,37 @@ export const globalOptions = {
 
 export const hasFileOutput = syntax => /--output(?=[ =]|$)/.test(syntax);
 
+const separationCredentials = ['dango-ai', 'mvsep', 'gaudio'];
+const alignmentCredentials = ['vultr', 'audioshake'];
+const credentialHelpTargets = {
+  audio: separationCredentials,
+  'audio process': separationCredentials,
+  stems: separationCredentials,
+  'stems separate': separationCredentials,
+  lyrics: [...alignmentCredentials, 'genius'],
+  'lyrics align': alignmentCredentials,
+  'lyrics download': ['genius'],
+  song: Object.keys(credentialsStore.credentialProviders),
+  'song create': Object.keys(credentialsStore.credentialProviders),
+  integrations: [...separationCredentials, ...alignmentCredentials],
+  'integrations list': [...separationCredentials, ...alignmentCredentials],
+  'integrations verify': [...separationCredentials, ...alignmentCredentials],
+};
+
+function credentialHelp(target) {
+  const ids = target ? credentialHelpTargets[target] : Object.keys(credentialsStore.credentialProviders);
+  if (!ids) return [];
+  return ['', 'Provider credentials',
+    '  Set environment variables or use a one-line file in ~/.config/tpv-ktools.',
+    '  $XDG_CONFIG_HOME/tpv-ktools takes precedence when set to an absolute path.',
+    '  KARASTUDIO_CREDENTIALS_DIR selects a different credential directory.',
+    ...ids.map(id => {
+      const { name, variables, file, format, aliases } = credentialsStore.credentialProviders[id];
+      return `  ${name}  ${variables.join(aliases ? ' or ' : ' + ')}  |  ${file} (${format})`;
+    }),
+  ];
+}
+
 function usage(commandName, command, syntax, standaloneCommands) {
   const project = standaloneCommands.has(command) ? '' : ' [--project <file>]';
   return commandName + ' ' + command + syntax + project + ' [--settings <file>] [options]';
@@ -133,18 +166,21 @@ export function commandHelp({ commandName, productName, version, commands, stand
   if (Object.hasOwn(commands, target)) {
     const project = standaloneCommands.has(target) ? [] : ['      --project <file>   Use this project file. [default: studio.json.psj]'];
     const output = hasFileOutput(commands[target]) ? [] : ['      --output <mode>    Alias for --format.'];
+    const tools = ['song import', 'song create', 'audio download', 'audio process'].includes(target)
+      ? ['', 'Use KARASTUDIO_YT_DLP or --yt-dlp to choose a different downloader.',
+        'Install FFmpeg on PATH or set --ffmpeg to its executable.'] : [];
     return [commandsByGroup[target.split(' ')[0]], '', 'Usage:', '  ' + usage(commandName, target, commands[target], standaloneCommands),
-      '', ...globals, ...project, ...output, '', 'Example:', '  ' + commandName + ' ' + (examples[target] ?? target)].join('\n');
+      '', ...globals, ...project, ...output, ...tools, ...credentialHelp(target), '', 'Example:', '  ' + commandName + ' ' + (examples[target] ?? target)].join('\n');
   }
   if (target) {
     const members = Object.entries(commands).filter(([name]) => name.startsWith(target + ' '));
     return [commandsByGroup[target], '', 'Usage:', ...members.map(([name, syntax]) => '  ' + usage(commandName, name, syntax, standaloneCommands)),
-      '', ...globals, '', 'Examples:', ...members.filter(([name]) => examples[name]).slice(0, 3).map(([name]) => '  ' + commandName + ' ' + examples[name])].join('\n');
+      '', ...globals, ...credentialHelp(target), '', 'Examples:', ...members.filter(([name]) => examples[name]).slice(0, 3).map(([name]) => '  ' + commandName + ' ' + examples[name])].join('\n');
   }
   const groups = [...new Set(Object.keys(commands).map(name => name.split(' ')[0]))];
   return [productName + ' ' + version, '', 'Usage:', '  ' + commandName + ' <group> <command> [options]',
     '  ' + commandName + ' <group> --help', '', 'Groups:', ...groups.map(group => '  ' + group.padEnd(15) + commandsByGroup[group]),
-    '', ...globals, '', 'Example:', '  ' + commandName + ' ' + examples['song create']].join('\n');
+    '', ...globals, ...credentialHelp(), '', 'Example:', '  ' + commandName + ' ' + examples['song create']].join('\n');
 }
 
 export function outputFormat(options, hasFileOutput) {
@@ -195,6 +231,7 @@ export function errorStatus(error) {
   if (code === 'configuration' || code === 'trust') return 78;
   if (code === 'network') return 75;
   if (code === 'EACCES' || code === 'EPERM') return 77;
+  if (code === 'ABORT_ERR') return 130;
   if (['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND'].includes(code)) return 69;
   if (['EAGAIN', 'ETIMEDOUT', 'ECONNRESET'].includes(code)) return 75;
   if (code === 'EEXIST' || code === 'ENOSPC') return 73;

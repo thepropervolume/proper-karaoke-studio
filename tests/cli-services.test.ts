@@ -15,7 +15,7 @@ async function scratch(t: TestContext) {
 
 test('CLI integration metadata uses the desktop catalog and reports credentials by presence', async t => {
   const directory = await scratch(t);
-  const env = { MVSEP_API_KEY: 'credential-value-do-not-display' };
+  const env = { MVSEP_API_KEY: 'credential-value-do-not-display', KARASTUDIO_CREDENTIALS_DIR: directory };
   const run = (action: string, positional: string[] = [], options = {}) =>
     integrationCommand(action, { positional, options: { profile: directory, ...options } }, { env });
   const initial = await run('list');
@@ -51,11 +51,28 @@ test('CLI verifies environment credentials through the connection check and keep
     assert.equal(request.method, 'GET');
     return Response.json({ usage: true, private: 'sample-inference-key' });
   };
-  await assert.rejects(integrationCommand('verify', args, { env: {}, fetchImpl: mockFetch }), /VULTR_INFERENCE_API_KEY/);
+  await assert.rejects(integrationCommand('verify', args, { env: {}, home: join(tmpdir(), 'karastudio-no-test-profile'), fetchImpl: mockFetch }), /VULTR_INFERENCE_API_KEY/);
   assert.deepEqual(fetches, []);
   assert.deepEqual(await integrationCommand('verify', args, { env: { VULTR_INFERENCE_API_KEY: 'sample-inference-key' }, fetchImpl: mockFetch }),
     { id: 'vultr', connected: true });
   assert.deepEqual(fetches, ['https://api.vultrinference.com/v1/usage']);
+});
+
+test('CLI verifies Vultr with the detected profile key and never includes its value in status', async t => {
+  const directory = await scratch(t);
+  const env = { KARASTUDIO_CREDENTIALS_DIR: directory };
+  const options = { profile: directory };
+  await writeFile(join(directory, 'vultr.inference.credentials'), 'instance-123:private-profile-key');
+  const status = await integrationCommand('list', { positional: [], options }, { env });
+  const entry = status.integrations.find(item => item.id === 'vultr');
+  assert.equal(entry.profileCredentialPresent, true);
+  assert.equal(entry.environmentConfigured, false);
+  assert.doesNotMatch(JSON.stringify(status), /private-profile-key|instance-123/);
+  const result = await integrationCommand('verify', { positional: ['vultr'], options }, { env, fetchImpl: async (_url, request) => {
+    assert.equal(new Headers(request.headers).get('Authorization'), 'Bearer private-profile-key');
+    return Response.json({ usage: true });
+  } });
+  assert.deepEqual(result, { id: 'vultr', connected: true });
 });
 
 test('CLI publishes the signed package selected by its extension only after verifying it', async t => {

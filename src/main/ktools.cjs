@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const { MAXIMUM_LYRIC_TEXT_BYTES, validateLyricFormatOptions } = require('../domain/lyric-format.ts');
+const { providerCredential } = require('./provider-credentials.cjs');
 
 const runFile = promisify(execFile);
 const sources = new Set(['all', 'lrclib', 'liblrc', 'genius']);
@@ -35,9 +36,9 @@ function requireText(value, label) {
   return value.trim();
 }
 
-function readManifest(stdout) {
+function readManifest(stdout, redact) {
   try {
-    return JSON.parse(stdout);
+    return JSON.parse(stdout, (_name, value) => typeof value === 'string' && redact ? redact(value) : value);
   } catch {
     return null;
   }
@@ -70,23 +71,32 @@ async function downloadLyrics({ artist, title, album, duration, source = 'all', 
   if (noFormat) args.push('--no-format');
   if (force) args.push('--force');
 
+  const options = toolOptions(signal, 120_000, 2 * 1024 * 1024);
+  const genius = source === 'genius' || source === 'all'
+    ? await providerCredential('genius', { optional: true }).catch(error => {
+      // The optional Genius source must not prevent an uncredentialed LRCLIB lookup.
+      if (source === 'genius') throw error;
+      return null;
+    }) : null;
+  if (genius) options.env.GENIUS_ACCESS_TOKEN = genius.value;
+  const redact = output => genius ? output.replaceAll(genius.value, '[redacted]') : output;
   let stdout;
   try {
-    ({ stdout } = await runFile(executable, args, toolOptions(signal, 120_000, 2 * 1024 * 1024)));
+    ({ stdout } = await runFile(executable, args, options));
   } catch (cause) {
     if (signal?.aborted) throw cause;
     if (cause.code === 'ENOENT') throw new Error('Could not start Python for ktools. Install Python 3.9+ or set TPV_KTOOLS_PYTHON to its executable.');
     if (cause.killed) throw new Error('The lyrics lookup timed out. Try again or select a single lyric source.');
-    const failure = readManifest(cause.stdout);
+    const failure = readManifest(cause.stdout, redact);
     if (failure?.success === false && Array.isArray(failure.errors)) {
       throw new Error(failure.errors.filter(item => typeof item === 'string').join('; ') || 'The lyrics lookup failed.');
     }
-    const stderr = typeof cause.stderr === 'string' ? cause.stderr.trim().slice(-1600) : '';
+    const stderr = typeof cause.stderr === 'string' ? redact(cause.stderr).trim().slice(-1600) : '';
     throw new Error(stderr || `The ktools lyrics lookup failed (${cause.code || 'unknown error'}).`);
   }
 
   // Keep the provider's selection metadata and warnings intact for the editor and automation.
-  const result = readManifest(stdout);
+  const result = readManifest(stdout, redact);
   if (result?.success !== true || typeof result.plain_file !== 'string' || typeof result.manifest_file !== 'string') {
     throw new Error('The ktools lyrics command returned an invalid manifest.');
   }

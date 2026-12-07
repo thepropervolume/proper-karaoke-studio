@@ -14,6 +14,8 @@ English syllable suggestions use the ISC-licensed [Hyphen library](https://githu
 
 SVG logo conversion uses the MPL 2.0 [resvg-wasm 2.6.2 release](assets/licenses/resvg-wasm-NOTICE). Desktop packages include its notice and corresponding source link.
 
+Desktop packages include the upstream yt-dlp 2026.12.06 standalone executable as a separate process in `resources/media-tools/`. The yt-dlp code is under the Unlicense. The upstream PyInstaller executable includes GPL-licensed components and is distributed under GPLv3+. The complete upstream notices and component source links are in `resources/licenses/yt-dlp/`. The matching [source archive](https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.tar.gz), [standalone build workflow](https://github.com/yt-dlp/yt-dlp/blob/2026.12.06/.github/workflows/build.yml), and [pinned build dependencies](https://github.com/yt-dlp/yt-dlp/tree/2026.12.06/bundle/requirements) are available from the upstream release. The package build checks the executable against the upstream release's pinned SHA-256 and size.
+
 TPV names, logos, and branded artwork are handled under the [branding terms](TRADEMARKS.md). The software license grants no redistribution rights to user-supplied recordings, lyrics, externally installed model weights, or provider materials.
 
 When distributing an executable built from MPL-covered code, make its corresponding covered source available to recipients and explain how to get it. Keep each release tied to its exact source revision.

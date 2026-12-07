@@ -32,6 +32,8 @@ Use Node.js 24 and the native operating system for each package. Use the same cl
 
 Run `npm ci` and `npm test` in the Studio checkout, then build the platform's packages in `release/`.
 
+Packaging downloads the native yt-dlp executable from a pinned upstream release. The build verifies the length and SHA-256 of the executable and its license notices, then places them in the desktop resources. Subsequent packages can reuse the verified files in `dist-electron/tool-cache/`. The regular development build requires no yt-dlp download.
+
 | Platform | Build command | Packages |
 | --- | --- | --- |
 | Windows x64 | `npm run package:win -- --x64 --publish never` | NSIS setup EXE and portable ZIP |

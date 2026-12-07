@@ -83,6 +83,15 @@ test('song creation aligns on the lead, retains the stems, and saves an exportab
     ...dependencies, align: { ...dependencies.align, run: async () => { throw new Error('Sync failed'); } },
   }), /Sync failed.*project is saved.*lyrics align/);
   assert.equal((await loadProject(join(failedSync, 'song.json.psj'))).stems.length, 4);
+
+  const failedLookup = join(root, 'lookup failed');
+  await assert.rejects(createSong({ ...request, lyricFile: undefined, directory: failedLookup }, {
+    ...dependencies, getLyrics: async () => { throw new Error('Lookup unavailable'); },
+  }), /Lookup unavailable.*project is saved/);
+  const recovered = await loadProject(join(failedLookup, 'song.json.psj'));
+  assert.equal(recovered.stems[0].path, join(failedLookup, 'source.wav'));
+  assert.equal(recovered.stems[0].name, 'Original Recording');
+  assert.equal(recovered.lyrics.length, 0);
 });
 
 test('a branded song job assembles a review package and can rerender it from the saved project', { skip: !hasFfmpeg, timeout: 60_000 }, async t => {

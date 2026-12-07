@@ -23,6 +23,7 @@ const paths = {
   microphone: <><rect x="9" y="2.5" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" /></>,
   history: <><path d="M4 5v5h5" /><path d="M4 10a8 8 0 1 1 0 5m8-7v5h4" /></>,
   file: <><path d="M6 2h8l4 4v16H6zM14 2v5h4M12 11v7M8.5 14.5h7" /></>,
+  link: <path d="m10 13 4-4m-6.5 3.5-2 2a3.5 3.5 0 1 0 5 5l3-3a3.5 3.5 0 0 0 0-5m3 0 2-2a3.5 3.5 0 1 0-5-5l-3 3a3.5 3.5 0 0 0 0 5" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   volume: <><path d="M3 9h4l5-4v14l-5-4H3zM15 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" /></>,
 } satisfies Record<string, ReactNode>;

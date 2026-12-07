@@ -79,6 +79,15 @@ contextBridge.exposeInMainWorld('studio', {
   readCdg: filePath => ipcRenderer.invoke('studio:read-cdg', filePath),
   exportCdg: input => ipcRenderer.invoke('studio:export-cdg', input),
   chooseAudioFiles: () => ipcRenderer.invoke('studio:choose-audio'),
+  chooseSongImportFolder: () => ipcRenderer.invoke('studio:choose-song-import-folder'),
+  importSongFromUrl: input => ipcRenderer.invoke('studio:import-song-url', input),
+  openImportedSong: file => ipcRenderer.invoke('studio:open-imported-song', file),
+  cancelSongImport: job => ipcRenderer.invoke('studio:cancel-song-import', job),
+  onSongImportProgress: listener => {
+    const onProgress = (_event, progress) => listener(progress);
+    ipcRenderer.on('studio:song-import-progress', onProgress);
+    return () => ipcRenderer.removeListener('studio:song-import-progress', onProgress);
+  },
   chooseLyricFile: mode => ipcRenderer.invoke('studio:choose-lyrics', mode),
   armVoiceRecording: () => ipcRenderer.invoke('studio:arm-voice-recording'),
   disarmVoiceRecording: () => ipcRenderer.invoke('studio:disarm-voice-recording'),

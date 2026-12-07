@@ -10,6 +10,10 @@ const { downloadLyrics, lookupLyricDraft } = createRequire(import.meta.url)('../
 async function stubKtools(context: TestContext, contents: string) {
   const ktoolsHome = await mkdtemp(join(tmpdir(), 'Studio ktools test '));
   context.after(() => rm(ktoolsHome, { recursive: true, force: true }));
+  const excluded = new Set(['GENIUS_ACCESS_TOKEN', 'APIKEY_GENIUSLYRICS_ACCESSTOKEN']);
+  const env = Object.fromEntries(Object.keys(process.env).filter(name => !excluded.has(name.toUpperCase()))
+    .map(name => [name, process.env[name]]));
+  context.mock.property(process, 'env', { ...env, KARASTUDIO_CREDENTIALS_DIR: ktoolsHome });
   await mkdir(join(ktoolsHome, 'python'));
   // Use Node as the child interpreter so this test exercises the CLI contract without a Python install.
   await writeFile(join(ktoolsHome, 'python', 'tpv_karaoke_lyrics.py'), contents);
@@ -32,6 +36,20 @@ test('passes literal lyric lookup arguments and keeps selection details', async 
   ]);
   assert.equal(result.metadata.selection.text_version_count, 2);
   assert.deepEqual(result.warnings, ['Multiple versions matched.']);
+});
+
+test('passes the Genius profile token to ktools through its environment and redacts echoed diagnostics', async context => {
+  const stub = await stubKtools(context, `
+    const token = process.env.GENIUS_ACCESS_TOKEN;
+    if (token !== 'private-fixture-token' || process.argv.join(' ').includes(token)) process.exit(2);
+    console.log(JSON.stringify({ success: false, errors: ['Rejected ' + token] }));
+    process.exit(1);
+  `);
+  await writeFile(join(stub.ktoolsHome, 'genius.credentials'), 'private-fixture-token');
+  await assert.rejects(downloadLyrics({ ...stub, artist: 'Artist', title: 'Song', source: 'genius' }), error => {
+    assert.match(String(error), /Rejected \[redacted\]/);
+    return !String(error).includes('private-fixture-token');
+  });
 });
 
 test('reports the ktools error from a failed lookup', async context => {

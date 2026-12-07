@@ -6,6 +6,7 @@ import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-a
 import { projectRevision, projectSchema, saveProject } from '../domain/project-file.mjs';
 import { separatedStemRole } from '../domain/separated-stem-role.ts';
 import operations from '../main/studio-operations.cjs';
+import songImport from '../main/song-import.cjs';
 import { addProjectStems } from './project-commands.mjs';
 import { acquireSongLyrics } from './song-lyrics.mjs';
 
@@ -47,12 +48,22 @@ export async function createSong(request, { acquire, separate, align, styleProje
   });
   const projectPath = path.join(directory, 'song' + projectSuffix);
   const output = path.join(directory, 'karaoke.mp4');
-  let projectSaved = false, readyToRender = false;
+  let checkpoint, next = 'open the project to continue';
   try {
     if (!input) progress?.('Downloading song audio…');
     const source = input || await acquire(directory);
     const duration = await operations.probeAudio(source, ffmpegPath);
     if (duration > 3600) throw new Error('Choose song audio up to 60 minutes long.');
+    project.durationSeconds = duration;
+    project.stems = [songImport.originalSongStem(source, duration)];
+    const timingMismatch = timing === 'keep' && lyricInput.lines.every(line => line.startSeconds >= duration);
+    if (lyricInput && !timingMismatch) {
+      project.lyrics = lyricInput.lines;
+      if (lyricInput.singers) project.singers = lyricInput.singers;
+    }
+    // Save the source before lookup or separation so a later error leaves a usable project.
+    checkpoint = await saveProject(projectPath, project, { createOnly: true });
+    if (timingMismatch) throw new Error('The saved lyrics start after the song ends. Confirm that the files use the same recording.');
     if (!lyricInput) {
       progress?.('Finding and formatting lyrics…');
       lyricInput = await getLyrics({ ...request.lyricLookup, directory, artist, title, timing });
@@ -61,8 +72,7 @@ export async function createSong(request, { acquire, separate, align, styleProje
     const { lines, singers, acquisition } = lyricInput;
     project.lyrics = lines;
     if (singers) project.singers = singers;
-    if (timing === 'keep' && lines.every(line => line.startSeconds >= duration))
-      throw new Error('The saved lyrics start after the song ends. Confirm that the files use the same recording.');
+    if (!lyricFile) checkpoint = await saveProject(projectPath, project, { expectedRevision: projectRevision(checkpoint) });
 
     progress?.('Separating stems…');
     const stemRoot = path.join(directory, 'stems');
@@ -72,18 +82,17 @@ export async function createSong(request, { acquire, separate, align, styleProje
     if (!Object.values(roles).includes('instrumental')) {
       throw new Error('The separator returned no instrumental or accompaniment. Choose a model that separates vocals from instruments.');
     }
-    const withStems = await addProjectStems({ ...project, durationSeconds: duration }, result.files, {
+    const withStems = await addProjectStems({ ...project, stems: [] }, result.files, {
       roles, probeAudio: operations.probeAudio, ffmpegPath,
     });
-    project.durationSeconds = duration;
     project.stems = withStems.stems.map(stem => ({ ...stem,
       volume: stem.role === 'instrumental' ? 1 : stem.role === 'backing' ? backingVolume : 0,
     }));
 
-    const saved = await saveProject(projectPath, project, { createOnly: true });
-    projectSaved = true;
+    checkpoint = await saveProject(projectPath, project, { expectedRevision: projectRevision(checkpoint) });
     let alignment;
     if (timing === 'align') {
+      next = 'retry with lyrics align';
       progress?.('Aligning the supplied lyrics…');
       const vocal = alignSource === 'original' ? null : project.stems.find(stem => stem.role === 'lead');
       const audioPath = vocal?.path ?? source;
@@ -95,9 +104,9 @@ export async function createSong(request, { acquire, separate, align, styleProje
       alignment = { audio: audioPath, alignedWords: result.words.length,
         ...(review.length ? { reviewLines: review.map(index => index + 1) } : {}),
         ...(result.repairedLineCount === undefined ? {} : { repairedLineCount: result.repairedLineCount }) };
-      await saveProject(projectPath, project, { expectedRevision: projectRevision(saved) });
+      await saveProject(projectPath, project, { expectedRevision: projectRevision(checkpoint) });
     }
-    readyToRender = true;
+    next = renderPackage ? 'retry with export package' : 'retry with export video';
     let delivery;
     if (renderPackage) {
       delivery = await renderPackage({ project, directory: path.join(directory, 'review'), ffmpegPath, videoOptions, progress, acquisition });
@@ -109,8 +118,7 @@ export async function createSong(request, { acquire, separate, align, styleProje
     return { project: projectPath, ...delivery, audio: source, stemsDirectory: result.outputDirectory, stems: project.stems,
       timing, ...(acquisition ? { lyricSource: acquisition } : {}), ...(alignment ? { alignment } : {}) };
   } catch (error) {
-    const retry = !readyToRender ? 'lyrics align' : renderPackage ? 'export package' : 'export video';
-    throw new Error(error.message + (projectSaved ? ' The project is saved at ' + projectPath + '. Retry with ' + retry + '.'
+    throw new Error(error.message + (checkpoint ? ' The project is saved at ' + projectPath + '. You can ' + next + '.'
       : ' Files completed so far are in ' + directory + '.'), { cause: error });
   }
 }

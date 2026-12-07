@@ -9,34 +9,26 @@ import dango from '../main/dango-separator.cjs';
 import catalogService from '../main/integration-catalog.cjs';
 import secretsService from '../main/integration-secrets.cjs';
 import operations from '../main/studio-operations.cjs';
+import credentialsStore from '../main/provider-credentials.cjs';
 import { desktopProfileDirectory } from './profile-commands.mjs';
 
-const credentialVariables = {
-  'dango-ai': ['DANGO_APP_KEY', 'DANGO_APP_SECRET'],
-  mvsep: ['MVSEP_API_KEY'],
-  gaudio: ['GAUDIO_API_KEY'],
-  vultr: ['VULTR_INFERENCE_API_KEY'],
-  audioshake: ['AUDIOSHAKE_API_KEY'],
-};
 const packageKinds = { '.exe': 'nsis', '.zip': 'zip', '.appimage': 'appimage', '.deb': 'deb', '.dmg': 'dmg', '.pkg': 'pkg' };
 
 function usage(message) {
   throw Object.assign(new Error(message), { exitCode: 2 });
 }
 
-function integrationStatus({ configured, storageAvailable: _storage, ...entry }, env) {
-  const variables = Object.hasOwn(credentialVariables, entry.id) ? credentialVariables[entry.id] : [];
+async function integrationStatus({ configured, storageAvailable: _storage, ...entry }, context) {
+  const { variables, environmentConfigured, profileConfigured } = await credentialsStore.credentialStatus(entry.id, context);
   return { ...entry, desktopCredentialSaved: configured, credentialVariables: variables,
-    environmentConfigured: variables.length > 0 && variables.every(variable => env[variable]?.trim()) };
+    environmentConfigured, profileCredentialPresent: profileConfigured };
 }
 
-async function verifyIntegration(id, env, fetchImpl) {
-  if (!Object.hasOwn(credentialVariables, id)) usage('Choose a built-in service from integrations list.');
-  const variables = credentialVariables[id];
-  const values = variables.map(variable => env[variable]);
-  if (values.some(value => !value?.trim())) usage(`Set ${variables.join(' and ')} in the environment before verifying ${id}.`);
-  const [key, secret] = values;
-  if (id === 'dango-ai') await dango.checkDangoConnection({ appKey: key, appSecret: secret }, { fetchImpl });
+async function verifyIntegration(id, context) {
+  if (!Object.hasOwn(credentialsStore.credentialProviders, id) || id === 'genius') usage('Choose a built-in service from integrations list.');
+  const { fetchImpl } = context;
+  const { value: key } = await credentialsStore.providerCredential(id, context);
+  if (id === 'dango-ai') await dango.checkDangoConnection(key, { fetchImpl });
   else if (Object.hasOwn(cloudSeparation.cloudSeparators, id)) await cloudSeparation.cloudSeparators[id].verify(key, { fetchImpl });
   else await cloudAlignment.testCloudAlignmentConnection(id, key, { fetchImpl });
   return { id, connected: true };
@@ -44,11 +36,10 @@ async function verifyIntegration(id, env, fetchImpl) {
 
 export async function integrationCommand(action, args, context = {}) {
   const { positional, options } = args;
-  const { env = process.env, fetchImpl } = context;
   const expected = action === 'list' ? 0 : 1;
   if (positional.length !== expected) usage(`Run integrations ${action} --help for its arguments.`);
   const id = positional[0] === 'dango' ? 'dango-ai' : positional[0];
-  if (action === 'verify') return verifyIntegration(id, env, fetchImpl);
+  if (action === 'verify') return verifyIntegration(id, context);
 
   const directory = path.join(desktopProfileDirectory(options, context), 'integrations');
   // This process can manage metadata and remove encrypted files. The desktop
@@ -64,7 +55,7 @@ export async function integrationCommand(action, args, context = {}) {
     case 'remove-key': entries = await catalog.removeKey(id); break;
     default: usage('Choose an integration action. Run integrations --help.');
   }
-  return { integrations: entries.map(entry => integrationStatus(entry, env)) };
+  return { integrations: await Promise.all(entries.map(entry => integrationStatus(entry, context))) };
 }
 
 function preferredPackage(destination, requested) {

@@ -15,6 +15,8 @@ Local engines process your files on your computer. KaraStudio installs managed C
 2. **AudioShake.** Open **Settings → API Keys** in the [AudioShake dashboard](https://dashboard.audioshake.ai/) and create a key. AudioShake detects the language automatically. See the [AudioShake quickstart](https://developer.audioshake.ai/quickstart).
 3. In KaraStudio, open **Preferences → Integrations**. Use **Add Credentials**, then **Verify Credentials**, on the service’s row. Verification checks the key without uploading a song or submitting an alignment.
 
+The same providers can use environment or profile credentials. See [the CLI credential reference](cli.md#provider-credentials) for exact variable and file names.
+
 KaraStudio asks before sending the selected audio and supplied lyrics. Alignment can incur a charge. If a WAV file exceeds Vultr’s upload limit, or the source is neither WAV nor MP3, KaraStudio uses FFmpeg to prepare a temporary MP3. Your source file stays intact.
 
 ## Sync a song

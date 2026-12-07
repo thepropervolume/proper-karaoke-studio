@@ -369,7 +369,7 @@ function IntegrationRow({ integration, busy, onUpdate, onNotice, perform }: Inte
   const [editing, setEditing] = useState(false);
   const [appKey, setAppKey] = useState('');
   const [secret, setSecret] = useState('');
-  const { id, kind, configured, storageAvailable } = integration;
+  const { id, kind, configured, storageAvailable, automaticSource } = integration;
   const dango = kind === 'dango';
   const provider = kind !== 'custom';
   const alignment = kind === 'vultr' || kind === 'audioshake';
@@ -378,11 +378,12 @@ function IntegrationRow({ integration, busy, onUpdate, onNotice, perform }: Inte
 
   return <article className="preferences-integration">
     <div className="row spaced"><h3>{integration.name}</h3>
-      <span className="muted">{configured ? 'Credentials saved' : 'No credentials saved'}</span></div>
+      <span className="muted">{automaticSource === 'environment' ? 'Environment credentials detected'
+        : automaticSource === 'profile' ? 'Profile credentials detected' : configured ? 'Credentials saved' : 'No credentials saved'}</span></div>
     <p className="muted">{alignment ? 'Cloud lyric synchronization. KaraStudio uploads the selected audio and supplied lyrics with your approval. Charges may apply.'
       : provider ? 'Cloud stem separation. Uploads require your approval and may incur a charge.'
       : 'Custom entry for storing credentials securely.'}</p>
-    {!storageAvailable && <p className="muted">Unlock your system keyring to save or verify credentials.</p>}
+    {!storageAvailable && <p className="muted">Unlock your system keyring to manage saved credentials.</p>}
     {editing ? <form className="stack" onSubmit={event => {
       event.preventDefault();
       void perform(async () => {
@@ -400,9 +401,9 @@ function IntegrationRow({ integration, busy, onUpdate, onNotice, perform }: Inte
       </div>
     </form> : <div className="toolbar">
       <button type="button" disabled={busy || !storageAvailable} onClick={() => setEditing(true)}>{configured ? 'Replace Credentials' : 'Add Credentials'}</button>
-      {kind !== 'custom' && configured && <button type="button" disabled={busy || !storageAvailable} onClick={() => void perform(async () => {
+      {provider && (automaticSource || configured) && <button type="button" disabled={busy || !automaticSource && !storageAvailable} onClick={() => void perform(async () => {
         const result = await window.studio.verifyIntegration(kind);
-        onNotice(result.message ?? integration.name + ' accepted the saved credentials.');
+        onNotice(result.message ?? integration.name + ' accepted the credentials.');
       })}>Verify Credentials</button>}
       {configured && <button type="button" disabled={busy} onClick={() => void perform(async () => onUpdate(await window.studio.removeIntegrationKey(id)))}>Remove Credentials</button>}
       {integration.website && <button type="button" disabled={busy} onClick={() => void perform(() => window.studio.openIntegrationWebsite(id))}>{alignment ? 'Get an API Key' : 'Open Website'}</button>}

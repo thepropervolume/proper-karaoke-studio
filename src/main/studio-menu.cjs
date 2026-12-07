@@ -46,6 +46,7 @@ function createStudioMenu(window, icon, recentProjects) {
       { id: 'open-recent', label: 'Open Recent…', enabled: false, submenu: recentItems },
       action('save', 'Save'),
       action('save-as', 'Save As…'),
+      action('import-url', 'Import Song from URL…'),
       { type: 'separator' },
       { id: 'export', label: 'Export As…', enabled: false, submenu: [
         action('export-mp4', 'Karaoke Video (MP4)…'),
@@ -120,7 +121,7 @@ function createStudioMenu(window, icon, recentProjects) {
     }
     const editing = state.editing === true;
     const stems = editing && state.stems === true, lyrics = editing && state.lyrics === true, cdg = editing && state.cdg === true;
-    enable(['open', 'open-recent', 'save-as'], editing && state.projectSwitch !== false);
+    enable(['open', 'open-recent', 'save-as', 'import-url'], editing && state.projectSwitch !== false);
     enable(['save', 'preferences', 'appearance', 'theme-day', 'theme-night', 'accent-blue', 'accent-pink', 'accent-purple'], editing);
     enable(['keybindings', 'check-for-updates'], state.help === true);
     enable(['export'], stems || lyrics || cdg);

@@ -16,14 +16,14 @@ Give `song create` a song URL or local audio file and the exact artist and title
 
     karastudio-cli song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --lyrics "Song.txt" --artist "Artist Name" --title "Song Title" --output-dir "./Song-karaoke" --adapter demucs --model htdemucs --model-options "two-stems=vocals"
 
-- The result includes `song.json.psj`, `karaoke.mp4`, and the separated audio under `stems/`. URL jobs also save the downloaded audio as `source.wav`. KaraStudio saves the editable project before trying AI Sync, so you can recover the stems and continue if alignment fails.
+- The result includes `song.json.psj`, `karaoke.mp4`, and the separated audio under `stems/`. URL jobs also save the downloaded audio as `source.wav`. KaraStudio saves the editable project as soon as the audio is ready, then saves again after separation and alignment. You can open the latest checkpoint and continue after a failed step.
 - AI Sync uses the separated lead vocal when available and uses the original recording when there is no lead stem. Use `--align-source original` to align the original audio deliberately. Select an engine and language with `--engine` and `--language`.
 - Use `--timing keep` with LRC, Enhanced LRC, SRT, or KaraStudio lyrics JSON to use the file's existing timestamps. Supply the lyrics for the same recording and version.
 - The mix plays the instrumental and any backing vocals. The project retains the other stems with their gains set to zero. Set backing gain from 0 to 1 with `--backing-volume`. Use `stems edit` to adjust the saved mix for another export.
 - Add reusable `--style "style.json"` and `--presentation "presentation.json"` files, or choose a local `--backdrop "Stage Loop.mp4"`. Use `--resolution`, `--quality`, and `--lyric-offset-ms` for the video export.
 - Use `--lyrics-source`, `--album`, or `--lyrics-duration` to help ktools choose the recording. After local AI Sync checks for drift, remaining uncertain cues stay flagged in the project. Use `lyrics flags` to list them and `lyrics align --flagged` to retry them. Review the complete song before sharing it.
 
-The workflow uses FFmpeg and the selected separation tool. Set `--ffmpeg <executable>`, `--executable <separator>`, or `--yt-dlp <executable>` for tools outside PATH. Local AI Sync sets up its managed runtime as needed. For cloud separation or alignment, supply the corresponding environment credentials and `--approve-cloud`. That flag approves each selected provider's upload and potential charges for the run.
+The workflow uses FFmpeg and the selected separation tool. Set `--ffmpeg <executable>`, `--executable <separator>`, or `--yt-dlp <executable>` for tools outside PATH. Local AI Sync sets up its managed runtime as needed. For cloud separation or alignment, configure [provider credentials](#provider-credentials) and pass `--approve-cloud`. That flag approves each selected provider's upload and potential charges for the run.
 
 ### Produce a branded review package
 
@@ -48,16 +48,24 @@ Open `song.json.psj` to review or adjust the mix and timing. Listen for missed o
 
 The manifest marks each successful export as `needs-review`. Review and upload are separate actions.
 
-### Download a source recording
+### Import a song from a URL
 
-Use a current yt-dlp release for supported HTTP(S) song links. A URL pointing to a video within a playlist uses that video. A playlist-only URL uses the first item. Quote a URL containing shell characters such as `&`.
+Use a link to one HTTP(S) recording supported by yt-dlp. Quote links that contain shell characters such as `&`.
+
+    karastudio-cli song import --url "https://example.com/recording.mp4" --output-dir "Song Project"
+
+KaraStudio writes `source.wav` and `song.json.psj` in a new directory. An existing folder is protected. The project holds the original recording as a playable audio stem. Use `--artist` and `--title` to override the recording metadata. If the source only supplies a page title, KaraStudio uses it as an editable suggestion. A missing artist stays blank. Open the result with `karastudio-cli project open --project "Song Project/song.json.psj"`.
+
+Installed builds include yt-dlp and use the app's Node runtime for website challenges. For a different build, use `--yt-dlp <executable>` or set `KARASTUDIO_YT_DLP`. Source checkouts can also use `yt-dlp` on PATH. FFmpeg is used to prepare the WAV. Put it on PATH or select it with `--ffmpeg <executable>` or the `ffmpegPath` setting. [yt-dlp's JavaScript runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS)
+
+### Download audio without creating a project
+
+`audio download`, `audio process`, and `song create` use a direct recording when given one. A playlist-only URL uses its first item. `song import` asks for a single recording URL.
 
     karastudio-cli audio download --url "https://example.com/song.mp4" --output "Song.wav"
     karastudio-cli audio process --url "https://example.com/song.mp4" --output "./stems" --adapter demucs --model htdemucs
 
 `audio download` saves a WAV. `audio process --url` uses a temporary download and saves the separated stems. Use `--audio <file>` with `audio process` or `song create` to start from a local recording.
-
-For YouTube, install yt-dlp's JavaScript challenge solver and a supported JS runtime. The official yt-dlp binaries bundle the solver. A pip installation can include it with `pip install -U "yt-dlp[default]"`. KaraStudio enables Node.js 22 or later on PATH, and yt-dlp enables Deno by default when installed. [yt-dlp's YouTube setup guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS)
 
 ## Work without a project
 
@@ -169,7 +177,7 @@ The desktop app and CLI share the managed local runtimes. `lyrics align` uses th
     karastudio-cli lyrics languages
     karastudio-cli lyrics languages --engine qwen
 
-For cloud synchronization, set `VULTR_INFERENCE_API_KEY` or `AUDIOSHAKE_API_KEY` in the environment. `--approve-cloud` authorizes the CLI to upload the selected audio and lyrics and incur processing charges.
+For cloud synchronization, configure [Vultr or AudioShake credentials](#provider-credentials). `--approve-cloud` authorizes the CLI to upload the selected audio and lyrics and incur processing charges.
 
     karastudio-cli lyrics align --engine vultr --approve-cloud --project "Perfect.json.psj"
     karastudio-cli lyrics align --engine audioshake --approve-cloud --audio "Perfect.wav" --lyrics "Perfect.txt" --output "Perfect.enhanced.lrc"
@@ -207,11 +215,11 @@ Flag individual cues and align them in batches. This uses the same bounded clips
 
 `models list` shows downloadable models, cache status, and detected Ultimate Vocal Remover weights. `models download` takes a catalog ID and verifies the model files before saving them. `audio models --adapter <name>` and `stems models --adapter <name>` show the selected backend's available models and options.
 
-Supply `DANGO_APP_KEY` and `DANGO_APP_SECRET` for Dango, `MVSEP_API_KEY` for MVSEP, or `GAUDIO_API_KEY` for Gaudio through the environment. `--approve-cloud` authorizes uploading the named file and any provider charges for that job. The desktop editor manages its credentials separately.
+Configure the selected [provider credentials](#provider-credentials). `--approve-cloud` authorizes uploading the named file and any provider charges for that job.
 
 ## Download lyrics with ktools
 
-By default KaraStudio checks `~/Dropbox/Audio/Karaoke/Tools/ktools` and, on macOS, `~/Library/CloudStorage/Dropbox/Audio/Karaoke/Tools/ktools`. Set `TPV_KTOOLS_HOME` or pass `--ktools-home <directory>` for another location. Set `TPV_KTOOLS_PYTHON` or `--python <executable>` if the tool uses a separate Python environment. Source credentials used by ktools are configured through ktools.
+By default KaraStudio checks `~/Dropbox/Audio/Karaoke/Tools/ktools` and, on macOS, `~/Library/CloudStorage/Dropbox/Audio/Karaoke/Tools/ktools`. Set `TPV_KTOOLS_HOME` or pass `--ktools-home <directory>` for another location. Set `TPV_KTOOLS_PYTHON` or `--python <executable>` if the tool uses a separate Python environment. LRCLIB can run without a key. The optional Genius source uses the [provider credentials](#provider-credentials) below.
 
 Download using explicit song details or the current project's artist, title and duration.
 
@@ -243,6 +251,7 @@ Errors and progress go to stderr. JSON mode emits a compact error object on stde
 | 75 | A temporary connection failure occurred |
 | 77 | Permission was denied |
 | 78 | Configuration or update verification failed |
+| 130 | Song import canceled with Ctrl+C |
 
 ## Settings
 
@@ -267,7 +276,7 @@ Set and toggle update only the CLI profile. `explain` reports the effective valu
 
 ## Desktop profile commands
 
-These commands use the desktop profile unless you specify `--profile <folder>` or set `KARASTUDIO_PROFILE`. CLI workflows use provider credentials from the environment. The desktop keyring manages saved desktop credentials. Live microphone recording and interactive playback take place in the editor. Import an existing recording with `stems add`, or use a video export to review a project outside the editor.
+These commands use the desktop profile unless you specify `--profile <folder>` or set `KARASTUDIO_PROFILE`. See [provider credentials](#provider-credentials) for the locations used by cloud commands. Live microphone recording and interactive playback take place in the editor. Import an existing recording with `stems add`, or use a video export to review a project outside the editor.
 
     karastudio-cli settings desktop alignmentEngine qwen
     karastudio-cli fonts import "Vocal.ttf"
@@ -281,6 +290,21 @@ These commands use the desktop profile unless you specify `--profile <folder>` o
     karastudio-cli integrations verify vultr
 
 Use `presets default` to inspect or change the saved defaults, `presets import` and `presets export` to transfer settings, and `recovery restore <id> --output <project-file>` to make an editable copy. A pending lyric draft is saved beside the recovered project as a separate text file. Use **Reload Shortcuts** in an open editor to pick up CLI shortcut edits.
+
+## Provider credentials
+
+Set the environment variables in the table or keep the corresponding one-line credential file in `~/.config/tpv-ktools/`. KaraStudio checks an absolute `$XDG_CONFIG_HOME/tpv-ktools/` first when available. Set `KARASTUDIO_CREDENTIALS_DIR` to an absolute folder to choose the credential directory explicitly. Keep these files private to your account, such as mode `0600` on Linux and macOS. The desktop editor checks for a complete environment credential, then keys saved in **Preferences → Integrations**, then the credential directory. The headless CLI checks for a complete environment credential, then the credential directory. KaraStudio uses both Dango values from the same source.
+
+| Provider | Environment variables | Profile credential file | File contents |
+| --- | --- | --- | --- |
+| Dango AI | `DANGO_APP_KEY` and `DANGO_APP_SECRET` | `dango.credentials` | `app-key:app-secret` |
+| MVSEP | `MVSEP_API_KEY` | `mvsep.credentials` | API key |
+| Gaudio | `GAUDIO_API_KEY` | `gaudio.credentials` | API key |
+| Vultr | `VULTR_INFERENCE_API_KEY` | `vultr.inference.credentials` | API key or `id:api-key` |
+| AudioShake | `AUDIOSHAKE_API_KEY` | `audioshake.credentials` | API key |
+| Genius via ktools | `GENIUS_ACCESS_TOKEN` or legacy `APIKEY_GENIUSLYRICS_ACCESSTOKEN` | `genius.credentials` | Access token |
+
+`karastudio-cli integrations list` reports which sources are present. `karastudio-cli integrations verify vultr` makes a connection check using the discovered credential. Cloud stem separation and alignment still require `--approve-cloud` before uploading. The CLI also lists credential names in `--help`. On systems with `man`, open the [man page](karastudio-cli.1) from the repository with `man -l docs/karastudio-cli.1`.
 
 ## Shell completion
 

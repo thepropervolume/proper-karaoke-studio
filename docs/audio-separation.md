@@ -39,4 +39,6 @@ In **Preferences → Integrations**, save an MVSEP user API key or a Gaudio Deve
 
 The **Integrations** panel also accepts custom entries for storing other service credentials. KaraStudio encrypts credentials with the operating system's key storage and uses an unlocked keyring on Linux. Custom entries require a dedicated KaraStudio adapter before they can make API calls.
 
+KaraStudio also detects Dango, MVSEP, and Gaudio credentials in the user environment and profile. See [the CLI credential reference](cli.md#provider-credentials) for exact variable and file names.
+
 Label the generated voices and mute the original mix before previewing or exporting the separated tracks together.

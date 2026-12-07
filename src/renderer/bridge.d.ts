@@ -28,13 +28,15 @@ declare global {
   type StudioLyricLookupCandidate = { text: string; formatted: boolean; source: string; artist: string; track: string; album: string; duration?: number };
   type StudioLyricLookup = { candidates: StudioLyricLookupCandidate[]; editionCount: number };
   type StudioIntegrationKind = 'dango' | 'mvsep' | 'gaudio' | 'vultr' | 'audioshake' | 'custom';
-  type StudioIntegration = { id: string; name: string; website: string | null; kind: StudioIntegrationKind; configured: boolean; storageAvailable: boolean };
+  type StudioIntegration = { id: string; name: string; website: string | null; kind: StudioIntegrationKind; configured: boolean;
+    storageAvailable: boolean; automaticSource?: 'environment' | 'profile' | null };
   type ExportStem = { path: string; name: string; role: string; voice: string; volume: number };
   type OpenedStudioProject = { file: string; project: StudioProject; revision: string };
+  type StudioSongImport = { file: string; suggestedDetails: boolean };
   type StudioProjectOrigin = { file: string; revision: string };
   type StudioRecoveryDraft = { project: StudioProject; origin: StudioProjectOrigin | null; lyricsDraft: string | null };
   type StudioRecoveryEntry = { id: string; savedAt: number; title: string; artist: string; sourceFile: string | null };
-  type StudioMenuAction = 'open' | 'open-recent' | 'open-external' | 'save' | 'save-as' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style' | 'video-presentation'
+  type StudioMenuAction = 'open' | 'open-recent' | 'open-external' | 'save' | 'save-as' | 'import-url' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style' | 'video-presentation'
     | 'theme-day' | 'theme-night' | 'accent-blue' | 'accent-pink' | 'accent-purple'
     | 'export-mp4' | 'export-kit' | 'export-cdg' | 'export-cdg-original' | 'export-lrc' | 'export-srt' | 'export-json';
   type StudioMenuState = {
@@ -112,6 +114,11 @@ declare global {
     readCdg(filePath: string): Promise<Uint8Array>;
     exportCdg(input: { name: string; cdgPath: string } | { name: string; title: string; artist: string; lyrics: readonly LyricLine[]; duration: number; ffmpegPath: string; lyricStyle?: LyricStyle; singers?: StudioSinger[]; customFontPath?: string }): Promise<string | null>;
     chooseAudioFiles(): Promise<string[]>; chooseImageFile(): Promise<string | null>;
+    chooseSongImportFolder(): Promise<string | null>;
+    importSongFromUrl(input: { job: string; url: string; parentDirectory: string; artist?: string; title?: string }): Promise<StudioSongImport | null>;
+    openImportedSong(file: string): Promise<OpenedStudioProject>;
+    cancelSongImport(job: string): Promise<void>;
+    onSongImportProgress(listener: (value: { job: string; message: string }) => void): () => void;
     chooseLyricFile(mode?: 'cdg'): Promise<StudioSelectedLyricFile | null>;
     lookupLyrics(input: { job: string; artist: string; title: string; format: LyricFormatOptions }): Promise<StudioLyricLookup | null>;
     cancelLyricLookup(job: string): Promise<void>;

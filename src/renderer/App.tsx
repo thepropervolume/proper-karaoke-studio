@@ -31,6 +31,7 @@ import { WaveformTimeline } from './WaveformTimeline';
 import { StudioIcon, type StudioIconName } from './StudioIcon';
 import { WorkspaceSeparator, defaultInspectorWidth, inspectorMax, minInspectorWidth } from './WorkspaceSeparator';
 import { VoiceRecorder } from './VoiceRecorder';
+import { SongUrlImportDialog } from './SongUrlImportDialog';
 import { StemSeparationProgress } from './StemSeparationProgress';
 import { PreferencesDialog, preferenceError, type StudioPreferenceSection } from './PreferencesDialog';
 import { StudioUpdateNotice, useStudioUpdates } from './StudioUpdates';
@@ -208,6 +209,9 @@ export function App() {
   const updates = useStudioUpdates();
   const [shortcuts, saveShortcuts] = useStudioShortcuts();
   const [voiceRecorderOpen, setVoiceRecorderOpen] = useState(false);
+  const [songImportOpen, setSongImportOpen] = useState(false);
+  const songImportReturnFocus = useRef<HTMLElement | null>(null);
+  const songTitleInput = useRef<HTMLInputElement>(null);
   const [cdgPath, setCdgPath] = useState<string | null>(null);
   const [decodedCdg, setDecodedCdg] = useState<CdgPlayer | null>(null);
   const [projectBackdrop, setBackground] = useState<SongBackdrop | null>(null);
@@ -1329,6 +1333,25 @@ export function App() {
     } catch (cause) { setError(preferenceError(cause)); }
     finally { setBusy(false); setProjectTransition(false); }
   };
+  const openImportedSong = async ({ file, suggestedDetails }: StudioSongImport) => {
+    const keepDraft = projectChanged || pendingLyrics !== null;
+    setProjectTransition(true);
+    try {
+      const opened = await window.studio.openImportedSong(file);
+      if (keepDraft) {
+        // Rotate the recovery session only after the original project's latest edits are on disk.
+        await window.studio.updateRecovery({ project: currentProject, origin: openedProject, lyricsDraft: pendingLyrics });
+        setRecoveryEntries(await window.studio.startRecovery());
+      }
+      setError('');
+      await applyOpenedProject(opened);
+      setStatus(['Imported ' + basename(file) + '.',
+        suggestedDetails ? 'Check the song title and artist.' : '',
+        keepDraft ? 'Previous edits are in Project Recovery.' : ''].filter(Boolean).join(' '));
+    } catch (cause) {
+      throw new Error('The imported project was saved, but it could not be opened. ' + preferenceError(cause), { cause });
+    } finally { setProjectTransition(false); }
+  };
   const saveProject = async (saveAs = false): Promise<StudioProjectOrigin | undefined> => {
     if (saveAs && separationJob.current) return;
     if (draftPending) { setError('Build cues from the new lyric text before saving the project.'); return; }
@@ -1410,12 +1433,30 @@ export function App() {
     finally { setBusy(false); }
   };
 
-  const editorInert = projectTransition || recoveryOpen || voiceRecorderOpen || settingsOpen || appearanceOpen || projectFilesOpen;
+  const editorInert = projectTransition || recoveryOpen || voiceRecorderOpen || songImportOpen || settingsOpen || appearanceOpen || projectFilesOpen;
   const menuEnabled = !editorInert && !visualSettingsOpen && !busy && !timing;
-  const helpEnabled = settingsLoaded && !projectTransition && !recoveryOpen && !voiceRecorderOpen && !appearanceOpen && !visualSettingsOpen && !projectFilesOpen;
+  const helpEnabled = settingsLoaded && !projectTransition && !recoveryOpen && !voiceRecorderOpen && !songImportOpen && !appearanceOpen && !visualSettingsOpen && !projectFilesOpen;
   const hasStems = stems.length > 0, hasLyrics = lines.length > 0, hasCdg = Boolean(cdgPath), canStyle = !cdgPlayer;
   const openPreferences = (section: StudioPreferenceSection = 'tools') => { setSettingsSection(section); setSettingsOpen(true); };
   const pickAudio = () => { void window.studio.chooseAudioFiles().then(addLocalPaths).catch(cause => setError(preferenceError(cause))); };
+  const showSongUrlImport = () => {
+    if (!menuEnabled || separationJob.current) return;
+    const focused = document.activeElement;
+    songImportReturnFocus.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+    cancelCountIn();
+    if (generation.current) player.current?.pause(generation.current);
+    setPlaying(false);
+    setSongImportOpen(true);
+  };
+  const closeSongUrlImport = () => {
+    const previous = songImportReturnFocus.current;
+    songImportReturnFocus.current = null;
+    setSongImportOpen(false);
+    requestAnimationFrame(() => {
+      const target = previous?.isConnected ? previous : songTitleInput.current;
+      if (target && !target.closest('[inert]')) target.focus();
+    });
+  };
   const pickLyrics = () => {
     setWorkspace('lyrics');
     setBusy(true);
@@ -1443,6 +1484,7 @@ export function App() {
       case 'open-recent': if (file) void openProject(file); break;
       case 'save': void saveProject(); break;
       case 'save-as': void saveProject(true); break;
+      case 'import-url': showSongUrlImport(); break;
       case 'preferences': openPreferences(); break;
       case 'appearance': setAppearanceOpen(true); break;
       case 'lyrics-style': if (canStyle) showLyricAppearance(); break;
@@ -1493,6 +1535,7 @@ export function App() {
       case 'skip-backward': if (previewDuration) skip(-5); break;
       case 'skip-forward': if (previewDuration) skip(10); break;
       case 'import-audio': pickAudio(); break;
+      case 'import-url': showSongUrlImport(); break;
       case 'import-lyrics': pickLyrics(); break;
       case 'choose-background': if (canStyle) void chooseBackground(); break;
       case 'format-lyrics': if ((lyricsDraft.trim() || cueText) && !lyricVersions) formatLyrics(); break;
@@ -1625,7 +1668,7 @@ export function App() {
           </div>
         </div>
         <div className="project-fields" inert={visualSettingsOpen}>
-          <label className="field-label">Song Title<input aria-label="Song title" placeholder="Untitled song" value={title} onChange={event => setTitle(event.target.value)} /></label>
+          <label className="field-label">Song Title<input ref={songTitleInput} aria-label="Song title" placeholder="Untitled song" value={title} onChange={event => setTitle(event.target.value)} /></label>
           <label className="field-label">Artist<input aria-label="Artist" placeholder="Artist name" value={artist} onChange={event => setArtist(event.target.value)} /></label>
         </div>
         <div className="preview-well">
@@ -1676,6 +1719,9 @@ export function App() {
           <div className="toolbar inspector-actions">
             <button type="button" className="primary" disabled={busy} data-tip={shortcutHint('Import Audio', 'import-audio')} onClick={pickAudio}>
               <StudioIcon name="file" /> Import Audio
+            </button>
+            <button type="button" disabled={projectSwitchDisabled} data-tip={shortcutHint('Import a song from a recording URL', 'import-url')} onClick={showSongUrlImport}>
+              <StudioIcon name="link" /> Import from URL…
             </button>
             <button type="button" disabled={busy || timing || stems.length >= 12} onClick={() => {
               cancelCountIn();
@@ -2071,6 +2117,7 @@ export function App() {
     {projectFilesOpen && <ProjectFilesDialog issues={projectFileIssues} busy={projectSwitchDisabled} error={projectFilesError}
       close={() => setProjectFilesOpen(false)} locate={issue => void locateProjectFile(issue)} />}
     {voiceRecorderOpen && <VoiceRecorder title={title} roles={roles} onSaved={addVoiceRecording} onClose={() => setVoiceRecorderOpen(false)} />}
+    {songImportOpen && <SongUrlImportDialog preserveDraft={projectChanged || draftPending} openImported={openImportedSong} close={closeSongUrlImport} />}
     {recoveryOpen && <div className="settings" role="presentation">
       <section className="settings-card" role="dialog" aria-modal="true" aria-labelledby="recovery-title" onKeyDown={event => {
         if (event.key === 'Escape' && !busy) setRecoveryOpen(false);

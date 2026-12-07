@@ -22,6 +22,7 @@ const { testCloudAlignmentConnection } = require('./cloud-alignment.cjs');
 const { discoverModels } = require('./separator-models.cjs');
 const { createIntegrationCatalog } = require('./integration-catalog.cjs');
 const { createIntegrationSecrets } = require('./integration-secrets.cjs');
+const { credentialStatus, providerCredential } = require('./provider-credentials.cjs');
 const { checkDangoConnection, normalizeDangoCredentials, separateWithDango } = require('./dango-separator.cjs');
 const { createStudioMenu } = require('./studio-menu.cjs');
 const { createRecentProjects } = require('./recent-projects.cjs');
@@ -41,6 +42,7 @@ const { VIDEO_LOGO_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS, TITLE_BACKGROUND_EXTE
 const { rasterizeSvgLogo } = require('./svg-logo.cjs');
 const { projectStemDirectory } = require('./stem-separation.cjs');
 const { lookupLyricDraft } = require('./ktools.cjs');
+const { importSong } = require('./song-import.cjs');
 
 // Files are served to the renderer through random one-session URLs, never file:// URLs.
 protocol.registerSchemesAsPrivileged([{
@@ -132,38 +134,29 @@ function registerIntegrations(directory) {
   const secrets = createIntegrationSecrets({ directory: path.join(directory, 'keys'), safeStorage });
   const catalog = createIntegrationCatalog({ directory, secrets });
   const dangoId = 'dango-ai';
-  const dangoCredentials = async () => {
-    const saved = await catalog.readKey(dangoId);
-    if (!saved) throw new Error('Add your Dango App Key and App Secret in Preferences → Integrations.');
-    try { return normalizeDangoCredentials(JSON.parse(saved)); }
-    catch { throw new Error('The saved Dango credentials could not be read. Replace them in Preferences → Integrations.'); }
-  };
-
-  handleEditor('studio:list-integrations', () => catalog.list());
-  handleEditor('studio:add-integration', (_event, input) => catalog.add(input));
-  handleEditor('studio:remove-integration', (_event, id) => catalog.remove(id));
+  const detectable = async entries => Promise.all(entries.map(async entry => {
+    const { environmentConfigured, profileConfigured } = await credentialStatus(entry.id);
+    const automaticSource = environmentConfigured ? 'environment' : !entry.configured && profileConfigured ? 'profile' : null;
+    return { ...entry, automaticSource };
+  }));
+  handleEditor('studio:list-integrations', async () => detectable(await catalog.list()));
+  handleEditor('studio:add-integration', async (_event, input) => detectable(await catalog.add(input)));
+  handleEditor('studio:remove-integration', async (_event, id) => detectable(await catalog.remove(id)));
   async function credentials(adapter) {
-    if (adapter === 'dango') return dangoCredentials();
-    if (isCloudAlignmentEngine(adapter)) {
-      const key = await catalog.readKey(adapter);
-      if (!key) throw new Error('Add your ' + (adapter === 'vultr' ? 'Vultr' : 'AudioShake') + ' API key in Preferences → Integrations.');
-      return key;
+    if (adapter !== 'dango' && !isCloudAlignmentEngine(adapter) && !Object.hasOwn(cloudSeparators, adapter)) {
+      throw new Error('Choose a supported cloud provider.');
     }
-    if (!Object.hasOwn(cloudSeparators, adapter)) throw new Error('Choose a supported cloud separator.');
-    const key = await catalog.readKey(adapter);
-    const provider = cloudSeparators[adapter];
-    if (!key) throw new Error('Add your ' + provider.name + ' API key in Preferences → Integrations.');
-    return provider.normalizeKey(key);
+    return (await providerCredential(adapter === 'dango' ? dangoId : adapter, { readDesktop: catalog.readKey })).value;
   }
 
-  handleEditor('studio:save-integration-key', (_event, input) => {
+  handleEditor('studio:save-integration-key', async (_event, input) => {
     const key = input?.id === dangoId
       ? JSON.stringify(normalizeDangoCredentials({ appKey: input.appKey, appSecret: input.key }))
       : Object.hasOwn(cloudSeparators, input?.id) ? cloudSeparators[input.id].normalizeKey(input.key) : input?.key;
-    return catalog.setKey(input?.id, key);
+    return detectable(await catalog.setKey(input?.id, key));
   });
-  handleEditor('studio:remove-integration-key', (_event, id) => catalog.removeKey(id));
-  handleEditor('studio:verify-dango', async () => checkDangoConnection(await dangoCredentials()));
+  handleEditor('studio:remove-integration-key', async (_event, id) => detectable(await catalog.removeKey(id)));
+  handleEditor('studio:verify-dango', async () => checkDangoConnection(await credentials('dango')));
   handleEditor('studio:verify-integration', async (_event, adapter) => {
     const key = await credentials(adapter);
     if (isCloudAlignmentEngine(adapter)) return testCloudAlignmentConnection(adapter, key);
@@ -254,11 +247,14 @@ function brandIcon() {
     : path.join(__dirname, '..', 'assets', 'branding');
   return path.join(root, process.platform === 'win32' ? 'app.ico' : 'app.png');
 }
-function presentProject(file, project) {
-  fileDialogs.currentProject(file);
+function rememberProject(file) {
   try { recentProjects.remember(file); }
   catch { console.warn('KaraStudio could not save the recent project history.'); }
   if (mainWindow && !mainWindow.isDestroyed()) updateStudioMenu();
+}
+function presentProject(file, project) {
+  fileDialogs.currentProject(file);
+  rememberProject(file);
   return { file, project, revision: projectRevision(project) };
 }
 const projectMediaOptions = () => ({ fontRoots: [path.join(app.getPath('userData'), 'lyric-fonts')] });
@@ -590,6 +586,54 @@ if (instanceLock) app.whenReady().then(() => {
   ipcMain.handle('studio:choose-audio', async () => {
     const result = await fileDialogs.open({ properties: ['openFile', 'multiSelections'], filters: [{ name: 'Audio', extensions: [...AUDIO_EXTENSIONS].map(ext => ext.slice(1)) }] });
     return result.canceled ? [] : result.filePaths;
+  });
+  let songImportDirectory;
+  let songImport;
+  let latestSongImport;
+  handleEditor('studio:choose-song-import-folder', async () => {
+    const result = await fileDialogs.open({ title: 'Choose Where to Save the Imported Song',
+      defaultPath: songImportDirectory, properties: ['openDirectory', 'createDirectory'] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    songImportDirectory = result.filePaths[0];
+    return songImportDirectory;
+  });
+  handleEditor('studio:import-song-url', trackProjectOperation(async (event, input) => {
+    const job = text(input?.job, 'song import job', 36);
+    if (!/^[a-f0-9-]{36}$/.test(job)) throw new Error('Could not identify this song import.');
+    if (songImport) throw new Error('Wait for the current song import to finish.');
+    if (!songImportDirectory || songImportDirectory !== input.parentDirectory) throw new Error('Choose where to save the imported song.');
+    const controller = new AbortController();
+    songImport = { job, controller };
+    const abort = () => controller.abort();
+    event.sender.once('destroyed', abort);
+    try {
+      const [{ defaultStyle: lyricStyle }, { defaultStyle: titleCard }] = await Promise.all([
+        appearancePresets.list('lyrics'), appearancePresets.list('title'),
+      ]);
+      const result = await importSong({ url: input.url, parentDirectory: songImportDirectory,
+        artist: input.artist, title: input.title, lyricStyle, videoPresentation: { titleCard }, ffmpegPath: preferences.get().ffmpegPath,
+        signal: controller.signal, onProgress: message => {
+          if (!controller.signal.aborted && isEditorFrame(event)) event.sender.send('studio:song-import-progress', { job, message });
+        },
+      });
+      rememberProject(result.project);
+      latestSongImport = { file: result.project, sender: event.sender };
+      if (!isEditorFrame(event)) return null;
+      return { file: result.project, suggestedDetails: result.suggestedDetails };
+    } catch (error) {
+      if (controller.signal.aborted) return null;
+      throw error;
+    } finally {
+      event.sender.removeListener('destroyed', abort);
+      songImport = undefined;
+    }
+  }));
+  handleEditor('studio:cancel-song-import', (_event, job) => {
+    if (songImport?.job === job) songImport.controller.abort();
+  });
+  handleEditor('studio:open-imported-song', (event, file) => {
+    if (latestSongImport?.sender !== event.sender || latestSongImport.file !== file) throw new Error('Choose the saved project in File → Open.');
+    return openProject(file);
   });
   ipcMain.handle('studio:arm-voice-recording', async event => {
     if (!isEditorFrame(event)) throw new Error('Only the KaraStudio editor can request the microphone.');

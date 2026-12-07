@@ -514,6 +514,18 @@ a { color: var(--accent); }
 .settings-card h2 { margin: 0; font-size: 23px; letter-spacing: -.02em; }
 .settings-card .stack { margin: 14px 0; }
 .settings-card .settings-group { display: grid; gap: 9px; }
+.settings-card.song-url-import { width: min(510px, calc(100vw - 24px)); }
+.song-url-import::backdrop { background: #0009; }
+.song-import-folder { display: flex; align-items: end; gap: 8px; }
+.song-import-folder .field-label { flex: 1; }
+.song-import-folder output { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.song-import-folder button { flex-shrink: 0; }
+.song-import-details summary { cursor: pointer; font-size: 13px; font-weight: 700; }
+.song-import-details .project-fields { margin: 8px 0 0; }
+.song-import-note { margin: 0; }
+.song-import-path { overflow-wrap: anywhere; }
+.song-url-import progress { width: 100%; accent-color: var(--accent); }
+.song-import-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .settings-group + .settings-group { padding-top: 12px; border-top: 1px solid var(--line); }
 .settings-group h3 { margin: 0; font-size: 16px; }
 .preferences-card { width: min(800px, 92vw); }

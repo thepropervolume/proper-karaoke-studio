@@ -71,6 +71,8 @@ function Assert-StudioInstalledApp([string]$Scope) {
 }
 
 $package = Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json
+$expectedDownloader = node --input-type=module -e "import { ytDlpVersion } from './scripts/package-ytdlp.mjs'; console.log(ytDlpVersion);"
+if ($LASTEXITCODE -ne 0 -or !$expectedDownloader) { throw 'Could not read the bundled yt-dlp version pin.' }
 $productName = $package.build.productName
 $executableName = $package.build.win.executableName
 if (-not $executableName) { $executableName = $productName }
@@ -151,6 +153,10 @@ foreach ($scope in 'User', 'Machine') {
             # An existing shell still has its old environment after the installer runs.
             # Restrict the test PATH so the launcher must use its own bundled runtime.
             $env:Path = "$cliDirectory;$env:SystemRoot\System32"
+            $downloader = Join-Path $app 'resources/media-tools/yt-dlp.exe'
+            if (!(Test-Path -LiteralPath $downloader -PathType Leaf)) { throw 'The installer is missing bundled yt-dlp.' }
+            $downloaderVersion = & $downloader --version
+            if ($LASTEXITCODE -ne 0 -or $downloaderVersion -cne $expectedDownloader) { throw 'The installed yt-dlp did not return its pinned version.' }
             foreach ($name in 'karastudio-cli', 'tpv-karastudio', 'tpv-karaoke-studio') {
                 $command = Get-Command $name -CommandType Application
                 if ($command.Source -ne (Join-Path $cliDirectory "$name.exe")) {
@@ -175,7 +181,7 @@ foreach ($scope in 'User', 'Machine') {
     }
     Assert-StudioPath $scope $before[$scope]
     Assert-StudioPath $other $before[$other]
-    Write-Output "$scope Studio Installed apps entry, shortcut identity, CLI launch, upgrade, and PATH restoration passed."
+    Write-Output "$scope Studio Installed apps entry, shortcut identity, CLI launch, bundled yt-dlp, upgrade, and PATH restoration passed."
 }
 
 [IO.Directory]::Delete($root, $false)
