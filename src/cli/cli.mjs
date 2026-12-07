@@ -66,7 +66,7 @@ const commands = {
   'audio models': ' [--adapter <audio-separator|demucs|dango|mvsep|gaudio>] [--executable <exe>]',
   'models list': '',
   'models download': ' <model>',
-  'audio process': audioSourceFlags + ' --output <directory>' + separationFlags + ' [--approve-cloud]',
+  'audio process': audioSourceFlags + ' --output <directory> [--artist <artist>] [--title <title>]' + separationFlags + ' [--approve-cloud]',
   'audio download': ' --url <url> --output <file.wav> [--yt-dlp <exe>] [--ffmpeg <exe>] [--force]',
   'song import': ' --url <url> --output-dir <new-directory> [--artist <artist>] [--title <title>] [--yt-dlp <exe>] [--ffmpeg <exe>]',
   'song create': audioSourceFlags + ' --artist <artist> --title <title> --output-dir <new-directory>' +
@@ -489,12 +489,15 @@ function audioSource(options, settings, urlOnly = false) {
   try { url = songSource.validateSongUrl(requiredOption(options, 'url')); }
   catch (error) { usage(error.message); }
   const ytDlpPath = options['yt-dlp'] === undefined ? undefined : requiredOption(options, 'yt-dlp');
-  return { acquire: directory => songSource.downloadSongAudio({ url, directory, ytDlpPath, ffmpegPath: options.ffmpeg || settings.ffmpegPath }) };
+  return { acquire: directory => songSource.downloadSongAudio({ url, directory, artist: options.artist, title: options.title,
+    ytDlpPath, ffmpegPath: options.ffmpeg || settings.ffmpegPath }) };
 }
 
 async function separate(args, settings, dependencies, standalone = false) {
   positionals(args, standalone ? 0 : 1);
   if (standalone && args.options.project !== undefined) usage('--project does not apply to audio process.');
+  if (standalone && args.options.audio !== undefined && (args.options.artist !== undefined || args.options.title !== undefined))
+    usage('--artist and --title apply to URL downloads.');
   const separator = await prepareSeparation(args, settings);
   const file = projectFile(args);
   const project = args.options.add ? await loadProject(file) : null;

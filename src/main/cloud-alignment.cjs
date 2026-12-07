@@ -2,6 +2,7 @@
 const { openAsBlob } = require('node:fs');
 const { extname, isAbsolute } = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
+const { mediaUploadName } = require('./media-filename.cjs');
 
 const apiTimeout = 30_000;
 const transferTimeout = 5 * 60_000;
@@ -107,7 +108,7 @@ async function audioForm(audioPath, provider) {
     const size = provider === providers.vultr ? '25 MiB' : '5 GB';
     throw new Error('Choose a nonempty audio file no larger than ' + size + ' for ' + provider.name + '.');
   }
-  return uploadForm(file, 'audio' + extension);
+  return uploadForm(file, mediaUploadName(audioPath, extension));
 }
 
 function uploadForm(blob, filename) {

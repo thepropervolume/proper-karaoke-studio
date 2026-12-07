@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import operations from '../src/main/studio-operations.cjs';
 import flaggedAlignment from '../src/main/flagged-alignment.cjs';
@@ -56,6 +56,7 @@ test('range alignment crops PCM precisely and shifts timestamps to the original 
   const result = await operations.runAlignmentRange(request, 'ffmpeg', async clip => {
     scratch = dirname(clip.audioPath);
     assert.notEqual(clip.audioPath, source.audioPath);
+    assert.equal(basename(clip.audioPath), basename(source.audioPath));
     assert.equal(clip.duration, 0.5);
     assert.deepEqual(clip.lyrics, ['One line']);
     const wav = await readFile(clip.audioPath);
@@ -70,6 +71,23 @@ test('range alignment crops PCM precisely and shifts timestamps to the original 
   });
   assert.deepEqual(result, { duration: 2, words: [{ word: 'One', start: 0.6, end: 0.9 }], reviewLineIndexes: [0] });
   await assert.rejects(stat(scratch), { code: 'ENOENT' });
+});
+
+test('Vultr keeps the song name when converting its upload to MP3', { skip: !ffmpegAvailable }, async t => {
+  const source = await track(t);
+  const audioPath = join(dirname(source.audioPath), 'Example Artist - Song Title.flac');
+  const encoded = spawnSync('ffmpeg', ['-v', 'error', '-nostdin', '-i', source.audioPath, '-c:a', 'flac', audioPath], { windowsHide: true });
+  assert.equal(encoded.status, 0, String(encoded.stderr));
+  const result = await operations.runCloudAlignment({ ...source, audioPath, engine: 'vultr', duration: 2 }, 'fixture-key', 'ffmpeg', {
+    fetchImpl: async (_url, init) => {
+      const file = init.body.get('file');
+      assert.equal(file.name, 'Example Artist - Song Title.mp3');
+      assert.equal(file.type, 'audio/mpeg');
+      assert.ok(file.size > 0);
+      return Response.json({ duration: 2, words: [{ text: 'One', start: 0.1, end: 0.4 }, { text: 'line', start: 0.4, end: 0.9 }] });
+    },
+  });
+  assert.equal(result.words.length, 2);
 });
 
 test('invalid audio ranges and out-of-clip results preserve the source and remove scratch files', { skip: !ffmpegAvailable }, async t => {

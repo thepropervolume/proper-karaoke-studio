@@ -16,7 +16,7 @@ Give `song create` a song URL or local audio file and the exact artist and title
 
     karastudio-cli song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --lyrics "Song.txt" --artist "Artist Name" --title "Song Title" --output-dir "./Song-karaoke" --adapter demucs --model htdemucs --model-options "two-stems=vocals"
 
-- The result includes `song.json.psj`, `karaoke.mp4`, and the separated audio under `stems/`. URL jobs also save the downloaded audio as `source.wav`. KaraStudio saves the editable project as soon as the audio is ready, then saves again after separation and alignment. You can open the latest checkpoint and continue after a failed step.
+- The result includes `song.json.psj`, `karaoke.mp4`, and the separated audio under `stems/`. URL jobs also keep the original audio as `Artist - Song Title.wav`. KaraStudio saves the editable project as soon as the audio is ready, then saves again after separation and alignment. You can open the latest checkpoint and continue after a failed step.
 - AI Sync uses the separated lead vocal when available and uses the original recording when there is no lead stem. Use `--align-source original` to align the original audio deliberately. Select an engine and language with `--engine` and `--language`.
 - Use `--timing keep` with LRC, Enhanced LRC, SRT, or KaraStudio lyrics JSON to use the file's existing timestamps. Supply the lyrics for the same recording and version.
 - The mix plays the instrumental and any backing vocals. The project retains the other stems with their gains set to zero. Set backing gain from 0 to 1 with `--backing-volume`. Use `stems edit` to adjust the saved mix for another export.
@@ -54,7 +54,7 @@ Use a link to one HTTP(S) recording supported by yt-dlp. Quote links that contai
 
     karastudio-cli song import --url "https://example.com/recording.mp4" --output-dir "Song Project"
 
-KaraStudio writes `source.wav` and `song.json.psj` in a new directory. An existing folder is protected. The project holds the original recording as a playable audio stem. Use `--artist` and `--title` to override the recording metadata. If the source only supplies a page title, KaraStudio uses it as an editable suggestion. A missing artist stays blank. Open the result with `karastudio-cli project open --project "Song Project/song.json.psj"`.
+KaraStudio writes `Artist - Song Title.wav` and `song.json.psj` in a new directory. An existing folder is protected. The project holds the original recording as a playable audio stem. Use `--artist` and `--title` to override the recording metadata. If only the title is available, KaraStudio uses `Song Title.wav`. Open the result with `karastudio-cli project open --project "Song Project/song.json.psj"`.
 
 Installed builds include yt-dlp and use the app's Node runtime for website challenges. For a different build, use `--yt-dlp <executable>` or set `KARASTUDIO_YT_DLP`. Source checkouts can also use `yt-dlp` on PATH. FFmpeg is used to prepare the WAV. Put it on PATH or select it with `--ffmpeg <executable>` or the `ffmpegPath` setting. [yt-dlp's JavaScript runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS)
 
@@ -65,7 +65,7 @@ Installed builds include yt-dlp and use the app's Node runtime for website chall
     karastudio-cli audio download --url "https://example.com/song.mp4" --output "Song.wav"
     karastudio-cli audio process --url "https://example.com/song.mp4" --output "./stems" --adapter demucs --model htdemucs
 
-`audio download` saves a WAV. `audio process --url` uses a temporary download and saves the separated stems. Use `--audio <file>` with `audio process` or `song create` to start from a local recording.
+`audio download` saves a WAV at the filename you provide. `audio process --url` uses a temporary download named from the song details and saves the separated stems. Use `--artist` or `--title` to supply those details for a URL. Use `--audio <file>` with `audio process` or `song create` to start from a local recording.
 
 ## Work without a project
 

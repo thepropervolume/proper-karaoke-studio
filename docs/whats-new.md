@@ -1,5 +1,9 @@
 # What’s New in KaraStudio
 
+## 0.25.1
+
+- Name recordings downloaded from a URL `Artist - Song Title.wav` before production. Provider uploads keep the audio filename with its correct extension. The original WAV stays beside the editable project for your library.
+
 ## 0.25.0
 
 - Import a supported recording URL from File, Audio Stems, or `karastudio-cli song import`. KaraStudio opens an editable project saved beside its source WAV.

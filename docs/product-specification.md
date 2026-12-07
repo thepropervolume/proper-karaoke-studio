@@ -15,7 +15,7 @@ KaraStudio is a desktop authoring tool for creating karaoke tracks from audio st
 
 The workflow is available through `song create --package` and `export package`. Use **File → Import Song from URL** or `song import` to download a recording as a WAV and start an editable `.json.psj` without running production. Imports use structured track metadata when available and allow edits. The production command checkpoints the project after acquiring audio, after lyric lookup, and after separation. Picking the right version for fully automatic production and resuming a production job in one command remain separate work. A complete production profile would retain the separator and model, alignment engine, lyric source, output quality, naming, and branding.
 
-## Prototype 0.25.0
+## Prototype 0.25.1
 
 ### Implemented
 

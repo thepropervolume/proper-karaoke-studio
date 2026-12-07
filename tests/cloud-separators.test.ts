@@ -10,7 +10,8 @@ const { mvsep, gaudio } = cloud.cloudSeparators;
 const apiKey = 'private-example+key';
 const wav = Buffer.from('RIFF----WAVEdata');
 const gaJob = '145f8a80-3091-4562-a597-1dcd54339988';
-const mvJob = '20260327071601-0e3e5c6c85-audio.wav';
+const sourceName = 'Example Artist - Démo & Song.wav';
+const mvJob = '20260327071601-0e3e5c6c85-' + sourceName;
 const gaPrefix = '/developers/api/v1';
 const gaShq = '/gsep_music_shq_v1/jobs';
 const gaHq = '/gsep_music_hq_v1/jobs';
@@ -24,7 +25,7 @@ const empty = async () => {};
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'tpv-cloud-tests-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const sourcePath = join(root, 'Private Demo Song.wav');
+  const sourcePath = join(root, sourceName);
   await writeFile(sourcePath, wav);
   return { credentials: apiKey, sourcePath, outputDirectory: root };
 }
@@ -68,7 +69,7 @@ test('MVSEP Karaoke supplies separate WAV stems and drops the redundant mix', as
         assert.equal(init.body.get('add_opt2'), '1');
         assert.equal(init.body.get('output_format'), '1');
         assert.equal(init.body.get('is_demo'), '0');
-        assert.equal((init.body.get('audiofile') as File).name, 'audio.wav');
+        assert.equal((init.body.get('audiofile') as File).name, sourceName);
         return Response.json({ success: true, data: { hash: mvJob } });
       }
       if (url.pathname === '/api/separation/get') {
@@ -143,7 +144,7 @@ test('Gaudio completes a multipart upload, submits once, and saves SHQ vocals an
       operations.push(path);
       const payload = init.body && JSON.parse(String(init.body));
       if (path === '/files/upload-multipart/create') {
-        assert.deepEqual(payload, { fileName: 'audio.wav', fileSize: wav.length });
+        assert.deepEqual(payload, { fileName: sourceName, fileSize: wav.length });
         return gaOk({ uploadId: 'test-upload-id', chunkSize: 8, preSignedUrl: [gaUpload + '&partNumber=1', gaUpload + '&partNumber=2'] });
       }
       if (path === '/files/upload-multipart/complete') {
@@ -185,5 +186,5 @@ test('cloud separation blocks untrusted destinations and does not retry a lost s
     },
   }), (error: unknown) => error instanceof Error && /Check your MVSEP jobs before submitting again/.test(error.message) && !error.message.includes(apiKey));
   assert.equal(calls, 1);
-  assert.deepEqual(await readdir(input.outputDirectory), ['Private Demo Song.wav']);
+  assert.deepEqual(await readdir(input.outputDirectory), [sourceName]);
 });

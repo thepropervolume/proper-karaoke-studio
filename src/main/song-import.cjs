@@ -5,41 +5,10 @@ const path = require('node:path');
 const { projectSchema, saveProject } = require('../domain/project-file.mjs');
 const { projectSuffix } = require('../domain/project-filename.mjs');
 const { probeAudio } = require('./studio-operations.cjs');
-const { downloadSongRecording, validateSongUrl } = require('./song-source.cjs');
-
-function importedText(value) {
-  if (typeof value !== 'string') return '';
-  // A provider page title can be the original link. Keep signed URLs out of project metadata.
-  return value.replace(/https?:\/\/[^\s<>"']+/gi, '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 300);
-}
-
-function songImportDetails(metadata = {}, input = {}) {
-  const track = importedText(metadata.track);
-  const pageTitle = importedText(metadata.title);
-  const artist = importedText(metadata.artist) || (Array.isArray(metadata.artists)
-    ? importedText(metadata.artists.slice(0, 12).map(importedText).filter(Boolean).join(', ')) : '');
-  const overrideTitle = importedText(input.title);
-  const overrideArtist = importedText(input.artist);
-  return { title: overrideTitle || track || pageTitle || 'Imported Song', artist: overrideArtist || artist,
-    suggestedDetails: !(overrideTitle || track) || !(overrideArtist || artist) };
-}
+const { downloadSongRecording, validateSongUrl, songBaseName } = require('./song-source.cjs');
 
 function originalSongStem(audio, durationSeconds) {
   return { id: randomUUID(), name: 'Original Recording', role: 'other', voice: '', path: audio, durationSeconds, volume: 1 };
-}
-
-function newFolderName(artist, title) {
-  const proposed = [importedText(artist), importedText(title)].filter(Boolean).join(' - ');
-  const safe = proposed.replace(/[\\/:*?"<>|]/g, '-').replace(/^\.*|[. ]+$/g, '');
-  const chars = [];
-  let bytes = 0;
-  for (const char of safe) {
-    bytes += Buffer.byteLength(char);
-    if (bytes > 90) break;
-    chars.push(char);
-  }
-  const name = chars.join('').replace(/[. ]+$/, '') || 'Imported Song';
-  return /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/iu.test(name) ? '_' + name : name;
 }
 
 async function createImportFolder({ directory, parentDirectory, artist, title }) {
@@ -53,7 +22,7 @@ async function createImportFolder({ directory, parentDirectory, artist, title })
     return chosen;
   }
   const parent = await realpath(parentDirectory);
-  const name = newFolderName(artist, title);
+  const name = songBaseName({ artist, title }, 90);
   for (let attempt = 1; attempt <= 1000; attempt++) {
     const chosen = path.join(parent, attempt === 1 ? name : `${name} (${attempt})`);
     try { await mkdir(chosen); return chosen; }
@@ -71,10 +40,10 @@ async function importSong(input, { download = downloadSongRecording, probe = pro
   const directory = await createImportFolder(input);
   let recording;
   try {
-    recording = await download({ url, directory, ffmpegPath, ytDlpPath, signal, onProgress, singleOnly: true });
+    recording = await download({ url, directory, artist: input.artist, title: input.title, ffmpegPath, ytDlpPath, signal, onProgress, singleOnly: true });
     const durationSeconds = await probe(recording.audio, ffmpegPath);
     if (!(durationSeconds > 0 && durationSeconds <= 3600)) throw new Error('Choose a song up to 60 minutes long.');
-    const { title, artist, suggestedDetails } = songImportDetails(recording.metadata, input);
+    const { title, artist, suggestedDetails } = recording.details;
     const project = path.join(directory, 'song' + projectSuffix);
     // After the WAV has committed, finish saving its editable project even if Cancel was clicked late.
     onProgress?.('Saving project…');
@@ -89,4 +58,4 @@ async function importSong(input, { download = downloadSongRecording, probe = pro
   }
 }
 
-module.exports = { importSong, originalSongStem, songImportDetails };
+module.exports = { importSong, originalSongStem };

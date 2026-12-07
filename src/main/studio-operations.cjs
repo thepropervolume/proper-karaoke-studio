@@ -20,6 +20,7 @@ const { describeLyricFont, fontFile } = require('./lyric-fonts.cjs');
 const { separatorModels } = require('../domain/studio-options.json');
 const { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isCloudAlignmentEngine } = require('../domain/alignment-engines.ts');
 const { alignCloudLyrics, vultrMaximumBytes } = require('./cloud-alignment.cjs');
+const { mediaUploadName } = require('./media-filename.cjs');
 const { matchProviderWords } = require('../domain/forced-alignment.ts');
 const { localSeparatorArgs } = require('./separation-options.cjs');
 const { resolveSeparatorExecutable, normalizeEnsemble, runAudioSeparator } = require('./local-separator.cjs');
@@ -603,7 +604,7 @@ async function runAlignmentRange({ range, ...request }, ffmpegPath, align) {
   }
   const length = endSeconds - startSeconds;
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'tpv-align-section-'));
-  const audioPath = path.join(folder, 'section.wav');
+  const audioPath = path.join(folder, mediaUploadName(request.audioPath, '.wav'));
   try {
     // Output-side seeking discards decoded samples before the requested start.
     await spawnTool(ffmpegPath, ['-v', 'error', '-nostdin', '-i', request.audioPath, '-ss', decimal(startSeconds),
@@ -638,7 +639,7 @@ async function runCloudAlignment(request, key, ffmpegPath = defaultSettings.ffmp
   // Compress a private copy for large WAV files and formats that Vultr cannot ingest directly.
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'tpv-vultr-'));
   try {
-    const audioPath = path.join(folder, 'audio.mp3');
+    const audioPath = path.join(folder, mediaUploadName(request.audioPath, '.mp3'));
     await spawnTool(ffmpegPath, ['-v', 'error', '-nostdin', '-i', request.audioPath,
       '-map', '0:a:0', '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '96k', audioPath], 'FFmpeg audio preparation for Vultr');
     return await align(audioPath);

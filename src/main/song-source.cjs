@@ -3,6 +3,7 @@ const { constants } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { promisify } = require('node:util');
+const { portableMediaBase } = require('./media-filename.cjs');
 
 const runFile = promisify(execFile);
 const mediaFolder = 'media-tools';
@@ -127,6 +128,27 @@ async function songFile(file) {
   return result?.isFile() && result.size > 44;
 }
 
+function importedText(value) {
+  if (typeof value !== 'string') return '';
+  // A provider page title can be the original link. Keep signed URLs out of project metadata and filenames.
+  return value.replace(/https?:\/\/[^\s<>"']+/gi, '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 300);
+}
+
+function songImportDetails(metadata = {}, input = {}) {
+  const track = importedText(metadata.track);
+  const pageTitle = importedText(metadata.title);
+  const artist = importedText(metadata.artist) || (Array.isArray(metadata.artists)
+    ? importedText(metadata.artists.slice(0, 12).map(importedText).filter(Boolean).join(', ')) : '');
+  const overrideTitle = importedText(input.title);
+  const overrideArtist = importedText(input.artist);
+  return { title: overrideTitle || track || pageTitle || 'Imported Song', artist: overrideArtist || artist,
+    suggestedDetails: !(overrideTitle || track) || !(overrideArtist || artist) };
+}
+
+function songBaseName({ artist, title }, maxBytes) {
+  return portableMediaBase([importedText(artist), importedText(title)].filter(Boolean).join(' - '), 'Imported Song', maxBytes);
+}
+
 function readRecording(stdout) {
   const lines = stdout.trim().split(/\r?\n/);
   if (lines.length === 1) {
@@ -139,17 +161,12 @@ function readRecording(stdout) {
 }
 
 /** Download one recording, returning only the small metadata subset needed for the project. */
-async function downloadSongRecording({ url, directory, ytDlpPath, ffmpegPath = 'ffmpeg', signal, onProgress, singleOnly = false }) {
+async function downloadSongRecording({ url, directory, artist, title, ytDlpPath, ffmpegPath = 'ffmpeg', signal, onProgress, singleOnly = false }) {
   const source = validateSongUrl(url);
   const downloader = await resolveYtDlp(ytDlpPath);
   const ffmpeg = commandPath(ffmpegPath);
   const outputDirectory = path.resolve(directory);
   await fs.mkdir(outputDirectory, { recursive: true });
-  const output = path.join(outputDirectory, 'source.wav');
-  if (await fs.lstat(output).then(() => true, error => {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  })) throw new Error('The output directory already contains source.wav. Choose another directory.');
   const work = await fs.mkdtemp(path.join(outputDirectory, '.tpv-source-'));
   const env = mediaEnvironment();
   const options = { cwd: work, label: 'FFmpeg', signal, env, timeout: 300_000, installHint: 'Install FFmpeg or select its executable.' };
@@ -174,20 +191,24 @@ async function downloadSongRecording({ url, directory, ytDlpPath, ffmpegPath = '
     if (path.dirname(downloaded) !== work || !/^download\.[a-z0-9]+$/i.test(path.basename(downloaded)) || !await songFile(downloaded)) {
       throw new Error('yt-dlp did not return a readable recording in the download folder.');
     }
-    const wav = path.join(work, 'source.wav');
+    const details = songImportDetails(info, { artist, title });
+    const filename = songBaseName(details) + '.wav';
+    const output = path.join(outputDirectory, filename);
+    if (await fs.lstat(output).then(() => true, error => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    })) throw Object.assign(new Error('The output directory already contains ' + filename + '. Choose another directory.'), { code: 'EEXIST' });
+    const wav = path.join(work, 'decoded.wav');
     onProgress?.('Preparing WAV…');
     await runTool(ffmpeg, ['-v', 'error', '-nostdin', '-n', '-abort_on', 'empty_output', '-protocol_whitelist', 'file', '-i', downloaded,
       '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1', '-c:a', 'pcm_s16le', wav], options);
     if (!await songFile(wav)) throw new Error('The recording did not contain decodable audio.');
     if (signal?.aborted) throw canceled();
-    try {
-      await fs.link(wav, output);
-    } catch (error) {
+    await fs.link(wav, output).catch(error => {
       if (!['ENOTSUP', 'EPERM', 'EOPNOTSUPP'].includes(error.code)) throw error;
-      await fs.copyFile(wav, output, constants.COPYFILE_EXCL);
-    }
-    const { title, track, artist, artists } = info;
-    return { audio: output, metadata: { title, track, artist, artists } };
+      return fs.copyFile(wav, output, constants.COPYFILE_EXCL);
+    });
+    return { audio: output, details };
   } catch (error) {
     cleanupSafe = error.cleanupSafe !== false;
     throw error;
@@ -198,4 +219,4 @@ async function downloadSongRecording({ url, directory, ytDlpPath, ffmpegPath = '
 
 async function downloadSongAudio(request) { return (await downloadSongRecording(request)).audio; }
 
-module.exports = { validateSongUrl, resolveYtDlp, downloadSongAudio, downloadSongRecording };
+module.exports = { validateSongUrl, resolveYtDlp, downloadSongAudio, downloadSongRecording, songBaseName, songImportDetails };

@@ -6,6 +6,7 @@ const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { setTimeout: wait } = require('node:timers/promises');
 const { separatorModels } = require('../domain/studio-options.json');
+const { mediaUploadName } = require('./media-filename.cjs');
 
 const audioTypes = { '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.m4a': 'audio/mp4' };
 const sourceLimit = 1_000_000_000;
@@ -83,7 +84,7 @@ async function openSource(sourcePath, brand) {
   try { blob = await openAsBlob(sourcePath, { type: audioTypes[extension] }); }
   catch { throw new Error('KaraStudio could not read the selected audio file.'); }
   if (!blob.size || blob.size > sourceLimit) throw new Error('Choose a nonempty audio file no larger than 1 GB.');
-  return { blob, filename: 'audio' + extension };
+  return { blob, filename: mediaUploadName(sourcePath, extension) };
 }
 
 async function saveWav(fetchImpl, url, file, label, signal) {
@@ -227,7 +228,10 @@ const mvsep = createSeparator({
     const created = await mvsepRequest(fetchImpl, '/separation/create', { method: 'POST', body: form }, 'MVSEP submission', signal, transferTimeout);
     if (created?.success !== true) throw new Error('MVSEP rejected the separation. Check your account, service queue, and audio file.');
     const id = created.data?.hash;
-    if (typeof id !== 'string' || !/^[\w.-]{8,256}$/u.test(id)) throw new Error('MVSEP returned an invalid job reference.');
+    // MVSEP may append the uploaded filename to its job reference. It is used only as an encoded query value.
+    if (typeof id !== 'string' || id.length < 8 || Buffer.byteLength(id) > 256 || /[\\/:*?"<>|\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(id)) {
+      throw new Error('MVSEP returned an invalid job reference.');
+    }
     identify(id);
     const query = new URLSearchParams({ hash: id });
     const result = await pollJob(async deadline => {

@@ -28,12 +28,13 @@ test('song creation aligns on the lead, retains the stems, and saves an exportab
   const dependencies = {
     acquire: async (folder: string) => {
       stages.push('acquire');
-      const downloaded = join(folder, 'source.wav');
+      const downloaded = join(folder, 'Our Artist - Our Title.wav');
       await copyFile(audio, downloaded);
       return downloaded;
     },
     separate: { adapter: 'audio-separator', run: async (source: string, outputDirectory: string) => {
       stages.push('separate');
+      assert.ok(source.endsWith('Our Artist - Our Title.wav') || source === audio);
       const files = ['Instrumental.wav', 'Lead.wav', 'Backing.wav', 'Notes.wav'].map(file => join(outputDirectory, file));
       for (const file of files) await copyFile(source, file);
       return { files, outputDirectory };
@@ -89,7 +90,7 @@ test('song creation aligns on the lead, retains the stems, and saves an exportab
     ...dependencies, getLyrics: async () => { throw new Error('Lookup unavailable'); },
   }), /Lookup unavailable.*project is saved/);
   const recovered = await loadProject(join(failedLookup, 'song.json.psj'));
-  assert.equal(recovered.stems[0].path, join(failedLookup, 'source.wav'));
+  assert.equal(recovered.stems[0].path, join(failedLookup, 'Our Artist - Our Title.wav'));
   assert.equal(recovered.stems[0].name, 'Original Recording');
   assert.equal(recovered.lyrics.length, 0);
 });

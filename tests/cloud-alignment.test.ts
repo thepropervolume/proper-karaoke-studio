@@ -62,7 +62,7 @@ test('Vultr submits exact supplied lyrics for music alignment once and returns c
       assert.equal(init.body.get('language'), 'en');
       assert.equal(init.body.get('text'), lyrics.join('\n'));
       const file = init.body.get('file') as File;
-      assert.equal(file.name, 'audio.wav');
+      assert.equal(file.name, 'Private Song Name.wav');
       assert.equal(file.type, 'audio/wav');
       assert.deepEqual(Buffer.from(await file.arrayBuffer()), source);
       return Response.json({ duration: 9, unaligned: [], lines: [{ index: 0, certain: true }, { index: 1, certain: false }],
@@ -112,8 +112,8 @@ test('AudioShake uploads the lyric text separately and polls only the submitted 
         assert(init.body instanceof FormData);
         const file = init.body.get('file') as File;
         steps.push(file.name);
-        if (file.name === 'audio.flac') {
-          assert.equal(file.type, 'audio/flac');
+        if (file.type === 'audio/flac') {
+          assert.equal(file.name, 'Private Song Name.flac');
           assert.deepEqual(Buffer.from(await file.arrayBuffer()), source);
           return Response.json({ id: 'test-audio-1' });
         }
@@ -138,7 +138,7 @@ test('AudioShake uploads the lyric text separately and polls only the submitted 
         output: [{ format: 'json', link: output }] }] });
     },
   });
-  assert.deepEqual(steps, ['audio.flac', 'lyrics.txt', 'submit', 'poll', 'poll', 'download']);
+  assert.deepEqual(steps, ['Private Song Name.flac', 'lyrics.txt', 'submit', 'poll', 'poll', 'download']);
   assert.deepEqual(delays, [5000, 15_000, 5000]);
   assert.deepEqual(result, { duration: 6.2, words: [
     { word: 'Here', start: 0, end: 0.8 }, { word: 'Together', start: 4.4, end: 5.2, confidence: 0.75 },

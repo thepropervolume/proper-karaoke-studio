@@ -5,6 +5,7 @@ const { extname, isAbsolute, join } = require('node:path');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { setTimeout: waitFor } = require('node:timers/promises');
+const { mediaUploadName } = require('./media-filename.cjs');
 
 const API = 'https://api.tuanziai.com';
 const STORAGE_HOSTS = new Set([
@@ -243,7 +244,7 @@ async function separateWithDango({ credentials, sourcePath, outputDirectory: par
   let outputs = [];
   try {
     onProgress?.({ message: 'Uploading audio to Dango AI…' });
-    const filename = 'song' + extension;
+    const filename = mediaUploadName(sourcePath, extension);
     const channel = await api('/vocal-remover/upload/channel', {
       data: {
         uploadVersion: 2, style: Number(style), filename,

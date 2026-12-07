@@ -35,12 +35,21 @@ test('yt-dlp resolves a CLI override, profile environment, packaged tool, then P
 });
 
 test('song import uses track metadata and never treats uploader as the artist', () => {
-  assert.deepEqual(imports.songImportDetails({ title: 'Source page', track: 'Real song', artists: ['First', 'Second'] }),
+  assert.deepEqual(songs.songImportDetails({ title: 'Source page', track: 'Real song', artists: ['First', 'Second'] }),
     { title: 'Real song', artist: 'First, Second', suggestedDetails: false });
-  assert.deepEqual(imports.songImportDetails({ title: 'https://example.com/media?secret=test', uploader: 'Random channel' }),
+  assert.deepEqual(songs.songImportDetails({ title: 'https://example.com/media?secret=test', uploader: 'Random channel' }),
     { title: 'Imported Song', artist: '', suggestedDetails: true });
-  assert.deepEqual(imports.songImportDetails({ title: 'Page', artist: 'Default' }, { title: 'Override', artist: 'Also override' }),
+  assert.deepEqual(songs.songImportDetails({ title: 'Page', artist: 'Default' }, { title: 'Override', artist: 'Also override' }),
     { title: 'Override', artist: 'Also override', suggestedDetails: false });
+});
+
+test('source filenames retain readable artist and title while staying portable', () => {
+  assert.equal(songs.songBaseName({ artist: 'Sigur Rós', title: 'Stefán' }), 'Sigur Rós - Stefán');
+  assert.equal(songs.songBaseName({ artist: 'AC/DC', title: 'Back in Black' }), 'AC-DC - Back in Black');
+  assert.equal(songs.songBaseName({ title: 'CON.' }), '_CON');
+  assert.equal(songs.songBaseName({ title: 'Title Only' }), 'Title Only');
+  assert.equal(songs.songBaseName({ title: '...' }), 'Imported Song');
+  assert.ok(Buffer.byteLength(songs.songBaseName({ title: '🎵'.repeat(100) })) <= 220);
 });
 
 test('yt-dlp converts one web video to a WAV and keeps URL secrets out of errors', {
@@ -81,16 +90,17 @@ test('yt-dlp converts one web video to a WAV and keeps URL secrets out of errors
   const base = 'http://127.0.0.1:' + address.port;
   const url = base + '/audio.mp4?token=sample-private-query&version=2';
   const outputDirectory = join(directory, 'first song');
-  const file = await songs.downloadSongAudio({ url, directory: outputDirectory });
-  assert.equal(file, join(outputDirectory, 'source.wav'));
+  const sourceRequest = { url, directory: outputDirectory, artist: 'Example Artist', title: 'Example Song' };
+  const file = await songs.downloadSongAudio(sourceRequest);
+  assert.equal(file, join(outputDirectory, 'Example Artist - Example Song.wav'));
   const audio = await readFile(file);
   assert.equal(audio.subarray(0, 4).toString(), 'RIFF');
   assert.equal(audio.subarray(8, 12).toString(), 'WAVE');
   assert.ok(audio.length > 10_000);
   assert.ok(seen.includes('/audio.mp4?token=sample-private-query&version=2'));
-  assert.deepEqual(await readdir(outputDirectory), ['source.wav']);
+  assert.deepEqual(await readdir(outputDirectory), ['Example Artist - Example Song.wav']);
 
-  await assert.rejects(songs.downloadSongAudio({ url, directory: outputDirectory }), /already contains source.wav/);
+  await assert.rejects(songs.downloadSongAudio(sourceRequest), { code: 'EEXIST' });
   assert.deepEqual(await readFile(file), audio);
   const playlistDirectory = join(directory, 'first playlist song');
   await songs.downloadSongAudio({ url: base + '/playlist', directory: playlistDirectory });
@@ -102,15 +112,16 @@ test('yt-dlp converts one web video to a WAV and keeps URL secrets out of errors
   assert.deepEqual(await readdir(failedDirectory), []);
 
   const importFolder = join(directory, 'new project');
-  const result = await imports.importSong({ url, directory: importFolder, artist: 'Example Artist' });
-  assert.equal(result.audio, join(importFolder, 'source.wav'));
+  const result = await imports.importSong({ url, directory: importFolder, artist: 'Example Artist', title: 'Example Song' });
+  assert.equal(result.audio, join(importFolder, 'Example Artist - Example Song.wav'));
   assert.equal(result.project, join(importFolder, 'song.json.psj'));
   const project = await loadProject(result.project);
   assert.equal(project.artist, 'Example Artist');
+  assert.equal(project.title, 'Example Song');
   assert.equal(project.stems[0].path, result.audio);
   assert.equal(project.stems[0].role, 'other');
   assert.equal(project.stems[0].volume, 1);
-  assert.match(await readFile(result.project, 'utf8'), /"path": "source\.wav"/);
+  assert.match(await readFile(result.project, 'utf8'), /"path": "Example Artist - Example Song\.wav"/);
   assert.doesNotMatch(await readFile(result.project, 'utf8'), /sample-private-query/);
   await assert.rejects(imports.importSong({ url, directory: importFolder }), /already exists/);
   await assert.rejects(imports.importSong({ url: base + '/playlist', directory: join(directory, 'no playlist project') }), /playlist/);
