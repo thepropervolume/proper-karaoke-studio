@@ -24,6 +24,8 @@ import { videoPresentationAssets } from '../domain/video-presentation.ts';
 import { normalizeVideoExportOptions, offsetExportLyrics } from '../domain/video-export-options.ts';
 import { applyProjectVisuals, projectVisuals } from './project-visuals.mjs';
 import { createSong, renderProjectVideo } from './song-create.mjs';
+import { readSongBranding } from './song-branding.mjs';
+import { exportSongPackage, requirePackageTitle } from './song-package.mjs';
 import { separatedStemRole } from '../domain/separated-stem-role.ts';
 import { commandHelp, diagnosticText, errorStatus, globalOptions, hasFileOutput, outputFormat, resultText } from './terminal.mjs';
 import { desktopSettingsCommand, resolveSettings, settingsCommand, settingsFile } from './settings.mjs';
@@ -64,9 +66,11 @@ const commands = {
   'models download': ' <model>',
   'audio process': audioSourceFlags + ' --output <directory>' + separationFlags + ' [--approve-cloud]',
   'audio download': ' --url <url> --output <file.wav> [--yt-dlp <exe>] [--ffmpeg <exe>] [--force]',
-  'song create': audioSourceFlags + ' --lyrics <file> --artist <artist> --title <title> --output-dir <new-directory>' +
+  'song create': audioSourceFlags + ' --artist <artist> --title <title> --output-dir <new-directory>' +
+    ' [--lyrics <file> | --lyrics-source <source>] [--album <album>] [--lyrics-duration <seconds>] [--ktools-home <directory>] [--lyrics-python <exe>]' +
     separationFlags + alignmentFlags + ' [--timing <align|keep>] [--align-source <lead|original>] [--backing-volume <0–1>]' +
-    ' [--style <preset.json>] [--presentation <preset.json>] [--backdrop <file>] [--no-loop]' + videoFlags + ' [--approve-cloud]',
+    ' [--branding <branding.json>] [--style <preset.json>] [--presentation <preset.json>] [--backdrop <file>] [--no-loop]' +
+    videoFlags + ' [--package] [--approve-cloud]',
   'lyrics import': ' <file> [--mapping <mapping.json>]',
   'lyrics show': ' [<line>]',
   'lyrics set': ' <text-file> | --text <lyrics>',
@@ -94,6 +98,7 @@ const commands = {
   'lyrics languages': ' [--engine <whisperx|qwen|vultr|audioshake>]',
   'export lyrics': ' <json|lrc|srt|cdg> --output <file> [--lyric-offset-ms <ms>] [--force] [--original] [--ffmpeg <exe>]',
   'export video': ' --output <file>' + videoFlags + ' [--ffmpeg <exe>] [--force]',
+  'export package': ' --output-dir <new-directory>' + videoFlags + ' [--ffmpeg <exe>]',
   'export kit': ' --output <file> [--force]',
   'settings show': '',
   'settings get': ' <key>',
@@ -129,7 +134,7 @@ const commands = {
 };
 
 const booleanOptions = new Set(['help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'loop', 'clear', 'original', 'status',
-  'approve-cloud', 'flagged', 'reassign', 'update', 'no-font', 'from-project', 'reset', 'default']);
+  'approve-cloud', 'flagged', 'reassign', 'update', 'no-font', 'from-project', 'reset', 'default', 'package']);
 const profileGroups = new Set(['fonts', 'presets', 'recent', 'recovery', 'shortcuts']);
 const standaloneCommands = new Set([
   'audio download', 'audio process', 'audio models', 'stems models', 'lyrics format',
@@ -196,6 +201,12 @@ function getVideoOptions(options) {
 async function exportProject(action, args, settings) {
   positionals(args, action === 'lyrics' ? 1 : 0);
   const videoOptions = getVideoOptions(args.options);
+  const ffmpegPath = args.options.ffmpeg || settings.ffmpegPath;
+  if (action === 'package') {
+    const directory = path.resolve(requiredOption(args.options, 'output-dir'));
+    return exportSongPackage({ project: await loadProject(projectFile(args)), directory, videoOptions, ffmpegPath,
+      progress: args.reportProgress ? message => console.error(diagnosticText(message)) : undefined });
+  }
   const destination = path.resolve(requiredOption(args.options, 'output'));
   const file = projectFile(args);
   const project = await loadProject(file);
@@ -231,7 +242,7 @@ async function exportProject(action, args, settings) {
           lyricStyle: project.lyricStyle,
           singers: project.singers,
           customFontPath,
-          ffmpegPath: args.options.ffmpeg || settings.ffmpegPath,
+          ffmpegPath,
         }, destination, overwrite);
       }
     } else {
@@ -240,7 +251,7 @@ async function exportProject(action, args, settings) {
       await operations.writeOutput(destination, overwrite, file => writeFile(file, lyricContents(project, shifted)[format], 'utf8'));
     }
   } else if (action === 'video') {
-    await renderProjectVideo(project, videoOptions, args.options.ffmpeg || settings.ffmpegPath, destination, overwrite);
+    await renderProjectVideo(project, videoOptions, ffmpegPath, destination, overwrite);
   } else {
     const { json, lrc, srt } = lyricContents(project);
     await operations.exportKit({
@@ -546,33 +557,50 @@ async function produceSong(args, settings) {
   if (options.project !== undefined) usage('song create makes a new project inside --output-dir.');
   const { audio, acquire } = audioSource(options, settings);
   const directory = path.resolve(requiredOption(options, 'output-dir'));
-  const lyricFile = path.resolve(requiredOption(options, 'lyrics'));
+  const lyricFile = options.lyrics === undefined ? null : path.resolve(requiredOption(options, 'lyrics'));
   const title = requiredOption(options, 'title').trim(), artist = requiredOption(options, 'artist').trim();
   if (title.length > 300 || artist.length > 300) usage('Song title and artist may each contain up to 300 characters.');
   const timing = options.timing ?? 'align', alignSource = options['align-source'] ?? 'lead';
   if (!['align', 'keep'].includes(timing)) usage('Choose --timing align or keep.');
   if (!['lead', 'original'].includes(alignSource)) usage('Choose --align-source lead or original.');
+  const lookupOptions = ['lyrics-source', 'album', 'lyrics-duration', 'ktools-home', 'lyrics-python'];
+  if (lyricFile && lookupOptions.some(key => options[key] !== undefined)) usage('Lyric lookup options apply when --lyrics is omitted.');
+  if (timing === 'keep' && !lyricFile) usage('--timing keep requires an explicitly supplied timed --lyrics file.');
   if (timing === 'keep' && [options.engine, options.language, options.python, options['align-source']].some(value => value !== undefined))
     usage('AI Sync options require --timing align.');
   const backingVolume = options['backing-volume'] === undefined ? 1 : Number(requiredOption(options, 'backing-volume'));
   if (!Number.isFinite(backingVolume) || backingVolume < 0 || backingVolume > 1) usage('--backing-volume must be between 0 and 1.');
+  const duration = options['lyrics-duration'] === undefined ? undefined : Number(requiredOption(options, 'lyrics-duration'));
+  if (duration !== undefined && (!Number.isFinite(duration) || duration <= 0 || duration > 3600)) usage('Provide a lyric lookup duration in seconds, up to 3600.');
   const videoOptions = getVideoOptions(options);
-  if (options['no-loop'] && !options.backdrop) usage('--no-loop requires --backdrop.');
-  const backgroundPath = options.backdrop === undefined ? null
-    : await operations.localFile(path.resolve(requiredOption(options, 'backdrop')), operations.BACKGROUND_EXTENSIONS);
+  const optional = name => options[name] === undefined ? undefined : requiredOption(options, name);
+  const branding = await readSongBranding(optional('branding'));
+  const backdrop = optional('backdrop') ?? branding.backdrop;
+  if (options['no-loop'] && !backdrop) usage('--no-loop requires a backdrop.');
+  const backgroundPath = backdrop ? await operations.localFile(path.resolve(backdrop), operations.BACKGROUND_EXTENSIONS) : null;
   const ffmpegPath = options.ffmpeg || settings.ffmpegPath;
   const separate = prepareSeparation(args, settings, true);
   const align = timing === 'align' ? await prepareAlignment(args, settings) : null;
-  const presentationFile = options.presentation === undefined ? undefined : requiredOption(options, 'presentation');
-  const styleFile = options.style === undefined ? undefined : requiredOption(options, 'style');
+  const progress = args.reportProgress ? message => console.error(diagnosticText(message)) : undefined;
+  if (align && !isCloudAlignmentEngine(align.engine)) {
+    align.smart = async (request, cues, isolatedVocal) => smartAlignment.alignSmart({ request, cues, isolatedVocal,
+      ffmpegPath, align: align.run, progress });
+  }
   return createSong({
     directory, title, artist, audio, lyricFile, timing, alignSource, backingVolume, videoOptions, ffmpegPath,
-    backgroundPath, backgroundLoop: !options['no-loop'],
+    backgroundPath, backgroundLoop: !options['no-loop'] && branding.backgroundLoop !== false,
+    lyricLookup: { duration, source: optional('lyrics-source'), album: optional('album'), ktoolsHome: optional('ktools-home'),
+      ktoolsPython: optional('lyrics-python'), formatting: settings.lyricFormat },
   }, {
-    acquire, separate, align, progress: args.reportProgress ? message => console.error(diagnosticText(message)) : undefined,
-    styleProject: project => applyProjectVisuals(project, {
-      presentationFile, styleFile, ffmpegPath, fontDirectory: path.join(path.dirname(settingsFile(options)), 'preset-fonts'),
-    }),
+    acquire, separate, align, progress, renderPackage: options.package ? exportSongPackage : undefined,
+    styleProject: async project => {
+      const styled = await applyProjectVisuals(project, {
+        presentationFile: optional('presentation') ?? branding.presentation, styleFile: optional('style') ?? branding.style,
+        ffmpegPath, fontDirectory: path.join(path.dirname(settingsFile(options)), 'preset-fonts'),
+      });
+      if (options.package) requirePackageTitle(styled);
+      return styled;
+    },
   });
 }
 

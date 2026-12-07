@@ -4,7 +4,18 @@
 
 KaraStudio is a desktop authoring tool for creating karaoke tracks from audio stems and timed lyrics. It previews the result with the same lyric renderer used in KaraBooth, then exports a video or a portable TPV kit.
 
-## Prototype 0.23.0
+## One-command karaoke production
+
+1. Provide one recording URL, confirm the artist and title, and pick a reusable brand setup. The setup points to a lyric style, title and logo settings, and an optional song backdrop. Explicit flags can override those choices for one recording.
+2. Download the source to the job folder. Use supplied lyrics when available, or use the configured ktools lookup and formatting rules. Keep the selected lyrics and lookup report beside the editable project for review.
+3. Separate the accompaniment from the lead. Use a model that can retain backing vocals in the accompaniment or provide them as a separate stem. For separate stems, mix the accompaniment plus the chosen backing gain while keeping lead muted. Preserve the stems for re-editing.
+4. Align the lyrics to the same recording. Prefer an isolated lead when available. Check for timing drift and save cues that still need attention in the project. Keep explicitly supplied timings only when requested.
+5. Render the branded MP4, a JPEG from the composed title screen, a CD+G/MP3 ZIP, and Enhanced LRC. The CD+G graphics, paired MP3, and Enhanced LRC use the same song clock. The MP4 also carries the presentation timing for titles and animation. Keep a review manifest with the outputs and flagged cues.
+6. Review the recording version, audible backing mix, cue accuracy, and title layout. Revise the project and regenerate the package without repeating the download or separation. Publication to YouTube requires a separate human action.
+
+The workflow is available through `song create --package` and `export package`. Work still needed for the URL-only workflow includes identifying the song and distinguishing covers, live takes, and album versions from video metadata. The brand file groups presentation assets. A complete production profile would also retain the separator and model, alignment engine, lyric source, output quality, and naming. Backing-vocal behavior and timing quality need verification on representative recordings before choosing defaults. A resumable job can later retain the source and completed stages across early failures.
+
+## Prototype 0.24.0
 
 ### Implemented
 

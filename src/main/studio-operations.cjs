@@ -305,6 +305,65 @@ async function exportCdg(input, destination, overwrite = true) {
   return writeOutput(destination, overwrite, file => fs.writeFile(file, bytes));
 }
 
+const mixLimiter = 'alimiter=limit=0.95:latency=1';
+
+async function addStemMix(stems, args, filters, firstInput) {
+  const channels = [];
+  for (const [index, stem] of stems.entries()) {
+    args.push('-i', await localFile(stem.path, AUDIO_EXTENSIONS));
+    const channel = '[a' + index + ']';
+    const volume = Math.max(0, Math.min(2, Number(stem.volume) || 0));
+    filters.push('[' + (index + firstInput) + ':a]volume=' + volume + channel);
+    channels.push(channel);
+  }
+  return channels.join('') + 'amix=inputs=' + channels.length + ':normalize=0:duration=longest';
+}
+
+function cdgPairName(value) {
+  const cleaned = value.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/gu, '').trim();
+  let name = '', bytes = 0;
+  for (const character of cleaned) {
+    bytes += Buffer.byteLength(character);
+    if (bytes > 240) break;
+    name += character;
+  }
+  name = name.replace(/[. ]+$/, '') || 'Karaoke';
+  return /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/iu.test(name) ? '_' + name : name;
+}
+
+async function exportCdgPackage(input, destination, overwrite = false) {
+  if (!Array.isArray(input?.stems) || !input.stems.length || input.stems.length > 24) {
+    throw new Error('Add at least one audio stem before exporting MP3+G.');
+  }
+  if (path.extname(destination).toLowerCase() !== '.zip') throw new Error('Choose a .zip file for the MP3+G package.');
+  const duration = Number(input.duration);
+  if (!Number.isFinite(duration) || duration <= 0 || duration > 3600) throw new Error('The project duration is invalid.');
+  if (!input.cdgPath && !input.lyrics?.length) throw new Error('Attach an original CD+G file or add timed lyric cues first.');
+  const title = text(input.title, 'song title', 300), artist = text(input.artist, 'song artist', 300);
+  const name = cdgPairName(text(input.baseName ?? [artist, title].filter(Boolean).join(' - '), 'MP3+G name', 603));
+  const ffmpeg = text(input.ffmpegPath ?? defaultSettings.ffmpegPath, 'FFmpeg executable', 4096).trim() || 'ffmpeg';
+  const args = ['-v', 'error', '-nostdin', '-y'];
+  const filters = [];
+  const mix = await addStemMix(input.stems, args, filters, 0);
+  // CD+G and its paired audio start on the song clock, without the video's title or animation delays.
+  filters.push(mix + ',apad=whole_dur=' + decimal(duration) + ',' + mixLimiter + '[mix]');
+  args.push('-filter_complex', filters.join(';'), '-map', '[mix]', '-t', decimal(duration), '-c:a', 'libmp3lame',
+    '-ar', '44100', '-ac', '2', '-b:a', '320k', '-metadata', 'title=' + title, '-metadata', 'artist=' + artist, '-f', 'mp3');
+
+  return writeOutput(destination, overwrite, async temporaryFile => {
+    const graphics = path.join(path.dirname(temporaryFile), 'graphics.cdg');
+    const audio = path.join(path.dirname(temporaryFile), 'mix.mp3');
+    await exportCdg({ ...input, duration, ffmpegPath: ffmpeg }, graphics, false);
+    await spawnTool(ffmpeg, [...args, audio], 'FFmpeg MP3 export');
+    const zip = new yazl.ZipFile();
+    zip.on('error', error => zip.outputStream.destroy(error));
+    zip.addFile(graphics, name + '.cdg');
+    zip.addFile(audio, name + '.mp3', { compress: false });
+    zip.end();
+    await pipeline(zip.outputStream, createWriteStream(temporaryFile));
+  });
+}
+
 async function exportKit(input, destination, overwrite = true) {
   if (!input || !Array.isArray(input.stems) || input.stems.length > 24 || !input.lyrics || typeof input.lyrics !== 'object') throw new Error('Invalid TPV kit project.');
   const manifest = text(input.manifest, 'kit manifest', 2 * 1024 * 1024);
@@ -435,12 +494,6 @@ async function exportVideo(input, destination, overwrite = true) {
       await fs.writeFile(assPath, text(ass, 'subtitle data', 8 * 1024 * 1024), 'utf8');
       base = backdropInput(args, frame, { ...backdrop, length: duration });
     }
-    const stems = [];
-    for (const stem of input.stems) {
-      const file = await localFile(stem.path, AUDIO_EXTENSIONS);
-      args.push('-i', file);
-      stems.push({ volume: Math.max(0, Math.min(2, Number(stem.volume) || 0)) });
-    }
     const afterSong = Math.max(0, timeline.duration - timeline.audioEnd);
     const pauseFrames = timeline.audioStart || afterSong
       ? 'tpad=start_mode=' + (input.cdgPath ? 'add' : 'clone') + ':start_duration=' + decimal(timeline.audioStart)
@@ -448,15 +501,14 @@ async function exportVideo(input, destination, overwrite = true) {
       : '';
     const filters = ['[0:v]' + base + ',trim=duration=' + duration + ',setpts=PTS-STARTPTS,' + pauseFrames
       + (input.cdgPath ? 'null' : 'subtitles=filename=lyrics.ass:fontsdir=' + lyricFontDirectory) + '[songVideo]'];
-    stems.forEach((stem, index) => filters.push('[' + (index + 1) + ':a]volume=' + stem.volume + '[a' + index + ']'));
-    const render = appendVideoPresentation({ args, filters, presentation, timeline, titleFonts, footerFonts, backdrop, frame, firstInput: stems.length + 1 });
-    const stemMix = stems.map((_stem, index) => '[a' + index + ']').join('') + 'amix=inputs=' + stems.length + ':normalize=0:duration=longest';
+    const stemMix = await addStemMix(input.stems, args, filters, 1);
+    const render = appendVideoPresentation({ args, filters, presentation, timeline, titleFonts, footerFonts, backdrop, frame, firstInput: input.stems.length + 1 });
     const songDelay = Math.round(timeline.audioStart * 1000);
     filters.push(stemMix + (songDelay ? ',adelay=' + songDelay + ':all=1' : '') + ',apad=whole_dur=' + decimal(timeline.duration) + '[songAudio]');
-    filters.push('[songAudio]' + render.audio.map(label => '[' + label + ']').join('') + 'amix=inputs=' + (render.audio.length + 1) + ':normalize=0:duration=longest,alimiter=limit=0.95:latency=1[mix]');
-    // Keep the previous AAC coder: FFmpeg 9.1's NMR default can stall at a silence-to-song boundary.
+    filters.push('[songAudio]' + render.audio.map(label => '[' + label + ']').join('') + 'amix=inputs=' + (render.audio.length + 1) + ':normalize=0:duration=longest,' + mixLimiter + '[mix]');
+    // The fast AAC coder avoids FFmpeg 9.1 stalls where opening silence meets audio.
     args.push('-filter_complex', filters.join(';'), '-map', '[' + render.video + ']', '-map', '[mix]', '-t', decimal(timeline.duration),
-      '-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-aac_coder', 'twoloop', '-b:a', '192k',
+      '-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-aac_coder', 'fast', '-b:a', '192k',
       '-movflags', '+faststart', '-metadata', 'title=' + title,
       '-metadata', 'artist=' + artist, '-f', 'mp4');
     return await writeOutput(destination, overwrite, temporaryFile => spawnTool(executable, [...args, temporaryFile], 'FFmpeg', { cwd: tempDir }));
@@ -654,4 +706,4 @@ async function alignLyrics(input, scriptPath, prepareExecutable, engine = 'whisp
   } finally { await fs.rm(tempDir, { recursive: true, force: true }); }
 }
 
-module.exports = { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, BACKGROUND_EXTENSIONS, ANIMATION_EXTENSIONS, LOGO_EXTENSIONS, cloudAdapter, defaultSettings, separationDefaults, text, localFile, readCdg, loadSettings, validateSettings, saveSettings, exportKit, exportVideo, exportCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runAlignmentRange, runCloudAlignment, probeAudio, probeVideoAnimation, writeOutput };
+module.exports = { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, BACKGROUND_EXTENSIONS, ANIMATION_EXTENSIONS, LOGO_EXTENSIONS, cloudAdapter, defaultSettings, separationDefaults, text, localFile, readCdg, loadSettings, validateSettings, saveSettings, exportKit, exportVideo, exportCdg, exportCdgPackage, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runAlignmentRange, runCloudAlignment, probeAudio, probeVideoAnimation, writeOutput };

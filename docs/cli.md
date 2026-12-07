@@ -12,17 +12,41 @@ From a source checkout with Node.js 24 or newer, run `npm run build` once, then 
 
 ## Create a karaoke video in one command
 
-Give `song create` a song URL or local audio file, a lyrics file, and the song details. Use a new output directory. This example uses Demucs for stem separation and the configured AI Sync engine for lyric timing.
+Give `song create` a song URL or local audio file and the exact artist and title. Use a new output directory. With `--lyrics`, KaraStudio uses your file. Without it, the CLI uses the installed ktools to fetch and format plain lyrics and saves the source files and lookup report in `lyric-sources/`.
 
     karastudio-cli song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --lyrics "Song.txt" --artist "Artist Name" --title "Song Title" --output-dir "./Song-karaoke" --adapter demucs --model htdemucs --model-options "two-stems=vocals"
 
-- The result includes `song.json.psj`, `karaoke.mp4`, and the separated audio under `stems/`. URL jobs also save the downloaded audio as `source.wav`. If rendering fails after the project saves, open the project or retry with `export video`.
+- The result includes `song.json.psj`, `karaoke.mp4`, and the separated audio under `stems/`. URL jobs also save the downloaded audio as `source.wav`. KaraStudio saves the editable project before trying AI Sync, so you can recover the stems and continue if alignment fails.
 - AI Sync uses the separated lead vocal when available and uses the original recording when there is no lead stem. Use `--align-source original` to align the original audio deliberately. Select an engine and language with `--engine` and `--language`.
 - Use `--timing keep` with LRC, Enhanced LRC, SRT, or KaraStudio lyrics JSON to use the file's existing timestamps. Supply the lyrics for the same recording and version.
 - The mix plays the instrumental and any backing vocals. The project retains the other stems with their gains set to zero. Set backing gain from 0 to 1 with `--backing-volume`. Use `stems edit` to adjust the saved mix for another export.
 - Add reusable `--style "style.json"` and `--presentation "presentation.json"` files, or choose a local `--backdrop "Stage Loop.mp4"`. Use `--resolution`, `--quality`, and `--lyric-offset-ms` for the video export.
+- Use `--lyrics-source`, `--album`, or `--lyrics-duration` to help ktools choose the recording. After local AI Sync checks for drift, remaining uncertain cues stay flagged in the project. Use `lyrics flags` to list them and `lyrics align --flagged` to retry them. Review the complete song before sharing it.
 
 The workflow uses FFmpeg and the selected separation tool. Set `--ffmpeg <executable>`, `--executable <separator>`, or `--yt-dlp <executable>` for tools outside PATH. Local AI Sync sets up its managed runtime as needed. For cloud separation or alignment, supply the corresponding environment credentials and `--approve-cloud`. That flag approves each selected provider's upload and potential charges for the run.
+
+### Produce a branded review package
+
+Create one branding JSON file that references the lyric style and presentation you want to reuse. Paths are relative to this file. Save a custom font with the lyric preset when exporting it, and set an enabled title card and your logo path in the presentation JSON. Explicit `--style`, `--presentation`, and `--backdrop` flags can override the corresponding branding paths for one run.
+
+```json
+{
+  "style": "tpv-lyrics.json",
+  "presentation": "tpv-presentation.json",
+  "backdrop": "assets/Stage Loop.mp4",
+  "backgroundLoop": true
+}
+```
+
+    karastudio-cli song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --artist "Artist Name" --title "Song Title" --branding "TPV.json" --package --output-dir "Song-karaoke"
+
+The `review/` directory contains `karaoke.mp4`, `karaoke.cdg.zip` with a matching `.cdg` and `.mp3`, `karaoke.enhanced.lrc`, a 1280×720 `thumbnail.jpg` from the settled title scene, and `review.json`. The video and MP3 use the project mix, including any audible backing-vocal stems. The paired audio and LRC follow the song clock. Title or animation offsets apply to the MP4 presentation, and the manifest reports when its song audio starts. Enhanced LRC includes word timestamps when the project has them.
+
+Open `song.json.psj` to review or adjust the mix and timing. Listen for missed or doubled backing vocals and check the flagged cues in context. Export the revised project into a fresh folder without rerunning acquisition, stem separation, or AI Sync.
+
+    karastudio-cli export package --project "Song-karaoke/song.json.psj" --output-dir "Song-karaoke/review-v2"
+
+The manifest marks each successful export as `needs-review`. Review and upload are separate actions.
 
 ### Download a source recording
 

@@ -3,12 +3,12 @@ import { stripVTControlCharacters } from 'node:util';
 
 const commandsByGroup = {
   project: 'Create, open, inspect, and style karaoke projects.',
-  song: 'Create a karaoke project and video from a recording and lyrics.',
+  song: 'Create a karaoke project, video, and review package from a recording.',
   audio: 'Download source audio or separate it into stems.',
   stems: 'Inspect, edit, and separate the tracks that make up a project.',
   lyrics: 'Fetch, format, edit, shift, and synchronize lyrics.',
   singers: 'Configure singers and assign lyric cues.',
-  export: 'Render a video, timed lyric file, or portable kit.',
+  export: 'Render a video, timed lyrics, portable kit, or karaoke review package.',
   models: 'Inspect and download verified separation models.',
   settings: 'Read, change, and explain preferences.',
   fonts: 'List and import fonts into the desktop profile.',
@@ -62,6 +62,7 @@ const examples = {
   'singers edit': 'singers edit 2 --name "Harmony" --color "#fe9090"',
   'singers assign': 'singers assign 2 5 8',
   'export video': 'export video --output "Karaoke.mp4" --resolution 1080p',
+  'export package': 'export package --project "Song.json.psj" --output-dir "Karaoke Review"',
   'export lyrics': 'export lyrics lrc --output "Song.lrc"',
   'export kit': 'export kit --output "Song.tpvkit"',
   'models download': 'models download "UVR-MDX-NET-Inst_HQ_3.onnx"',

@@ -1,5 +1,12 @@
 # What’s New in KaraStudio
 
+## 0.24.0
+
+- Run `song create --package` to make a local MP4, paired CD+G/MP3 ZIP, Enhanced LRC, and title thumbnail. Pass `--branding` to reuse your visual settings and assets.
+- Supply lyrics or let the CLI fetch and format them through ktools. KaraStudio saves the editable project before alignment, then flags cues that still need review.
+- Review or edit the project and run `export package` to create a new review folder from the saved stems and timings.
+- Fixed a video export stall in FFmpeg 9.1 when music starts after a period of silence.
+
 ## 0.23.0
 
 - Use `karastudio-cli` in a new terminal. Existing launcher names still work.
