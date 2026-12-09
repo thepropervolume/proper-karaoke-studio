@@ -38,10 +38,11 @@ Packaging downloads the native yt-dlp executable from a pinned upstream release.
 | --- | --- | --- |
 | Windows x64 | `npm run package:win -- --x64 --publish never` | NSIS setup EXE and portable ZIP |
 | Linux x64 | `npm run package:linux -- --x64 --publish never` | AppImage and Debian package |
-| macOS Apple Silicon | `npm run package:mac -- --arm64 --publish never` | DMG and ZIP |
-| macOS Intel with Monterey support | `npm run package:mac:intel -- --publish never` | DMG and ZIP |
+| macOS Apple silicon and Intel | `npm run package:mac:release` on Big Daddy Mac Mini | DMG and ZIP for each architecture |
 
-The Intel preview pins Electron 43.9.2 to retain Monterey support. Check the [Electron support schedule](https://releases.electronjs.org/schedule) before making another Monterey release.
+Run the macOS release command from the same source commit used for Windows and Linux. It packages Apple silicon into `release/macos-arm64/` and Intel into `release/macos-x64/`. The Intel preview pins Electron 43.9.2 to retain Monterey support. Check the [Electron support schedule](https://releases.electronjs.org/schedule) before making another Monterey release.
+
+For each Mac build, verify the app signature with `codesign --verify --deep --strict`, check the executable architecture and minimum macOS version, mount the DMG, and open a copy of the app with a disposable profile. Use Big Daddy Mac Mini for the Apple silicon check and Big Daddy MacBook for the Intel Monterey check. Verify the bundled CLI reports the same version and source commit. Check the macOS public download links and the signed update feed for both architectures after publication.
 
 Run `./scripts/windows/test-installer.ps1` in a clean, elevated Windows VM after the build to check the Installed apps entry, shortcut identity, CLI installation, and PATH restoration. Pass `-PreviousInstaller <older-setup.exe>` to test a cross-version upgrade. Windows and macOS previews ship unsigned.
 
@@ -57,7 +58,12 @@ Stage each built platform from the matching release checkout. The server groups 
 
     node scripts/upload-studio-release.mjs stage linux-x64
 
-Publish a full release once all four platform pairs are staged. To publish the built pairs when another platform is pending, use `publish-available`. The download page keeps the most recent earlier downloads for missing platforms and labels them with their version. Published version directories are immutable.
+Stage Windows, Linux, Apple silicon, and Intel before publishing a regular release. Use `publish-available` for a release explicitly limited to one or more platforms. The download page keeps the most recent earlier downloads for missing platforms and labels them with their version. Published version directories are immutable.
+
+    node scripts/upload-studio-release.mjs prepare macos-arm64 release/macos-arm64
+    node scripts/upload-studio-release.mjs prepare macos-x64 release/macos-x64
+    node scripts/upload-studio-release.mjs stage macos-arm64
+    node scripts/upload-studio-release.mjs stage macos-x64
 
     node scripts/upload-studio-release.mjs publish
     node scripts/upload-studio-release.mjs publish-available
