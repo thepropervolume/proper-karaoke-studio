@@ -1,5 +1,9 @@
 # What’s New in KaraStudio
 
+## 0.26.3
+
+- Install the Intel Mac preview on macOS 12 Monterey or later. The Apple silicon preview is available for macOS 13 Ventura or later.
+
 ## 0.26.2
 
 - KaraStudio is available as a native Apple silicon preview. This release brings the current project editor, AI Sync, presets, and bundled CLI to M-series Macs.

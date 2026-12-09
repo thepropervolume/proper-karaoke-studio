@@ -6,7 +6,7 @@ KaraStudio preview installers are served from [the KaraStudio download page](htt
 
 - On Windows x64, run the setup EXE or extract the portable ZIP and open Studio from the extracted folder.
 - On Linux x64, install the Debian package on a compatible system or make the AppImage executable and launch it.
-- On macOS, choose Apple silicon for an M-series Mac or Intel for an Intel Mac. Open the DMG and move the app into Applications. Studio previews are currently unsigned for distribution.
+- On macOS, choose Apple silicon for an M-series Mac running macOS 13 Ventura or later. The 0.26.3 Intel preview also supports macOS 12 Monterey. Open the DMG and move the app into Applications. Studio previews are ad-hoc signed and have no Apple notarization.
 
 The Windows installer registers `karastudio-cli` on PATH for the selected installation scope. Open a new terminal after setup. Windows lists the Studio name and version separately. Upgrades in the same installation folder and scope preserve the existing shortcut identity used for Start and taskbar pins. The Debian package adds the command under `/usr/bin`. Portable and drag-and-drop builds can run the CLI from the application folder. See the [CLI guide](cli.md).
 
@@ -39,7 +39,9 @@ Packaging downloads the native yt-dlp executable from a pinned upstream release.
 | Windows x64 | `npm run package:win -- --x64 --publish never` | NSIS setup EXE and portable ZIP |
 | Linux x64 | `npm run package:linux -- --x64 --publish never` | AppImage and Debian package |
 | macOS Apple Silicon | `npm run package:mac -- --arm64 --publish never` | DMG and ZIP |
-| macOS Intel | `npm run package:mac -- --x64 --publish never` | DMG and ZIP |
+| macOS Intel with Monterey support | `npm run package:mac:intel -- --publish never` | DMG and ZIP |
+
+The Intel preview pins Electron 43.9.2 to retain Monterey support. Check the [Electron support schedule](https://releases.electronjs.org/schedule) before making another Monterey release.
 
 Run `./scripts/windows/test-installer.ps1` in a clean, elevated Windows VM after the build to check the Installed apps entry, shortcut identity, CLI installation, and PATH restoration. Pass `-PreviousInstaller <older-setup.exe>` to test a cross-version upgrade. Windows and macOS previews ship unsigned.
 
