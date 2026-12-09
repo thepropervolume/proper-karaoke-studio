@@ -171,13 +171,14 @@ def release_screenshots(public, manifest):
             return ()
         file = row.get("file")
         alt = row.get("alt")
-        caption = row.get("caption", alt)
+        caption = row.get("caption")
         platform = row.get("platform")
         width = row.get("width")
         if (not isinstance(file, str) or len(file) > 100
                 or not re.fullmatch(r"screenshot-studio-[a-z0-9]+(?:-[a-z0-9]+)*\.(?:png|jpg)", file)
-                or not isinstance(alt, str) or not alt.strip() or len(alt) > 240
-                or not isinstance(caption, str) or not caption.strip() or len(caption) > 240
+                or not isinstance(alt, str) or not alt or alt.strip() != alt or len(alt) > 240
+                or ("caption" in row and (not isinstance(caption, str) or not caption
+                                         or caption.strip() != caption or len(caption) > 120))
                 or not isinstance(platform, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", platform)
                 or type(width) is not int or not 320 <= width <= 4096
                 or file in files or not (directory / file).is_file()):
@@ -416,8 +417,8 @@ def main():
     if not re.fullmatch(r"(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}", version) or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Invalid Studio version or source commit.")
     if action in ("gallery-upload", "gallery-publish"):
-        if (len(command) != 5 or not re.fullmatch(r"[1-9][0-9]{0,17}", command[3])
-                or not re.fullmatch(r"[1-9][0-9]{0,8}", command[4])):
+        if (len(command) != 5 or not re.fullmatch(r"[1-9][0-9]{0,19}", command[3])
+                or not re.fullmatch(r"[1-9][0-9]{0,5}", command[4])):
             raise ValueError("Expected a numeric gallery run ID and attempt.")
         # Package publication keeps working even when the optional gallery tools are absent.
         from gallery import promote_gallery, stage_gallery

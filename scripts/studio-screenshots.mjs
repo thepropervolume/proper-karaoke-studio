@@ -48,12 +48,12 @@ async function inspectGallery(directory, entries) {
   for (const entry of entries) {
     const { file, alt, platform, theme, caption } = entry ?? {};
     if (typeof file !== 'string' || file.length > 100 || basename(file) !== file || !imageName.test(file)
-        || files.has(file) || typeof alt !== 'string' || !alt.trim() || alt.length > 240
+        || files.has(file) || typeof alt !== 'string' || !alt || alt.trim() !== alt || alt.length > 240
         || /[\u0000-\u001f\u007f]/u.test(alt)
         || typeof platform !== 'string' || !platformSlug.test(platform)
         || typeof theme !== 'string' || !themeSlug.test(theme)
-        || (caption !== undefined && (typeof caption !== 'string' || !caption.trim()
-          || caption.length > 240 || /[\u0000-\u001f\u007f]/u.test(caption)))) {
+        || (caption !== undefined && (typeof caption !== 'string' || !caption || caption.trim() !== caption
+          || caption.length > 120 || /[\u0000-\u001f\u007f]/u.test(caption)))) {
       throw new Error('Invalid or duplicate screenshot metadata for ' + (file ?? 'unknown file') + '.');
     }
     files.add(file);

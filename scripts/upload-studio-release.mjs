@@ -161,7 +161,7 @@ async function connectArchive(args, directory, names) {
 }
 
 async function galleryCommand(command, folder, runId, attempt, extra) {
-  if (!folder || !/^[1-9]\d{0,17}$/.test(runId ?? '') || !/^[1-9]\d{0,8}$/.test(attempt ?? '') || extra.length) {
+  if (!folder || !/^[1-9][0-9]{0,19}$/.test(runId ?? '') || !/^[1-9][0-9]{0,5}$/.test(attempt ?? '') || extra.length) {
     throw new Error('Use ' + command + ' <gallery-directory> <run-id> <attempt>.');
   }
   const directory = resolve(folder);
