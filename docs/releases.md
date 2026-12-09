@@ -102,4 +102,6 @@ With the release connection configured, upload the verified gallery and publish 
 
 The gallery command verifies published image sizes and hashes. Update the GitHub release mirror after that check. The Studio landing page shows older galleries only for platforms whose current installer links still reference those versions.
 
+The publisher loads its sibling `gallery.py` only for screenshot commands. The shared deployment runbook pins the helper and private image decoder and documents how to verify them on the release host. [Shared gallery deployment runbook](https://github.com/thepropervolume/proper-karaoke-booth/blob/d6f0900c5efd877e6047e1efb6448f9c27a24007/deploy/release-gallery/README.md)
+
 Studio's download pages use the Booth release site's shared stylesheet and social icons. Deploy the updated shared assets to `/srv/tpv-downloads/public/assets/` before regenerating the Studio pages.
