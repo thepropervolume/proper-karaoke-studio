@@ -131,6 +131,8 @@
     "mac": {
       "icon": "assets/branding/app.icns",
       "category": "public.app-category.music",
+      "entitlements": "scripts/macos/entitlements.plist",
+      "entitlementsInherit": "scripts/macos/entitlements.plist",
       "extendInfo": {
         "MDItemKeywords": "KaraStudio, TPV, Proper, Proper Volume, The Proper Volume, Karaoke, Karaoke App, Studio, Builder Studio, Karaoke Studio, Lyrics, Synchronize, LRC, CDG, SRT",
         "NSMicrophoneUsageDescription": "KaraStudio records voice stems when you start a microphone take."
