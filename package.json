@@ -125,7 +125,9 @@
         "scripts/linux/karastudio-cli=/usr/bin/karastudio-cli",
         "scripts/linux/karastudio-cli=/usr/bin/tpv-karastudio",
         "scripts/linux/karastudio-cli=/usr/bin/tpv-karaoke-studio",
-        "docs/karastudio-cli.1=/usr/share/man/man1/karastudio-cli.1"
+        "docs/karastudio-cli.1=/usr/share/man/man1/karastudio-cli.1",
+        "docs/screenshots/=/usr/share/doc/proper-karaoke-studio/screenshots/",
+        "scripts/linux/com.thepropervolume.karaokestudio.metainfo.xml=/usr/share/metainfo/com.thepropervolume.karaokestudio.metainfo.xml"
       ]
     },
     "mac": {

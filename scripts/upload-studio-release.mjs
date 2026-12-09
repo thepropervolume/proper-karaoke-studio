@@ -5,6 +5,7 @@ import { copyFile, mkdir, mkdtemp, open, readdir, rm, stat, writeFile } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -140,12 +141,16 @@ async function stage(platform, commit) {
   const expected = files(platform);
   const directory = outputDirectory(platform);
   await Promise.all(expected.map(({ name, extension }) => validate(join(directory, name), extension)));
-  await connect(['stage', version, commit, platform], async temporary => {
+  await connectArchive(['stage', version, commit, platform], directory, expected.map(({ name }) => name));
+}
+
+async function connectArchive(args, directory, names) {
+  await connect(args, async temporary => {
     const batch = join(temporary, 'batch.tar');
     // Explicit names and USTAR keep the payload portable and flat. The server checks those names again.
     const file = openSync(batch, 'wx', 0o600);
     try {
-      run('tar', ['--format=ustar', '-cf', '-', ...expected.map(({ name }) => name)], {
+      run('tar', ['--format=ustar', '-cf', '-', ...names], {
         cwd: directory, stdio: ['ignore', file, 'inherit'],
       });
     } finally {
@@ -153,6 +158,43 @@ async function stage(platform, commit) {
     }
     return batch;
   });
+}
+
+async function galleryCommand(command, folder, runId, attempt, extra) {
+  if (!folder || !/^[1-9][0-9]{0,19}$/.test(runId ?? '') || !/^[1-9][0-9]{0,5}$/.test(attempt ?? '') || extra.length) {
+    throw new Error('Use ' + command + ' <gallery-directory> <run-id> <attempt>.');
+  }
+  const directory = resolve(folder);
+  const manifestPath = join(directory, 'screenshots.json');
+  if ((await stat(manifestPath)).size > 64 * 1024) throw new Error('Screenshot manifest is larger than 64 KiB.');
+  const gallery = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  if (typeof gallery?.sourceCommit !== 'string' || !/^[0-9a-f]{40}$/.test(gallery.sourceCommit)) {
+    throw new Error('Expected the full release source commit in screenshots.json.');
+  }
+  run(process.execPath, [join(root, 'scripts', 'studio-screenshots.mjs'), 'verify', directory, gallery.sourceCommit]);
+  const args = [command, gallery.version, gallery.sourceCommit, runId, attempt];
+  if (command === 'gallery-upload') {
+    await connectArchive(args, directory, ['screenshots.json', ...gallery.screenshots.map(item => item.file)]);
+    return;
+  }
+  await connect(args);
+  const publicDirectory = downloadBase + '/screenshots/' + gallery.version + '/';
+  const options = { redirect: 'error', signal: AbortSignal.timeout(30000) };
+  const publicManifest = await fetch(publicDirectory + 'screenshots.json', options);
+  if (!publicManifest.ok || !isDeepStrictEqual(await publicManifest.json(), gallery)) {
+    throw new Error('The public Studio screenshot manifest does not match the verified gallery.');
+  }
+  await Promise.all(gallery.screenshots.map(async ({ file, bytes, sha256 }) => {
+    const response = await fetch(publicDirectory + encodeURIComponent(file), options);
+    if (!response.ok || Number(response.headers.get('content-length')) > bytes) {
+      throw new Error('Could not fetch a matching screenshot file: ' + file);
+    }
+    const content = Buffer.from(await response.arrayBuffer());
+    if (content.length !== bytes || createHash('sha256').update(content).digest('hex') !== sha256) {
+      throw new Error('Published screenshot hash or byte count differs: ' + file);
+    }
+  }));
+  console.log('Verified the public KaraStudio gallery at ' + publicDirectory);
 }
 
 async function verifyPublished(commit, allowPartial) {
@@ -190,13 +232,17 @@ async function verifyPublished(commit, allowPartial) {
 }
 
 async function main() {
-  const [command, platform, input] = process.argv.slice(2);
+  const [command, platform, input, attempt, ...extra] = process.argv.slice(2);
+  if (command === 'gallery-upload' || command === 'gallery-publish') {
+    return galleryCommand(command, platform, input, attempt, extra);
+  }
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
     throw new Error('Expected a stable numeric version in package.json.');
   }
   if (command === 'prepare') return prepare(platform, input);
   if (!['stage', 'publish', 'publish-available', 'verify', 'verify-available'].includes(command)) {
-    throw new Error('Use prepare <platform> [build-directory], stage <platform>, publish, publish-available, verify, or verify-available.');
+    throw new Error('Use prepare <platform> [build-directory], stage <platform>, publish[-available], verify[-available], '
+      + 'or gallery-upload/gallery-publish <gallery-directory> <run-id> <attempt>.');
   }
   const commit = run('git', ['rev-parse', '--verify', '--end-of-options', (process.env.STUDIO_RELEASE_COMMIT || 'HEAD') + '^{commit}'], { cwd: root, stdio: 'pipe' });
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('Expected a full Git commit ID.');

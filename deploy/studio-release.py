@@ -150,7 +150,63 @@ def download_item(asset, directory="", *, release_version=None):
     return f'<li><a href="{href}" download><strong>{label}</strong><small class="metadata">{metadata}</small></a></li>'
 
 
-def page(manifest, *, index=False, versions=(), older_assets=()):
+def release_screenshots(public, manifest):
+    """Use the gallery for this release only. Installers and update feeds use their own manifest."""
+    version = manifest["version"]
+    directory = public / "screenshots" / version
+    try:
+        gallery = json.loads((directory / "screenshots.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    if (not isinstance(gallery, dict) or gallery.get("schemaVersion") != 1
+            or gallery.get("product") != "studio" or gallery.get("version") != version
+            or gallery.get("sourceCommit") != manifest["sourceCommit"]):
+        return ()
+    rows = gallery.get("screenshots")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 24:
+        return ()
+    files = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return ()
+        file = row.get("file")
+        alt = row.get("alt")
+        caption = row.get("caption")
+        platform = row.get("platform")
+        width = row.get("width")
+        if (not isinstance(file, str) or len(file) > 100
+                or not re.fullmatch(r"screenshot-studio-[a-z0-9]+(?:-[a-z0-9]+)*\.(?:png|jpg)", file)
+                or not isinstance(alt, str) or not alt or alt.strip() != alt or len(alt) > 240
+                or ("caption" in row and (not isinstance(caption, str) or not caption
+                                         or caption.strip() != caption or len(caption) > 120))
+                or not isinstance(platform, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", platform)
+                or type(width) is not int or not 320 <= width <= 4096
+                or file in files or not (directory / file).is_file()):
+            return ()
+        files.add(file)
+    return rows
+
+
+def screenshot_section(version, screenshots, *, version_label=False):
+    if not screenshots:
+        return ""
+    base = f"/studio/screenshots/{version}/"
+    cards = []
+    for row in screenshots:
+        href = escape(base + row["file"], quote=True)
+        alt = escape(row["alt"], quote=True)
+        caption = escape(row.get("caption", row["alt"]))
+        hidden = ' aria-hidden="true"' if caption == alt else ""
+        cards.append(
+            f'<div class="card"><a href="{href}"><img src="{href}" alt="{alt}" '
+            f'width="{row["width"]}" loading="lazy" decoding="async"></a>'
+            f'<p{hidden}>{caption}</p></div>'
+        )
+    title = f"Screenshots · Version {version}" if version_label else "Screenshots"
+    return f'<section class="documents"><h2>{title}</h2><div class="grid">' + "".join(cards) + "</div></section>"
+
+
+def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(), older_screenshots=()):
     version = escape(manifest["version"])
     relative = f"v{version}/" if index else ""
     source = escape(manifest["sourceCommit"], quote=True)
@@ -170,6 +226,9 @@ def page(manifest, *, index=False, versions=(), older_assets=()):
         download_item(asset, f"v{release}/", release_version=release)
         for release, asset in older_assets
     )
+    galleries = screenshot_section(version, screenshots, version_label=bool(older_screenshots))
+    galleries += "".join(screenshot_section(escape(earlier), images, version_label=True)
+                         for earlier, images in older_screenshots)
     footer = ('<a href="/booth/">Karaoke Booth downloads</a>' if index else '<a href="../">Latest KaraStudio release</a>')
     return f"""<!doctype html>
 <html lang="en">
@@ -206,6 +265,7 @@ def page(manifest, *, index=False, versions=(), older_assets=()):
     <div class="grid">
     {current_downloads}
     </div>
+    {galleries}
     <section class="card verification">
       <h2>Verify this release</h2>
       <ul class="files">
@@ -262,7 +322,33 @@ def release_overview(public):
 def index_page(public):
     """Render the Studio landing page without updating packages or aliases."""
     manifest, versions, older_assets = release_overview(public)
-    return page(manifest, index=True, versions=versions, older_assets=older_assets)
+    return render_index(public, manifest, versions, older_assets)
+
+
+def render_index(public, manifest, versions, older_assets):
+    older_screenshots = []
+    for version in dict.fromkeys(earlier for earlier, _ in older_assets):
+        path = public / f"v{version}" / "release-manifest.json"
+        earlier = json.loads(path.read_text(encoding="utf-8"))
+        platforms = {asset["platform"] for release, asset in older_assets if release == version}
+        images = [row for row in release_screenshots(public, earlier) if row["platform"] in platforms]
+        if images:
+            older_screenshots.append((version, images))
+    return page(manifest, index=True, versions=versions, older_assets=older_assets,
+                screenshots=release_screenshots(public, manifest), older_screenshots=older_screenshots)
+
+
+def refresh_screenshot_pages(root, version, commit):
+    """Update only the version's HTML and the download landing page."""
+    public = root / "public"
+    directory = public / f"v{version}"
+    manifest = json.loads((directory / "release-manifest.json").read_text(encoding="utf-8"))
+    if manifest["version"] != version or manifest["sourceCommit"] != commit:
+        raise ValueError("Screenshot gallery does not match the published Studio release.")
+    version_html = page(manifest, screenshots=release_screenshots(public, manifest))
+    index_html = index_page(public)
+    write_atomic(directory / "index.html", version_html)
+    write_atomic(public / "index.html", index_html)
 
 
 def publish(root, version, commit, allow_partial=False):
@@ -299,7 +385,7 @@ def publish(root, version, commit, allow_partial=False):
             }
             write_atomic(pending / "release-manifest.json", json.dumps(manifest, indent=2) + "\n")
             write_atomic(pending / "SHA256SUMS.txt", "".join(f'{asset["sha256"]}  {asset["name"]}\n' for asset in assets))
-            write_atomic(pending / "index.html", page(manifest))
+            write_atomic(pending / "index.html", page(manifest, screenshots=release_screenshots(public, manifest)))
             pending.rename(destination)
     manifest, versions, older_assets = release_overview(public)
     latest = manifest["version"]
@@ -307,7 +393,7 @@ def publish(root, version, commit, allow_partial=False):
     aliases.update({asset["alias"]: f'/v{earlier}/{asset["name"]}' for earlier, asset in older_assets})
     aliases.update({name: f"/v{latest}/{name}" for name in ("SHA256SUMS.txt", "release-manifest.json")})
     write_atomic(public / ".latest.map", "".join(f"{name} {file}\n" for name, file in aliases.items()))
-    write_atomic(public / "index.html", page(manifest, index=True, versions=versions, older_assets=older_assets))
+    write_atomic(public / "index.html", render_index(public, manifest, versions, older_assets))
     shutil.rmtree(root / "incoming" / f"v{version}-{commit}", ignore_errors=True)
 
 
@@ -324,11 +410,29 @@ def main():
         command = requested.split()
     else:
         command = args.command
-    if len(command) not in (3, 4):
-        raise ValueError("Use stage VERSION COMMIT PLATFORM, publish VERSION COMMIT, or publish-available VERSION COMMIT.")
+    if len(command) not in (3, 4, 5):
+        raise ValueError("Use stage VERSION COMMIT PLATFORM, publish VERSION COMMIT, publish-available VERSION COMMIT, "
+                         "or gallery-upload/gallery-publish VERSION COMMIT RUN_ID ATTEMPT.")
     action, version, commit = command[:3]
     if not re.fullmatch(r"(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}", version) or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Invalid Studio version or source commit.")
+    if action in ("gallery-upload", "gallery-publish"):
+        if (len(command) != 5 or not re.fullmatch(r"[1-9][0-9]{0,19}", command[3])
+                or not re.fullmatch(r"[1-9][0-9]{0,5}", command[4])):
+            raise ValueError("Expected a numeric gallery run ID and attempt.")
+        # Package publication keeps working even when the optional gallery tools are absent.
+        from gallery import promote_gallery, stage_gallery
+
+        session = f"{command[3]}.{command[4]}.v{version}.{commit}"
+        with lock(args.root):
+            if action == "gallery-upload":
+                receipt = stage_gallery(args.root, "studio", version, commit, session, sys.stdin.buffer)
+            else:
+                receipt = promote_gallery(args.root, "studio", version, commit, session)
+                refresh_screenshot_pages(args.root, version, commit)
+        print(json.dumps(receipt, default=str))
+        return
+
     with lock(args.root):
         prune_staging(args.root)
         if action == "stage" and len(command) == 4 and command[3] in PLATFORMS:

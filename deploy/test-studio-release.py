@@ -1,4 +1,4 @@
-"""Exercise platform fallbacks in an isolated release directory."""
+"""Exercise platform fallbacks and screenshot rendering in an isolated release directory."""
 
 from importlib.util import module_from_spec, spec_from_file_location
 import json
@@ -69,6 +69,73 @@ class PublishAvailableTest(unittest.TestCase):
                 self.assertEqual(rendered_page.count('/assets/social-icons.svg#'), 8)
             with self.assertRaisesRegex(ValueError, "already exists"):
                 release.publish(root, "0.9.0", "c" * 40, allow_partial=True)
+
+    def test_links_only_the_verified_gallery_for_that_version(self):
+        commit = "d" * 40
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            public = root / "public"
+            directory = public / "screenshots" / "0.9.0"
+            directory.mkdir(parents=True)
+            image = "screenshot-studio-editor.png"
+            (directory / image).touch()
+            row = {"file": image, "alt": 'Editor & "cue" preview', "width": 1440, "platform": "windows-x64"}
+            manifest = {
+                "schemaVersion": 1, "product": "studio", "version": "0.9.0", "sourceCommit": commit,
+                "screenshots": [row],
+            }
+            (directory / "screenshots.json").write_text(json.dumps(manifest), encoding="utf-8")
+            self.add_packages(root, "0.9.0", commit, ("windows-x64",))
+            release.publish(root, "0.9.0", commit, allow_partial=True)
+            for rendered in (public / "index.html", public / "v0.9.0" / "index.html"):
+                html = rendered.read_text(encoding="utf-8")
+                self.assertIn(f'src="/studio/screenshots/0.9.0/{image}"', html)
+                self.assertIn('alt="Editor &amp; &quot;cue&quot; preview"', html)
+            self.assertNotIn(image, (public / "v0.9.0" / "release-manifest.json").read_text(encoding="utf-8"))
+            self.assertNotIn(image, (public / "v0.9.0" / "SHA256SUMS.txt").read_text(encoding="utf-8"))
+
+            # A corrupt or mismatched backfill should never produce broken or unsafe links.
+            for invalid in (
+                {**manifest, "sourceCommit": "e" * 40},
+                {**manifest, "screenshots": [{**row, "file": "../" + image}]},
+                {**manifest, "screenshots": [{**row, "file": "screenshot-studio-missing.png"}]},
+            ):
+                (directory / "screenshots.json").write_text(json.dumps(invalid), encoding="utf-8")
+                self.assertNotIn("<h2>Screenshots</h2>", release.index_page(public))
+
+            (directory / "screenshots.json").write_text(json.dumps(manifest), encoding="utf-8")
+            self.add_packages(root, "0.10.0", "e" * 40, ("windows-x64",))
+            release.publish(root, "0.10.0", "e" * 40, allow_partial=True)
+            self.assertNotIn("<h2>Screenshots</h2>", release.index_page(public))
+
+    def test_backfill_updates_html_and_labels_gallery_for_a_fallback_platform(self):
+        first, latest = "f" * 40, "a" * 40
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            public = root / "public"
+            public.mkdir()
+            self.add_packages(root, "0.9.0", first, ("windows-x64",))
+            release.publish(root, "0.9.0", first, allow_partial=True)
+            self.add_packages(root, "0.10.0", latest, ("macos-arm64",))
+            release.publish(root, "0.10.0", latest, allow_partial=True)
+            protected_paths = [public / ".latest.map", public / "v0.9.0" / "release-manifest.json",
+                               public / "v0.9.0" / "SHA256SUMS.txt", public / "v0.10.0" / "index.html"]
+            original = [path.read_bytes() for path in protected_paths]
+            directory = public / "screenshots" / "0.9.0"
+            directory.mkdir(parents=True)
+            image = "screenshot-studio-editor.png"
+            (directory / image).touch()
+            (directory / "screenshots.json").write_text(json.dumps({
+                "schemaVersion": 1, "product": "studio", "version": "0.9.0", "sourceCommit": first,
+                "screenshots": [{"file": image, "alt": "Windows editor", "width": 1440, "platform": "windows-x64"}],
+            }), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                release.refresh_screenshot_pages(root, "0.9.0", latest)
+            release.refresh_screenshot_pages(root, "0.9.0", first)
+            self.assertEqual([path.read_bytes() for path in protected_paths], original)
+            self.assertIn("Screenshots · Version 0.9.0", (public / "index.html").read_text(encoding="utf-8"))
+            self.assertIn("<h2>Screenshots</h2>", (public / "v0.9.0" / "index.html").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
