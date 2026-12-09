@@ -1,5 +1,9 @@
 # What’s New in KaraStudio
 
+## 0.26.2
+
+- KaraStudio is available as a native Apple silicon preview. This release brings the current project editor, AI Sync, presets, and bundled CLI to M-series Macs.
+
 ## 0.26.1
 
 - Use `karastudio-cli song import --output` to import a recording into a new subfolder of an existing library directory. The command prints the WAV and project paths as text by default.
