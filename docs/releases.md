@@ -95,4 +95,11 @@ Use the verified gallery to update the README and Debian AppStream images. Keep 
 
 The hosted gallery uses `/studio/screenshots/VERSION/` with the manifest and images together. Use content-hashed basenames for hosted images. The release renderer checks the exact release source before showing a gallery. Hosted screenshots travel separately from the installer manifest and signed update feed, including when refreshing screenshots for an already published version.
 
+With the release connection configured, upload the verified gallery and publish it once that same version and source commit are on the release site. Use a numeric run ID and attempt to identify the same upload in both commands. Repeat verification with the same upload if publication needs to be retried.
+
+    node scripts/upload-studio-release.mjs gallery-upload <gallery-directory> <run-id> <attempt>
+    node scripts/upload-studio-release.mjs gallery-publish <gallery-directory> <run-id> <attempt>
+
+The gallery command verifies published image sizes and hashes. Update the GitHub release mirror after that check. The Studio landing page shows older galleries only for platforms whose current installer links still reference those versions.
+
 Studio's download pages use the Booth release site's shared stylesheet and social icons. Deploy the updated shared assets to `/srv/tpv-downloads/public/assets/` before regenerating the Studio pages.

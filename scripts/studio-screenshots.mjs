@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifestName = 'screenshots.json';
 const imageName = /^screenshot-studio-[a-z0-9]+(?:-[a-z0-9]+)*\.(?:png|jpg)$/;
-const platforms = new Set(['windows-x64', 'linux-x64', 'macos-arm64', 'macos-x64']);
-const themes = new Set(['day', 'night']);
+const platformSlug = /^[a-z][a-z0-9-]{0,39}$/;
+const themeSlug = /^[a-z][a-z0-9-]{0,23}$/;
 const mebibyte = 1024 * 1024;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const jpegFrames = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
@@ -47,11 +47,13 @@ async function inspectGallery(directory, entries) {
   let totalBytes = 0;
   for (const entry of entries) {
     const { file, alt, platform, theme, caption } = entry ?? {};
-    if (typeof file !== 'string' || file.length > 80 || basename(file) !== file || !imageName.test(file)
-        || files.has(file) || typeof alt !== 'string' || !alt.trim() || alt.length > 160
-        || /[\u0000-\u001f\u007f]/u.test(alt) || !platforms.has(platform) || !themes.has(theme)
+    if (typeof file !== 'string' || file.length > 100 || basename(file) !== file || !imageName.test(file)
+        || files.has(file) || typeof alt !== 'string' || !alt.trim() || alt.length > 240
+        || /[\u0000-\u001f\u007f]/u.test(alt)
+        || typeof platform !== 'string' || !platformSlug.test(platform)
+        || typeof theme !== 'string' || !themeSlug.test(theme)
         || (caption !== undefined && (typeof caption !== 'string' || !caption.trim()
-          || caption.length > 160 || /[\u0000-\u001f\u007f]/u.test(caption)))) {
+          || caption.length > 240 || /[\u0000-\u001f\u007f]/u.test(caption)))) {
       throw new Error('Invalid or duplicate screenshot metadata for ' + (file ?? 'unknown file') + '.');
     }
     files.add(file);

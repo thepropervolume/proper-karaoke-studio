@@ -174,11 +174,11 @@ def release_screenshots(public, manifest):
         caption = row.get("caption", alt)
         platform = row.get("platform")
         width = row.get("width")
-        if (not isinstance(file, str) or len(file) > 80
+        if (not isinstance(file, str) or len(file) > 100
                 or not re.fullmatch(r"screenshot-studio-[a-z0-9]+(?:-[a-z0-9]+)*\.(?:png|jpg)", file)
-                or not isinstance(alt, str) or not alt.strip() or len(alt) > 160
-                or not isinstance(caption, str) or not caption.strip() or len(caption) > 160
-                or not isinstance(platform, str) or platform not in PLATFORMS
+                or not isinstance(alt, str) or not alt.strip() or len(alt) > 240
+                or not isinstance(caption, str) or not caption.strip() or len(caption) > 240
+                or not isinstance(platform, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", platform)
                 or type(width) is not int or not 320 <= width <= 4096
                 or file in files or not (directory / file).is_file()):
             return ()
@@ -409,11 +409,29 @@ def main():
         command = requested.split()
     else:
         command = args.command
-    if len(command) not in (3, 4):
-        raise ValueError("Use stage VERSION COMMIT PLATFORM, publish VERSION COMMIT, or publish-available VERSION COMMIT.")
+    if len(command) not in (3, 4, 5):
+        raise ValueError("Use stage VERSION COMMIT PLATFORM, publish VERSION COMMIT, publish-available VERSION COMMIT, "
+                         "or gallery-upload/gallery-publish VERSION COMMIT RUN_ID ATTEMPT.")
     action, version, commit = command[:3]
     if not re.fullmatch(r"(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}", version) or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Invalid Studio version or source commit.")
+    if action in ("gallery-upload", "gallery-publish"):
+        if (len(command) != 5 or not re.fullmatch(r"[1-9][0-9]{0,17}", command[3])
+                or not re.fullmatch(r"[1-9][0-9]{0,8}", command[4])):
+            raise ValueError("Expected a numeric gallery run ID and attempt.")
+        # Package publication keeps working even when the optional gallery tools are absent.
+        from gallery import promote_gallery, stage_gallery
+
+        session = f"{command[3]}.{command[4]}.v{version}.{commit}"
+        with lock(args.root):
+            if action == "gallery-upload":
+                receipt = stage_gallery(args.root, "studio", version, commit, session, sys.stdin.buffer)
+            else:
+                receipt = promote_gallery(args.root, "studio", version, commit, session)
+                refresh_screenshot_pages(args.root, version, commit)
+        print(json.dumps(receipt, default=str))
+        return
+
     with lock(args.root):
         prune_staging(args.root)
         if action == "stage" and len(command) == 4 and command[3] in PLATFORMS:
