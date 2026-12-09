@@ -6,7 +6,7 @@ KaraStudio preview installers are served from [the KaraStudio download page](htt
 
 - On Windows x64, run the setup EXE or extract the portable ZIP and open Studio from the extracted folder.
 - On Linux x64, install the Debian package on a compatible system or make the AppImage executable and launch it.
-- On macOS, choose Apple silicon for an M-series Mac running macOS 13 Ventura or later. The 0.26.3 Intel preview also supports macOS 12 Monterey. Open the DMG and move the app into Applications. Studio previews are ad-hoc signed and have no Apple notarization.
+- On macOS, choose Apple silicon for an M-series Mac running macOS 13 Ventura or later. The 0.26.3 Intel preview also supports macOS 12 Monterey. Open the DMG and move the app into Applications. Version 0.26.3 uses ad-hoc signing without Apple notarization, so Gatekeeper can show a verification warning. [Apple’s explanation of macOS app alerts](https://support.apple.com/en-us/102445)
 
 The Windows installer registers `karastudio-cli` on PATH for the selected installation scope. Open a new terminal after setup. Windows lists the Studio name and version separately. Upgrades in the same installation folder and scope preserve the existing shortcut identity used for Start and taskbar pins. The Debian package adds the command under `/usr/bin`. Portable and drag-and-drop builds can run the CLI from the application folder. See the [CLI guide](cli.md).
 
@@ -42,9 +42,15 @@ Packaging downloads the native yt-dlp executable from a pinned upstream release.
 
 Run the macOS release command from the same source commit used for Windows and Linux. It packages Apple silicon into `release/macos-arm64/` and Intel into `release/macos-x64/`. The Intel preview pins Electron 43.9.2 to retain Monterey support. Check the [Electron support schedule](https://releases.electronjs.org/schedule) before making another Monterey release.
 
-For each Mac build, verify the app signature with `codesign --verify --deep --strict`, check the executable architecture and minimum macOS version, mount the DMG, and open a copy of the app with a disposable profile. Use Big Daddy Mac Mini for the Apple silicon check and Big Daddy MacBook for the Intel Monterey check. Verify the bundled CLI reports the same version and source commit. Check the macOS public download links and the signed update feed for both architectures after publication.
+### Sign and notarize the Mac release
 
-Run `./scripts/windows/test-installer.ps1` in a clean, elevated Windows VM after the build to check the Installed apps entry, shortcut identity, CLI installation, and PATH restoration. Pass `-PreviousInstaller <older-setup.exe>` to test a cross-version upgrade. Windows and macOS previews ship unsigned.
+Install a valid Developer ID Application signing identity, including its private key, in the build user's keychain. Install Apple's `notarytool` and `stapler`. Set `STUDIO_MAC_TEAM_ID` to the signing team's ID and `APPLE_KEYCHAIN_PROFILE` to the profile created by `xcrun notarytool store-credentials`. Set `APPLE_KEYCHAIN` if the notary profile is stored in a separate keychain. Keep credentials in the keychain. [Developer ID certificates](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) · [Apple notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/)
+
+The release command signs and notarizes the app before creating the ZIP. It submits and staples the signed DMG separately. Prepare the public checksums after stapling. Use `npm run package:mac:release -- --ad-hoc` for a local preview in `release/preview/`.
+
+For each Mac build, verify the app signature with `codesign --verify --deep --strict`, validate the app and DMG tickets with `xcrun stapler validate`, and check the executable architecture and minimum macOS version. Mount the DMG and open the app from a fresh, quarantined download with a disposable profile. Use Big Daddy Mac Mini for the Apple silicon check and Big Daddy MacBook for the Intel Monterey check. Verify the bundled CLI reports the same version and source commit. Check the macOS public download links and the signed update feed for both architectures after publication.
+
+Run `./scripts/windows/test-installer.ps1` in a clean, elevated Windows VM after the build to check the Installed apps entry, shortcut identity, CLI installation, and PATH restoration. Pass `-PreviousInstaller <older-setup.exe>` to test a cross-version upgrade. Windows preview installers are unsigned.
 
 ## Publish
 
