@@ -78,4 +78,21 @@ Publication verifies the manifest's version, source commit, and package sizes. R
 
 The **Sync hosted KaraStudio downloads to GitHub Releases** workflow checks for new hosted releases twice an hour. It creates the matching `vVERSION` tag at the source commit in the verified manifest and adds the download links, checksums, and manifest to [GitHub Releases](https://github.com/thepropervolume/proper-karaoke-studio/releases). Run it manually after publication to list a release immediately. When the download site shows packages from an earlier version for a missing platform, the GitHub entry labels those downloads with their own version.
 
+### Release screenshots
+
+Capture the desktop editor, lyric timing, and Preferences from the release source using a disposable profile and synthetic project. Use at least one Day and one Night view. Keep user media, names, system notifications, account pages, and credentials out of the frame.
+
+On a machine with Node.js 24, the desktop capture helper opens a synthetic project in a disposable profile and saves the three 1440 × 900 screens. Build the checkout first, or pass the path to the packaged desktop executable as the last argument.
+
+    node scripts/screenshots/capture-studio.mjs release/screenshots
+
+Use the basenames and captions in [the gallery manifest](screenshots/screenshots.json). In the capture directory, give each item a `file`, `alt`, `platform`, and `theme` in `screenshots.json`. The helper records dimensions, SHA-256, version, and the source commit. Pass the exact checkout or tag used for capture.
+
+    node scripts/studio-screenshots.mjs prepare <capture-directory> <release-ref>
+    node scripts/studio-screenshots.mjs verify <capture-directory> <release-ref>
+
+Use the verified gallery to update the README and Debian AppStream images. Keep those basenames stable so images work in older metainfo files. The Debian package also includes the gallery under `/usr/share/doc/proper-karaoke-studio/screenshots/`.
+
+The hosted gallery uses `/studio/screenshots/VERSION/` with the manifest and images together. Use content-hashed basenames for hosted images. The release renderer checks the exact release source before showing a gallery. Hosted screenshots travel separately from the installer manifest and signed update feed, including when refreshing screenshots for an already published version.
+
 Studio's download pages use the Booth release site's shared stylesheet and social icons. Deploy the updated shared assets to `/srv/tpv-downloads/public/assets/` before regenerating the Studio pages.

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "product": "studio",
+  "version": "0.26.3",
+  "sourceCommit": "550abe04a601eb8728c2584a2e238e4aba1159dd",
+  "screenshots": [
+    {
+      "file": "screenshot-studio-editor.png",
+      "alt": "KaraStudio’s singer preview, stem mixer, and waveform with timed karaoke lyrics in Night theme",
+      "platform": "windows-x64",
+      "theme": "night",
+      "width": 1440,
+      "height": 900,
+      "bytes": 420723,
+      "sha256": "4235b1440dd88c75cebfbc0f388e7ce70e8eca470338d012fe448624e6a9f174",
+      "caption": "Preview the lyrics, mix stems, and navigate the waveform"
+    },
+    {
+      "file": "screenshot-studio-timing.png",
+      "alt": "An expanded lyric cue shows word timings and a syllable slider beside the zoomed waveform in Day theme",
+      "platform": "windows-x64",
+      "theme": "day",
+      "width": 1440,
+      "height": 900,
+      "bytes": 393137,
+      "sha256": "773983078faa8c8e23d847118f03ec13598aa2fe0554c4aa4165513d33dfb64c",
+      "caption": "Fine-tune lyric cues, words, and syllables"
+    },
+    {
+      "file": "screenshot-studio-preferences.png",
+      "alt": "The Keyboard Shortcuts tab in KaraStudio Preferences in Night theme",
+      "platform": "windows-x64",
+      "theme": "night",
+      "width": 1440,
+      "height": 900,
+      "bytes": 158673,
+      "sha256": "54c72e3a369c66f98a618cb61e8c76a492c37bc4963932a9468d205696aea19b",
+      "caption": "Review and customize keyboard shortcuts"
+    }
+  ]
+}

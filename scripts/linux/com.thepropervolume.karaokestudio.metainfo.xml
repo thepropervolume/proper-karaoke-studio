@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.thepropervolume.karaokestudio</id>
+  <metadata_license>FSFAP</metadata_license>
+  <project_license>MPL-2.0</project_license>
+  <name>KaraStudio</name>
+  <summary>Author karaoke videos from audio stems and timed lyrics</summary>
+  <developer id="com.thepropervolume">
+    <name>The Proper Volume</name>
+  </developer>
+  <description>
+    <p>Import a song and its audio stems, then synchronize lyrics against a resizable waveform. Style the lyrics, title screen, and backdrop while previewing the karaoke performance.</p>
+    <p>Export an MP4 video, CD+G graphics, or timed lyric files. Share audio stems and an editable project in a TPV kit.</p>
+  </description>
+  <launchable type="desktop-id">proper-karaoke-studio.desktop</launchable>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Video</category>
+  </categories>
+  <url type="homepage">https://release.thepropervolume.com/studio/</url>
+  <url type="bugtracker">https://github.com/thepropervolume/proper-karaoke-studio/issues</url>
+  <url type="vcs-browser">https://github.com/thepropervolume/proper-karaoke-studio</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Editor with karaoke preview, lyrics, and waveform</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/thepropervolume/proper-karaoke-studio/main/docs/screenshots/screenshot-studio-editor.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Lyric timing tools with cue and waveform controls</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/thepropervolume/proper-karaoke-studio/main/docs/screenshots/screenshot-studio-timing.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Keyboard Shortcuts in Preferences</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/thepropervolume/proper-karaoke-studio/main/docs/screenshots/screenshot-studio-preferences.png</image>
+    </screenshot>
+  </screenshots>
+</component>

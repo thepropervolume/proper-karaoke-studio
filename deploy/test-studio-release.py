@@ -1,4 +1,4 @@
-"""Exercise platform fallbacks in an isolated release directory."""
+"""Exercise platform fallbacks and screenshot rendering in an isolated release directory."""
 
 from importlib.util import module_from_spec, spec_from_file_location
 import json
@@ -69,6 +69,43 @@ class PublishAvailableTest(unittest.TestCase):
                 self.assertEqual(rendered_page.count('/assets/social-icons.svg#'), 8)
             with self.assertRaisesRegex(ValueError, "already exists"):
                 release.publish(root, "0.9.0", "c" * 40, allow_partial=True)
+
+    def test_links_only_the_verified_gallery_for_that_version(self):
+        commit = "d" * 40
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            public = root / "public"
+            directory = public / "screenshots" / "0.9.0"
+            directory.mkdir(parents=True)
+            image = "screenshot-studio-editor.png"
+            (directory / image).touch()
+            manifest = {
+                "schemaVersion": 1, "product": "studio", "version": "0.9.0", "sourceCommit": commit,
+                "screenshots": [{"file": image, "alt": 'Editor & "cue" preview', "width": 1440}],
+            }
+            (directory / "screenshots.json").write_text(json.dumps(manifest), encoding="utf-8")
+            self.add_packages(root, "0.9.0", commit, ("windows-x64",))
+            release.publish(root, "0.9.0", commit, allow_partial=True)
+            for rendered in (public / "index.html", public / "v0.9.0" / "index.html"):
+                html = rendered.read_text(encoding="utf-8")
+                self.assertIn(f'src="/studio/screenshots/0.9.0/{image}"', html)
+                self.assertIn('alt="Editor &amp; &quot;cue&quot; preview"', html)
+            self.assertNotIn(image, (public / "v0.9.0" / "release-manifest.json").read_text(encoding="utf-8"))
+            self.assertNotIn(image, (public / "v0.9.0" / "SHA256SUMS.txt").read_text(encoding="utf-8"))
+
+            # A corrupt or mismatched backfill should never produce broken or unsafe links.
+            for invalid in (
+                {**manifest, "sourceCommit": "e" * 40},
+                {**manifest, "screenshots": [{"file": "../" + image, "alt": "Invalid", "width": 1440}]},
+                {**manifest, "screenshots": [{"file": "screenshot-studio-missing.png", "alt": "Missing", "width": 1440}]},
+            ):
+                (directory / "screenshots.json").write_text(json.dumps(invalid), encoding="utf-8")
+                self.assertNotIn("<h2>Screenshots</h2>", release.index_page(public))
+
+            (directory / "screenshots.json").write_text(json.dumps(manifest), encoding="utf-8")
+            self.add_packages(root, "0.10.0", "e" * 40, ("windows-x64",))
+            release.publish(root, "0.10.0", "e" * 40, allow_partial=True)
+            self.assertNotIn("<h2>Screenshots</h2>", release.index_page(public))
 
 
 if __name__ == "__main__":

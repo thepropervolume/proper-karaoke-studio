@@ -150,7 +150,59 @@ def download_item(asset, directory="", *, release_version=None):
     return f'<li><a href="{href}" download><strong>{label}</strong><small class="metadata">{metadata}</small></a></li>'
 
 
-def page(manifest, *, index=False, versions=(), older_assets=()):
+def release_screenshots(public, manifest):
+    """Use the gallery for this release only. Installers and update feeds use their own manifest."""
+    version = manifest["version"]
+    directory = public / "screenshots" / version
+    try:
+        gallery = json.loads((directory / "screenshots.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    if (not isinstance(gallery, dict) or gallery.get("schemaVersion") != 1
+            or gallery.get("product") != "studio" or gallery.get("version") != version
+            or gallery.get("sourceCommit") != manifest["sourceCommit"]):
+        return ()
+    rows = gallery.get("screenshots")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 24:
+        return ()
+    files = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return ()
+        file = row.get("file")
+        alt = row.get("alt")
+        caption = row.get("caption", alt)
+        width = row.get("width")
+        if (not isinstance(file, str) or len(file) > 80
+                or not re.fullmatch(r"screenshot-studio-[a-z0-9]+(?:-[a-z0-9]+)*\.(?:png|jpg)", file)
+                or not isinstance(alt, str) or not alt.strip() or len(alt) > 160
+                or not isinstance(caption, str) or not caption.strip() or len(caption) > 160
+                or type(width) is not int or not 320 <= width <= 4096
+                or file in files or not (directory / file).is_file()):
+            return ()
+        files.add(file)
+    return rows
+
+
+def screenshot_section(version, screenshots):
+    if not screenshots:
+        return ""
+    base = f"/studio/screenshots/{version}/"
+    cards = []
+    for row in screenshots:
+        href = escape(base + row["file"], quote=True)
+        alt = escape(row["alt"], quote=True)
+        caption = escape(row.get("caption", row["alt"]))
+        hidden = ' aria-hidden="true"' if caption == alt else ""
+        cards.append(
+            f'<div class="card"><a href="{href}"><img src="{href}" alt="{alt}" '
+            f'width="{row["width"]}" loading="lazy" decoding="async"></a>'
+            f'<p{hidden}>{caption}</p></div>'
+        )
+    return '<section class="documents"><h2>Screenshots</h2><div class="grid">' + "".join(cards) + "</div></section>"
+
+
+def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=()):
     version = escape(manifest["version"])
     relative = f"v{version}/" if index else ""
     source = escape(manifest["sourceCommit"], quote=True)
@@ -206,6 +258,7 @@ def page(manifest, *, index=False, versions=(), older_assets=()):
     <div class="grid">
     {current_downloads}
     </div>
+    {screenshot_section(version, screenshots)}
     <section class="card verification">
       <h2>Verify this release</h2>
       <ul class="files">
@@ -262,7 +315,8 @@ def release_overview(public):
 def index_page(public):
     """Render the Studio landing page without updating packages or aliases."""
     manifest, versions, older_assets = release_overview(public)
-    return page(manifest, index=True, versions=versions, older_assets=older_assets)
+    return page(manifest, index=True, versions=versions, older_assets=older_assets,
+                screenshots=release_screenshots(public, manifest))
 
 
 def publish(root, version, commit, allow_partial=False):
@@ -299,7 +353,7 @@ def publish(root, version, commit, allow_partial=False):
             }
             write_atomic(pending / "release-manifest.json", json.dumps(manifest, indent=2) + "\n")
             write_atomic(pending / "SHA256SUMS.txt", "".join(f'{asset["sha256"]}  {asset["name"]}\n' for asset in assets))
-            write_atomic(pending / "index.html", page(manifest))
+            write_atomic(pending / "index.html", page(manifest, screenshots=release_screenshots(public, manifest)))
             pending.rename(destination)
     manifest, versions, older_assets = release_overview(public)
     latest = manifest["version"]
@@ -307,7 +361,8 @@ def publish(root, version, commit, allow_partial=False):
     aliases.update({asset["alias"]: f'/v{earlier}/{asset["name"]}' for earlier, asset in older_assets})
     aliases.update({name: f"/v{latest}/{name}" for name in ("SHA256SUMS.txt", "release-manifest.json")})
     write_atomic(public / ".latest.map", "".join(f"{name} {file}\n" for name, file in aliases.items()))
-    write_atomic(public / "index.html", page(manifest, index=True, versions=versions, older_assets=older_assets))
+    write_atomic(public / "index.html", page(manifest, index=True, versions=versions, older_assets=older_assets,
+                                            screenshots=release_screenshots(public, manifest)))
     shutil.rmtree(root / "incoming" / f"v{version}-{commit}", ignore_errors=True)
 
 
