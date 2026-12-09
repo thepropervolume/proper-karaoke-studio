@@ -172,11 +172,13 @@ def release_screenshots(public, manifest):
         file = row.get("file")
         alt = row.get("alt")
         caption = row.get("caption", alt)
+        platform = row.get("platform")
         width = row.get("width")
         if (not isinstance(file, str) or len(file) > 80
                 or not re.fullmatch(r"screenshot-studio-[a-z0-9]+(?:-[a-z0-9]+)*\.(?:png|jpg)", file)
                 or not isinstance(alt, str) or not alt.strip() or len(alt) > 160
                 or not isinstance(caption, str) or not caption.strip() or len(caption) > 160
+                or not isinstance(platform, str) or platform not in PLATFORMS
                 or type(width) is not int or not 320 <= width <= 4096
                 or file in files or not (directory / file).is_file()):
             return ()
@@ -184,7 +186,7 @@ def release_screenshots(public, manifest):
     return rows
 
 
-def screenshot_section(version, screenshots):
+def screenshot_section(version, screenshots, *, version_label=False):
     if not screenshots:
         return ""
     base = f"/studio/screenshots/{version}/"
@@ -199,10 +201,11 @@ def screenshot_section(version, screenshots):
             f'width="{row["width"]}" loading="lazy" decoding="async"></a>'
             f'<p{hidden}>{caption}</p></div>'
         )
-    return '<section class="documents"><h2>Screenshots</h2><div class="grid">' + "".join(cards) + "</div></section>"
+    title = f"Screenshots · Version {version}" if version_label else "Screenshots"
+    return f'<section class="documents"><h2>{title}</h2><div class="grid">' + "".join(cards) + "</div></section>"
 
 
-def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=()):
+def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(), older_screenshots=()):
     version = escape(manifest["version"])
     relative = f"v{version}/" if index else ""
     source = escape(manifest["sourceCommit"], quote=True)
@@ -222,6 +225,9 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=())
         download_item(asset, f"v{release}/", release_version=release)
         for release, asset in older_assets
     )
+    galleries = screenshot_section(version, screenshots, version_label=bool(older_screenshots))
+    galleries += "".join(screenshot_section(escape(earlier), images, version_label=True)
+                         for earlier, images in older_screenshots)
     footer = ('<a href="/booth/">Karaoke Booth downloads</a>' if index else '<a href="../">Latest KaraStudio release</a>')
     return f"""<!doctype html>
 <html lang="en">
@@ -258,7 +264,7 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=())
     <div class="grid">
     {current_downloads}
     </div>
-    {screenshot_section(version, screenshots)}
+    {galleries}
     <section class="card verification">
       <h2>Verify this release</h2>
       <ul class="files">
@@ -315,8 +321,33 @@ def release_overview(public):
 def index_page(public):
     """Render the Studio landing page without updating packages or aliases."""
     manifest, versions, older_assets = release_overview(public)
+    return render_index(public, manifest, versions, older_assets)
+
+
+def render_index(public, manifest, versions, older_assets):
+    older_screenshots = []
+    for version in dict.fromkeys(earlier for earlier, _ in older_assets):
+        path = public / f"v{version}" / "release-manifest.json"
+        earlier = json.loads(path.read_text(encoding="utf-8"))
+        platforms = {asset["platform"] for release, asset in older_assets if release == version}
+        images = [row for row in release_screenshots(public, earlier) if row["platform"] in platforms]
+        if images:
+            older_screenshots.append((version, images))
     return page(manifest, index=True, versions=versions, older_assets=older_assets,
-                screenshots=release_screenshots(public, manifest))
+                screenshots=release_screenshots(public, manifest), older_screenshots=older_screenshots)
+
+
+def refresh_screenshot_pages(root, version, commit):
+    """Update only the version's HTML and the download landing page."""
+    public = root / "public"
+    directory = public / f"v{version}"
+    manifest = json.loads((directory / "release-manifest.json").read_text(encoding="utf-8"))
+    if manifest["version"] != version or manifest["sourceCommit"] != commit:
+        raise ValueError("Screenshot gallery does not match the published Studio release.")
+    version_html = page(manifest, screenshots=release_screenshots(public, manifest))
+    index_html = index_page(public)
+    write_atomic(directory / "index.html", version_html)
+    write_atomic(public / "index.html", index_html)
 
 
 def publish(root, version, commit, allow_partial=False):
@@ -361,8 +392,7 @@ def publish(root, version, commit, allow_partial=False):
     aliases.update({asset["alias"]: f'/v{earlier}/{asset["name"]}' for earlier, asset in older_assets})
     aliases.update({name: f"/v{latest}/{name}" for name in ("SHA256SUMS.txt", "release-manifest.json")})
     write_atomic(public / ".latest.map", "".join(f"{name} {file}\n" for name, file in aliases.items()))
-    write_atomic(public / "index.html", page(manifest, index=True, versions=versions, older_assets=older_assets,
-                                            screenshots=release_screenshots(public, manifest)))
+    write_atomic(public / "index.html", render_index(public, manifest, versions, older_assets))
     shutil.rmtree(root / "incoming" / f"v{version}-{commit}", ignore_errors=True)
 
 
