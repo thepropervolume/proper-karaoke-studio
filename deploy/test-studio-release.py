@@ -13,6 +13,20 @@ spec.loader.exec_module(release)
 
 
 class PublishAvailableTest(unittest.TestCase):
+    def test_signed_mac_release_labels_both_mac_requirements(self):
+        manifest = {
+            "version": "0.26.4", "sourceCommit": "a" * 40, "partial": True,
+            "assets": [
+                {"platform": "macos-arm64", "name": "arm64.dmg", "label": "Apple silicon", "bytes": 2048},
+                {"platform": "macos-x64", "name": "x64.dmg", "label": "Intel", "bytes": 2048},
+            ],
+        }
+        html = release.page(manifest)
+        self.assertIn("signed with Developer ID and notarized by Apple", html)
+        self.assertIn("macOS 13 Ventura or later", html)
+        self.assertIn("macOS 12 Monterey or later", html)
+        self.assertNotIn("These development builds are unsigned", html)
+
     def add_packages(self, root, version, commit, platforms):
         magic = {".exe": b"MZ", ".zip": b"PK\x03\x04", ".AppImage": b"\x7fELF", ".deb": b"!<arch>\n"}
         for platform in platforms:

@@ -6,7 +6,7 @@ KaraStudio preview installers are served from [the KaraStudio download page](htt
 
 - On Windows x64, run the setup EXE or extract the portable ZIP and open Studio from the extracted folder.
 - On Linux x64, install the Debian package on a compatible system or make the AppImage executable and launch it.
-- On macOS, choose Apple silicon for an M-series Mac running macOS 13 Ventura or later. The 0.26.3 Intel preview also supports macOS 12 Monterey. Open the DMG and move the app into Applications. Version 0.26.3 uses ad-hoc signing without Apple notarization, so Gatekeeper can show a verification warning. [Apple’s explanation of macOS app alerts](https://support.apple.com/en-us/102445)
+- On macOS, choose Apple silicon for an M-series Mac running macOS 13 Ventura or later. The 0.26.4 Intel compatibility build supports macOS 12 Monterey or later. Both 0.26.4 builds are signed with Developer ID and notarized by Apple. Open the DMG and move the app into Applications. [Apple’s explanation of macOS app alerts](https://support.apple.com/en-us/102445)
 
 The Windows installer registers `karastudio-cli` on PATH for the selected installation scope. Open a new terminal after setup. Windows lists the Studio name and version separately. Upgrades in the same installation folder and scope preserve the existing shortcut identity used for Start and taskbar pins. The Debian package adds the command under `/usr/bin`. Portable and drag-and-drop builds can run the CLI from the application folder. See the [CLI guide](cli.md).
 
@@ -40,7 +40,7 @@ Packaging downloads the native yt-dlp executable from a pinned upstream release.
 | Linux x64 | `npm run package:linux -- --x64 --publish never` | AppImage and Debian package |
 | macOS Apple silicon and Intel | `npm run package:mac:release` on Big Daddy Mac Mini | DMG and ZIP for each architecture |
 
-Run the macOS release command from the same source commit used for Windows and Linux. It packages Apple silicon into `release/macos-arm64/` and Intel into `release/macos-x64/`. The Intel preview pins Electron 43.9.2 to retain Monterey support. Check the [Electron support schedule](https://releases.electronjs.org/schedule) before making another Monterey release.
+Run the macOS release command from the intended release commit with a build umask of `022`. It packages Apple silicon into `release/macos-arm64/` and Intel into `release/macos-x64/`. The Intel compatibility build pins Electron 43.9.2 through the 0.26.4 release. The updater currently selects by architecture. Verify OS-aware selection before replacing the Intel feed with a Ventura-only build. Check the [Electron support schedule](https://releases.electronjs.org/schedule) before making another Monterey release.
 
 ### Sign and notarize the Mac release
 

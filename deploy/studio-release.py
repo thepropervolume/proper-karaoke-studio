@@ -222,6 +222,19 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
     available = {asset["platform"] for asset in assets}
     platform_names = ", ".join(name for platform, name in PLATFORM_LABELS.items() if platform in available)
     partial = f" Version {version} is available for {platform_names}." if manifest["partial"] else ""
+    mac_notes = ""
+    if manifest["version"] == "0.26.4" and {"macos-arm64", "macos-x64"} & available:
+        requirements = []
+        if "macos-arm64" in available:
+            requirements.append("Apple silicon requires macOS 13 Ventura or later.")
+        if "macos-x64" in available:
+            requirements.append("The Intel compatibility build supports macOS 12 Monterey or later. "
+                                'Its <a href="https://releases.electronjs.org/schedule">Electron 43 support</a> '
+                                "is scheduled to end January 5, 2027.")
+        mac_notes = "The macOS builds are signed with Developer ID and notarized by Apple. " + " ".join(requirements)
+    elif version_key(manifest["version"]) <= (0, 26, 3):
+        mac_notes = "These development builds are unsigned."
+    notice = f'<p class="notice">{mac_notes}{partial}</p>' if mac_notes or partial else ""
     older = "".join(
         download_item(asset, f"v{release}/", release_version=release)
         for release, asset in older_assets
@@ -261,7 +274,7 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
       </div>
       <img class="product-icon" src="/assets/karaoke-studio.png" alt="" width="96" height="96">
     </section>
-    <p class="notice">These development builds are unsigned.{partial}</p>
+    {notice}
     <div class="grid">
     {current_downloads}
     </div>
