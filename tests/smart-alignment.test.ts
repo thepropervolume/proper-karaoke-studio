@@ -46,7 +46,7 @@ test('smart sync rechecks vocal drift and adopts the better bounded timing', asy
     alignRange: async input => {
       calls.push(input);
       const context = { ...corrected[0], start: 0.75 };
-      return { duration: 12, words: [context, ...corrected.slice(1, 6)] }; // Only cue 2 should be replaced.
+      return { duration: 12, words: [context, ...corrected.slice(1, 6)], reviewLineIndexes: [0] }; // Cue 1 is only context.
     },
   });
   assert.equal(calls.length, 1);
@@ -66,10 +66,67 @@ test('smart sync retains the first pass when its retry has less vocal support', 
   assert.deepEqual(result.reviewLineIndexes, [1]);
 });
 
+test('smart sync rechecks a cue when multiple words collapse into near-zero spans', async () => {
+  const collapsed = corrected.map((word, index) => index === 2 || index === 3 ? { ...word, end: word.start + 0.001 } : word);
+  const result = await alignSmart({
+    request, cues, probe, isolatedVocal: true, analyze: async () => activity(),
+    align: async () => ({ duration: 12, words: collapsed }),
+    alignRange: async ({ lyrics }) => {
+      assert.deepEqual(lyrics, cues.slice(0, 3).map(line => line.text));
+      return { duration: 12, words: corrected.slice(0, 6) };
+    },
+  });
+  assert.deepEqual(result.words, corrected);
+  assert.equal(result.repairedLineCount, 1);
+  assert.deepEqual(result.reviewLineIndexes, []);
+
+  // Imported timing can attach spacing to the start of the next word.
+  const imported = cues.map((line, index) => index === 1 ? { ...line, words: [
+    { text: 'Second', startSeconds: 2.4, endSeconds: 4.25 },
+    { text: ' line', startSeconds: 4.55, endSeconds: 4.75 },
+  ] } : line);
+  const unresolved = await alignSmart({
+    request, cues: imported, probe,
+    align: async () => ({ duration: 12, words: collapsed }),
+    alignRange: async () => ({ duration: 12, words: collapsed.slice(0, 6) }),
+  });
+  assert.deepEqual(unresolved.words, collapsed);
+  assert.deepEqual(unresolved.reviewLineIndexes, [1]);
+});
+
+test('one short word does not trigger a timing repair by itself', async () => {
+  const shortWord = corrected.map((word, index) => index === 2 ? { ...word, end: word.start + 0.01 } : word);
+  let rechecks = 0;
+  const result = await alignSmart({
+    request, cues, probe,
+    align: async () => ({ duration: 12, words: shortWord }),
+    alignRange: async () => { rechecks++; return { duration: 12, words: corrected.slice(0, 6) }; },
+  });
+  assert.equal(rechecks, 0);
+  assert.deepEqual(result.words, shortWord);
+  assert.deepEqual(result.reviewLineIndexes, []);
+});
+
+test('smart sync keeps the review flag when a better-shaped retry is still flagged by the engine', async () => {
+  const result = await alignSmart({
+    request, cues, probe, isolatedVocal: true, analyze: async () => activity(),
+    align: async () => ({ duration: 12, words: original }),
+    alignRange: async () => ({ duration: 12, words: corrected.slice(0, 6), reviewLineIndexes: [1] }),
+  });
+  assert.deepEqual(result.words, original);
+  assert.equal(result.repairedLineCount, 0);
+  assert.deepEqual(result.reviewLineIndexes, [1]);
+});
+
 test('selected synchronization bounds the audio by neighboring cues and runs cloud only once', async () => {
   const calls = [];
+  const withSyllables = [{ ...cues[0], words: [
+    { text: 'Fi', startSeconds: 0.65, endSeconds: 0.66 },
+    { text: 'rst ', startSeconds: 0.66, endSeconds: 0.68 },
+    { text: 'line', startSeconds: 1.18, endSeconds: 1.75 },
+  ] }, ...cues.slice(1)];
   const result = await alignSmart({
-    request: { ...request, lyrics: [cues[1].text] }, cues, startIndex: 1, endIndex: 1, probe, allowRepairs: false,
+    request: { ...request, lyrics: [cues[1].text] }, cues: withSyllables, startIndex: 1, endIndex: 1, probe, allowRepairs: false,
     align: async () => { throw new Error('Would upload the whole song'); },
     alignRange: async input => {
       calls.push(input);
