@@ -1,5 +1,9 @@
 # What’s New in KaraStudio
 
+## 0.26.5
+
+- Vultr verification identifies which credential source was rejected. KaraStudio accepts a bare API key or Vultr's `subscription-uuid:api-key` format in Preferences and in the environment.
+
 ## 0.26.4
 
 - The Apple silicon and Intel Mac installers are signed with Developer ID and notarized by Apple. Download the disk image, then drag KaraStudio to Applications.
