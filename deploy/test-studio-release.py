@@ -1,15 +1,49 @@
 """Exercise platform fallbacks and screenshot rendering in an isolated release directory."""
 
 from importlib.util import module_from_spec, spec_from_file_location
+from io import BytesIO
 import json
 from pathlib import Path
+import tarfile
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 
 spec = spec_from_file_location("studio_release", Path(__file__).with_name("studio-release.py"))
 release = module_from_spec(spec)
 spec.loader.exec_module(release)
+
+
+class StageDiskSpaceTest(unittest.TestCase):
+    def test_checks_each_member_against_remaining_disk_space(self):
+        archive = BytesIO()
+        version, commit, platform = "0.9.0", "a" * 40, "linux-x64"
+        names = release.filenames(version, platform)
+        with tarfile.open(fileobj=archive, mode="w") as tar:
+            for name in names:
+                data = b"\x7fELF" if name.endswith(".AppImage") else b"!<arch>\n"
+                member = tarfile.TarInfo(name)
+                member.size = 2048
+                tar.addfile(member, BytesIO(data.ljust(member.size, b"\0")))
+
+        for space_left in (2047, 2048):
+            archive.seek(0)
+            with self.subTest(space_left=space_left), TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                (root / "incoming").mkdir()
+                batch = root / "incoming" / f"v{version}-{commit}"
+                available = [release.STAGING_RESERVE + size for size in (4096, space_left)]
+                with patch.object(release.shutil, "disk_usage",
+                                  side_effect=[SimpleNamespace(free=free) for free in available]):
+                    if space_left < 2048:
+                        with self.assertRaisesRegex(ValueError, "Insufficient release disk space"):
+                            release.stage(root, version, commit, platform, archive)
+                        self.assertEqual(list(batch.iterdir()), [])
+                    else:
+                        release.stage(root, version, commit, platform, archive)
+                        self.assertEqual({file.name for file in (batch / platform).iterdir()}, set(names))
 
 
 class PublishAvailableTest(unittest.TestCase):
