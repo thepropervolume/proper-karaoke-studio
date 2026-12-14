@@ -80,8 +80,13 @@ test('smart sync rechecks a cue when multiple words collapse into near-zero span
   assert.equal(result.repairedLineCount, 1);
   assert.deepEqual(result.reviewLineIndexes, []);
 
+  // Imported timing can attach spacing to the start of the next word.
+  const imported = cues.map((line, index) => index === 1 ? { ...line, words: [
+    { text: 'Second', startSeconds: 2.4, endSeconds: 4.25 },
+    { text: ' line', startSeconds: 4.55, endSeconds: 4.75 },
+  ] } : line);
   const unresolved = await alignSmart({
-    request, cues, probe,
+    request, cues: imported, probe,
     align: async () => ({ duration: 12, words: collapsed }),
     alignRange: async () => ({ duration: 12, words: collapsed.slice(0, 6) }),
   });
@@ -115,8 +120,13 @@ test('smart sync keeps the review flag when a better-shaped retry is still flagg
 
 test('selected synchronization bounds the audio by neighboring cues and runs cloud only once', async () => {
   const calls = [];
+  const withSyllables = [{ ...cues[0], words: [
+    { text: 'Fi', startSeconds: 0.65, endSeconds: 0.66 },
+    { text: 'rst ', startSeconds: 0.66, endSeconds: 0.68 },
+    { text: 'line', startSeconds: 1.18, endSeconds: 1.75 },
+  ] }, ...cues.slice(1)];
   const result = await alignSmart({
-    request: { ...request, lyrics: [cues[1].text] }, cues, startIndex: 1, endIndex: 1, probe, allowRepairs: false,
+    request: { ...request, lyrics: [cues[1].text] }, cues: withSyllables, startIndex: 1, endIndex: 1, probe, allowRepairs: false,
     align: async () => { throw new Error('Would upload the whole song'); },
     alignRange: async input => {
       calls.push(input);

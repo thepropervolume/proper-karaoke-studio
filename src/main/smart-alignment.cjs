@@ -46,7 +46,7 @@ function quietFraction(activity, start, end) {
   return right > left ? 1 - (activity.count[right] - activity.count[left]) / (right - left) : 0;
 }
 
-function inspectCue(cue, activity) {
+function inspectCue(cue, activity, checkCollapsed = true) {
   const words = cue.words.filter(word => lexical(word.text));
   let cost = 0, weak = 0, collapsed = 0, stretched = false;
   for (let index = 0; index < words.length; index++) {
@@ -67,7 +67,7 @@ function inspectCue(cue, activity) {
     || (cue.endSeconds - cue.startSeconds >= 0.6 && bodyQuiet > 0.7));
   // An isolated short word is plausible. Several in one lyric line can pass
   // a whole-song quality check while still collapsing the local highlight.
-  const collapsedTiming = collapsed >= Math.max(2, Math.ceil(words.length / 3));
+  const collapsedTiming = checkCollapsed && collapsed >= Math.max(2, Math.ceil(words.length / 3));
   return { cost: cost / Math.max(1, words.length), suspect: stretched || weakSpeech || collapsedTiming };
 }
 
@@ -121,7 +121,8 @@ function inferredRange(sheet, first, last, duration, activity, playheadSeconds) 
   // Misplaced words can match later vocals. Don't anchor at a plausible cue
   // immediately after a neighboring cue shows that the clock slipped.
   const nearbyAnchors = [...sheet.slice(Math.max(0, first - 3), first), ...sheet.slice(last + 1, last + 4)];
-  if (nearbyAnchors.some(cue => cue.words.length && inspectCue(cue, activity).suspect)) return null;
+  // Saved timings may include deliberate short syllables.
+  if (nearbyAnchors.some(cue => cue.words.length && inspectCue(cue, activity, false).suspect)) return null;
   let startSeconds = before ? Math.max(0, before.endSeconds - 0.04) : 0;
   const endSeconds = after ? Math.min(duration, after.startSeconds + 0.04) : duration;
   // A playhead before the selected cue can trim an interlude, but never cut into
@@ -135,7 +136,9 @@ function inferredRange(sheet, first, last, duration, activity, playheadSeconds) 
 }
 
 function alignLines(cues, result) {
-  return applyForcedAlignment(cues, result.words, result.duration);
+  // Score the model's lexical timings before the editor reapplies any stored
+  // syllables or imported word boundaries. Remapping can hide collapsed words.
+  return applyForcedAlignment(cues.map(cue => ({ ...cue, words: [] })), result.words, result.duration);
 }
 
 function wordSpans(cues, words) {
