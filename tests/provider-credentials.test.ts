@@ -22,6 +22,11 @@ test('credentials use environment, desktop storage, then the user profile', asyn
   assert.deepEqual(await store.providerCredential('vultr', { ...fixture, readDesktop, env: { VULTR_INFERENCE_API_KEY: '  env-key  ' } }),
     { source: 'environment', value: 'env-key' });
   assert.deepEqual(await store.providerCredential('vultr', { ...fixture, readDesktop }), { source: 'desktop', value: 'desktop-key' });
+  const copiedKey = 'bfd1f60f-8d1e-407f-b482-65bf534dbd82:copied-key';
+  assert.deepEqual(await store.providerCredential('vultr', { ...fixture, readDesktop: async () => copiedKey }),
+    { source: 'desktop', value: 'copied-key' });
+  assert.deepEqual(await store.providerCredential('vultr', { ...fixture, readDesktop, env: { VULTR_INFERENCE_API_KEY: copiedKey } }),
+    { source: 'environment', value: 'copied-key' });
   assert.deepEqual(await store.providerCredential('vultr', fixture), { source: 'profile', value: 'profile-key' });
   assert.deepEqual(await store.credentialStatus('vultr', fixture), {
     variables: ['VULTR_INFERENCE_API_KEY'], environmentConfigured: false, profileConfigured: true,

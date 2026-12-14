@@ -46,6 +46,16 @@ test('connection tests use authenticated read-only endpoints and redact response
   }
 });
 
+test('Vultr names the selected credential source when it rejects the key', async () => {
+  for (const [credentialSource, expected] of [
+    ['environment', /VULTR_INFERENCE_API_KEY/], ['desktop', /saved in Preferences/], ['profile', /vultr\.inference\.credentials/],
+  ] as const) {
+    await assert.rejects(testCloudAlignmentConnection('vultr', key, {
+      credentialSource, fetchImpl: async () => new Response('{"error":"Invalid API key"}', { status: 401 }),
+    }), (error: unknown) => error instanceof Error && expected.test(error.message) && !error.message.includes(key));
+  }
+});
+
 test('Vultr submits exact supplied lyrics for music alignment once and returns confidence', async t => {
   const input = await fixture(t);
   let submissions = 0;

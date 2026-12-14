@@ -86,10 +86,20 @@ function client(provider, key, fetchImpl) {
     provider.name + ' ' + step, signal, timeout);
 }
 
-async function testCloudAlignmentConnection(engine, key, { fetchImpl = fetch } = {}) {
+async function testCloudAlignmentConnection(engine, key, { fetchImpl = fetch, credentialSource } = {}) {
   const provider = providerFor(engine);
   const api = client(provider, key, fetchImpl);
-  const result = await api(provider.verifyPath, { method: 'GET' }, 'connection test');
+  const result = await api(provider.verifyPath, { method: 'GET' }, 'connection test').catch(error => {
+    if (engine === 'vultr' && error.status === 401) {
+      const sources = {
+        environment: 'VULTR_INFERENCE_API_KEY, which takes precedence over the saved key',
+        desktop: 'the key saved in Preferences → Integrations',
+        profile: 'the key in vultr.inference.credentials',
+      };
+      if (Object.hasOwn(sources, credentialSource)) error.message += ' KaraStudio used ' + sources[credentialSource] + '.';
+    }
+    throw error;
+  });
   const valid = engine === 'vultr' ? Boolean(result?.usage) : Array.isArray(result);
   if (!valid) throw new Error(provider.name + ' returned an unexpected connection test response.');
   return { connected: true, status: 'connected', message: provider.name + ' accepted the API key.' };

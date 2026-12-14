@@ -27,10 +27,10 @@ async function integrationStatus({ configured, storageAvailable: _storage, ...en
 async function verifyIntegration(id, context) {
   if (!Object.hasOwn(credentialsStore.credentialProviders, id) || id === 'genius') usage('Choose a built-in service from integrations list.');
   const { fetchImpl } = context;
-  const { value: key } = await credentialsStore.providerCredential(id, context);
+  const { value: key, source } = await credentialsStore.providerCredential(id, context);
   if (id === 'dango-ai') await dango.checkDangoConnection(key, { fetchImpl });
   else if (Object.hasOwn(cloudSeparation.cloudSeparators, id)) await cloudSeparation.cloudSeparators[id].verify(key, { fetchImpl });
-  else await cloudAlignment.testCloudAlignmentConnection(id, key, { fetchImpl });
+  else await cloudAlignment.testCloudAlignmentConnection(id, key, { fetchImpl, credentialSource: source });
   return { id, connected: true };
 }
 

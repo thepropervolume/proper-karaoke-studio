@@ -142,12 +142,13 @@ function registerIntegrations(directory) {
   handleEditor('studio:list-integrations', async () => detectable(await catalog.list()));
   handleEditor('studio:add-integration', async (_event, input) => detectable(await catalog.add(input)));
   handleEditor('studio:remove-integration', async (_event, id) => detectable(await catalog.remove(id)));
-  async function credentials(adapter) {
+  async function resolveCredentials(adapter) {
     if (adapter !== 'dango' && !isCloudAlignmentEngine(adapter) && !Object.hasOwn(cloudSeparators, adapter)) {
       throw new Error('Choose a supported cloud provider.');
     }
-    return (await providerCredential(adapter === 'dango' ? dangoId : adapter, { readDesktop: catalog.readKey })).value;
+    return providerCredential(adapter === 'dango' ? dangoId : adapter, { readDesktop: catalog.readKey });
   }
+  async function credentials(adapter) { return (await resolveCredentials(adapter)).value; }
 
   handleEditor('studio:save-integration-key', async (_event, input) => {
     const key = input?.id === dangoId
@@ -158,8 +159,8 @@ function registerIntegrations(directory) {
   handleEditor('studio:remove-integration-key', async (_event, id) => detectable(await catalog.removeKey(id)));
   handleEditor('studio:verify-dango', async () => checkDangoConnection(await credentials('dango')));
   handleEditor('studio:verify-integration', async (_event, adapter) => {
-    const key = await credentials(adapter);
-    if (isCloudAlignmentEngine(adapter)) return testCloudAlignmentConnection(adapter, key);
+    const { value: key, source } = await resolveCredentials(adapter);
+    if (isCloudAlignmentEngine(adapter)) return testCloudAlignmentConnection(adapter, key, { credentialSource: source });
     return adapter === 'dango' ? checkDangoConnection(key) : cloudSeparators[adapter].verify(key);
   });
   handleEditor('studio:integration-website', async (_event, id) => {

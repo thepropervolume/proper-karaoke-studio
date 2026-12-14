@@ -93,7 +93,9 @@ function readValue(id, source, raw) {
       return normalizeDangoCredentials({ appKey: raw.slice(0, colon), appSecret: raw.slice(colon + 1) });
     }
     let key = source === 'environment' ? raw[0] : raw;
-    if (id === 'vultr' && source === 'profile' && key.includes(':')) {
+    // The dashboard's subscription UUID can prefix a Vultr key copied from a profile file.
+    if (id === 'vultr' && key.includes(':')
+        && (source === 'profile' || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:/i.test(key))) {
       const colon = key.indexOf(':');
       if (!/^[!-~]+$/u.test(key.slice(0, colon))) throw new Error();
       key = key.slice(colon + 1);
