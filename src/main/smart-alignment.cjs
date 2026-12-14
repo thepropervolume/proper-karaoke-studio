@@ -48,7 +48,7 @@ function quietFraction(activity, start, end) {
 
 function inspectCue(cue, activity) {
   const words = cue.words.filter(word => lexical(word.text));
-  let cost = 0, weak = 0, stretched = false;
+  let cost = 0, weak = 0, collapsed = 0, stretched = false;
   for (let index = 0; index < words.length; index++) {
     const word = words[index];
     const duration = word.endSeconds - word.startSeconds;
@@ -57,6 +57,7 @@ function inspectCue(cue, activity) {
     // Combine speech evidence with timing shape. Brief consonants and genuine
     // sustained notes should not trigger a second pass on their own.
     if (duration >= 0.13 && quiet >= 0.75) weak++;
+    if (duration < 0.04) collapsed++;
     if (words.length > 1 && (gap >= 1.1 || duration >= 2.5 && (!activity || quiet >= 0.35))) stretched = true;
     cost += Math.max(0, gap - 0.46) * 0.8 + Math.max(0, duration - 1.25) * 0.26;
     cost += Math.max(0, 0.055 - duration) * 6 + Math.max(0, quiet - 0.28) * Math.min(2.1, duration * 5);
@@ -64,7 +65,10 @@ function inspectCue(cue, activity) {
   const bodyQuiet = quietFraction(activity, cue.startSeconds, cue.endSeconds);
   const weakSpeech = !!activity && words.length > 1 && (weak >= Math.max(2, Math.ceil(words.length * 0.45))
     || (cue.endSeconds - cue.startSeconds >= 0.6 && bodyQuiet > 0.7));
-  return { cost: cost / Math.max(1, words.length), suspect: stretched || weakSpeech };
+  // An isolated short word is plausible. Several in one lyric line can pass
+  // a whole-song quality check while still collapsing the local highlight.
+  const collapsedTiming = collapsed >= Math.max(2, Math.ceil(words.length / 3));
+  return { cost: cost / Math.max(1, words.length), suspect: stretched || weakSpeech || collapsedTiming };
 }
 
 function normalizeCue(cue) {
@@ -230,10 +234,12 @@ async function alignSmart({
       progress('Rechecking lyric timings in section ' + (index + 1) + ' of ' + groups.length + '…');
       try {
         const retry = await rangeAlign(local.map(cue => cue.text), { startSeconds, endSeconds });
-        const draft = alignLines(local, retry);
         const start = group.first - a;
         const stop = group.last - a + 1;
-        const replacement = draft.slice(start, stop);
+        // The retry includes neighboring lyrics for context. Only uncertainty
+        // in the lines we would replace should veto the replacement.
+        if (retry.reviewLineIndexes?.some(line => line >= start && line < stop)) continue;
+        const replacement = alignLines(local, retry).slice(start, stop);
         const precedingEnd = timed[group.first - 1]?.endSeconds ?? lower;
         const followingStart = timed[group.last + 1]?.startSeconds ?? upper;
         if (replacement[0].startSeconds < precedingEnd - 0.05 || replacement.at(-1).endSeconds > followingStart + 0.05

@@ -46,7 +46,7 @@ test('smart sync rechecks vocal drift and adopts the better bounded timing', asy
     alignRange: async input => {
       calls.push(input);
       const context = { ...corrected[0], start: 0.75 };
-      return { duration: 12, words: [context, ...corrected.slice(1, 6)] }; // Only cue 2 should be replaced.
+      return { duration: 12, words: [context, ...corrected.slice(1, 6)], reviewLineIndexes: [0] }; // Cue 1 is only context.
     },
   });
   assert.equal(calls.length, 1);
@@ -63,6 +63,53 @@ test('smart sync retains the first pass when its retry has less vocal support', 
     alignRange: async () => ({ duration: 12, words: original.slice(0, 6).map(word => ({ ...word, start: word.start + 0.3, end: word.end + 0.3 })) }),
   });
   assert.deepEqual(result.words, original);
+  assert.deepEqual(result.reviewLineIndexes, [1]);
+});
+
+test('smart sync rechecks a cue when multiple words collapse into near-zero spans', async () => {
+  const collapsed = corrected.map((word, index) => index === 2 || index === 3 ? { ...word, end: word.start + 0.001 } : word);
+  const result = await alignSmart({
+    request, cues, probe, isolatedVocal: true, analyze: async () => activity(),
+    align: async () => ({ duration: 12, words: collapsed }),
+    alignRange: async ({ lyrics }) => {
+      assert.deepEqual(lyrics, cues.slice(0, 3).map(line => line.text));
+      return { duration: 12, words: corrected.slice(0, 6) };
+    },
+  });
+  assert.deepEqual(result.words, corrected);
+  assert.equal(result.repairedLineCount, 1);
+  assert.deepEqual(result.reviewLineIndexes, []);
+
+  const unresolved = await alignSmart({
+    request, cues, probe,
+    align: async () => ({ duration: 12, words: collapsed }),
+    alignRange: async () => ({ duration: 12, words: collapsed.slice(0, 6) }),
+  });
+  assert.deepEqual(unresolved.words, collapsed);
+  assert.deepEqual(unresolved.reviewLineIndexes, [1]);
+});
+
+test('one short word does not trigger a timing repair by itself', async () => {
+  const shortWord = corrected.map((word, index) => index === 2 ? { ...word, end: word.start + 0.01 } : word);
+  let rechecks = 0;
+  const result = await alignSmart({
+    request, cues, probe,
+    align: async () => ({ duration: 12, words: shortWord }),
+    alignRange: async () => { rechecks++; return { duration: 12, words: corrected.slice(0, 6) }; },
+  });
+  assert.equal(rechecks, 0);
+  assert.deepEqual(result.words, shortWord);
+  assert.deepEqual(result.reviewLineIndexes, []);
+});
+
+test('smart sync keeps the review flag when a better-shaped retry is still flagged by the engine', async () => {
+  const result = await alignSmart({
+    request, cues, probe, isolatedVocal: true, analyze: async () => activity(),
+    align: async () => ({ duration: 12, words: original }),
+    alignRange: async () => ({ duration: 12, words: corrected.slice(0, 6), reviewLineIndexes: [1] }),
+  });
+  assert.deepEqual(result.words, original);
+  assert.equal(result.repairedLineCount, 0);
   assert.deepEqual(result.reviewLineIndexes, [1]);
 });
 
