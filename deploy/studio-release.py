@@ -43,6 +43,7 @@ DOWNLOAD_GROUPS = (
 PREFIX = "tpv-karaoke-studio"
 SOURCE_REPOSITORY = "https://github.com/thepropervolume/proper-karaoke-studio"
 LIMIT = 450 * 1024 * 1024
+STAGING_RESERVE = 5 * 1024**3
 ROOT = Path("/srv/tpv-studio-releases")
 
 
@@ -103,8 +104,6 @@ def prune_staging(root):
 
 def stage(root, version, commit, platform, stream):
     names = filenames(version, platform)
-    if shutil.disk_usage(root).free < 5 * 1024**3 + len(names) * LIMIT:
-        raise ValueError("Insufficient release disk space.")
     batch_root = root / "incoming" / f"v{version}-{commit}"
     batch_root.mkdir(mode=0o700, exist_ok=True)
     os.utime(batch_root, None)
@@ -116,6 +115,10 @@ def stage(root, version, commit, platform, stream):
                 if (not member.isfile() or member.name not in names or member.name in seen
                         or not 1024 <= member.size <= LIMIT):
                     raise ValueError("Invalid or unexpected Studio release archive entry.")
+                # The publish lock serializes batches. Recheck free space
+                # before each write, including space used by prior members.
+                if shutil.disk_usage(pending).free < STAGING_RESERVE + member.size:
+                    raise ValueError("Insufficient release disk space.")
                 source = archive.extractfile(member)
                 with source, (pending / member.name).open("wb") as destination:
                     shutil.copyfileobj(source, destination, length=1024 * 1024)
