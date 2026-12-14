@@ -167,7 +167,8 @@ async function downloadSongRecording({ url, directory, artist, title, ytDlpPath,
   const ffmpeg = commandPath(ffmpegPath);
   const outputDirectory = path.resolve(directory);
   await fs.mkdir(outputDirectory, { recursive: true });
-  const work = await fs.mkdtemp(path.join(outputDirectory, '.tpv-source-'));
+  // yt-dlp can report the physical working directory when the chosen folder is an alias.
+  const work = await fs.mkdtemp(path.join(await fs.realpath(outputDirectory), '.tpv-source-'));
   const env = mediaEnvironment();
   const options = { cwd: work, label: 'FFmpeg', signal, env, timeout: 300_000, installHint: 'Install FFmpeg or select its executable.' };
   let cleanupSafe = true;

@@ -4,6 +4,7 @@
 
 - The Apple silicon and Intel Mac installers are signed with Developer ID and notarized by Apple. Download the disk image, then drag KaraStudio to Applications.
 - Apple silicon requires macOS 13 Ventura or later. This release also includes an Intel compatibility build for macOS 12 Monterey or later. Electron 43 support is scheduled to end January 5, 2027. [Electron schedule](https://releases.electronjs.org/schedule)
+- Song URL imports now work when the destination is reached through a symbolic link or directory junction.
 
 ## 0.26.3
 

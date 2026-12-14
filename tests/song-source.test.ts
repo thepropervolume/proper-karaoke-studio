@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -89,7 +89,11 @@ test('yt-dlp converts one web video to a WAV and keeps URL secrets out of errors
   assert.ok(address && typeof address !== 'string');
   const base = 'http://127.0.0.1:' + address.port;
   const url = base + '/audio.mp4?token=sample-private-query&version=2';
-  const outputDirectory = join(directory, 'first song');
+  const library = join(directory, 'library');
+  const libraryAlias = join(directory, 'library alias');
+  await mkdir(library);
+  await symlink(library, libraryAlias, process.platform === 'win32' ? 'junction' : 'dir');
+  const outputDirectory = join(libraryAlias, 'first song');
   const sourceRequest = { url, directory: outputDirectory, artist: 'Example Artist', title: 'Example Song' };
   const file = await songs.downloadSongAudio(sourceRequest);
   assert.equal(file, join(outputDirectory, 'Example Artist - Example Song.wav'));
