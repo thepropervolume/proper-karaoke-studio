@@ -38,6 +38,27 @@ override the bundled downloader. A source build can use yt-dlp on PATH.
 FFmpeg is required to prepare the audio. Select it with
 .B \-\-ffmpeg
 or the ffmpegPath setting.
+.SH PREPARE A PROJECT FOR REVIEW
+.B song create --project-only
+saves Artist \- Song Title.json.psj without rendering a video.
+Supply the original audio, accompaniment, and isolated lead with
+.BR \-\-audio ,
+.BR \-\-instrumental ,
+and
+.BR \-\-lead-vocal
+to reuse completed stem separation.
+Use
+.BR \-\-require-lead ,
+.BR "\-\-engine vultr" ,
+and
+.B \-\-approve-cloud
+to synchronize the supplied lyrics against the lead vocal.
+.B \-\-appearance
+applies the chosen preset to the saved project.
+.SH EXPORT
+Omit
+.B \-\-output
+for video, lyric, CD+G, or kit export to use Artist \- Track Name beside the project.
 .SH LOCAL LYRIC ALIGNMENT
 .B lyrics align
 accepts
@@ -70,9 +91,26 @@ Use
 .B song create --appearance
 with the exported JSON to style a new karaoke project.
 .SH PROVIDER CREDENTIALS
-The CLI uses a valid one-line credential file before environment variables.
-The desktop uses a key saved in Preferences before those sources.
+Both KaraStudio and the CLI use the key saved in KaraStudio first, then a valid one-line credential file, then environment variables.
 Empty or malformed files are skipped.
+.PP
+.B integrations set-key vultr
+stores a credential in the desktop OS-protected key store.
+Use
+.BI \-\-from-file " path"
+or pipe the value through
+.BR \-\-from-stdin .
+For a single run use
+.BI \-\-credential-file " provider=path"
+or pipe a key with
+.BI \-\-credential-stdin " provider" .
+These explicit credentials take priority for that command.
+Repeat
+.B \-\-credential-file
+for different providers.
+Keep secret values out of command arguments.
+The bundled CLI requires access to the OS keyring if a manual credential is stored.
+.PP
 The default credential directory is
 .BR ~/.config/tpv-ktools/ .
 An absolute
@@ -118,3 +156,22 @@ Genius via ktools. Save the access token in
 .PP
 Cloud separation and lyric alignment still require
 .BR \-\-approve-cloud .
+.SH UPGRADE
+Save your project, let other bundled commands finish, and quit KaraStudio.
+Run the CLI bundled with the installed application.
+.PP
+.B "karastudio-cli update status"
+checks the signed release feed.
+.B "karastudio-cli update install"
+and its alias
+.B "karastudio-cli upgrade"
+verify the release and prepare the update.
+Windows and macOS report install-requested after handing off to Setup or the disk image.
+Finish Setup on Windows or drag KaraStudio into Applications on macOS, then check the version again.
+On Debian, the system package manager may ask for approval.
+An eligible AppImage updates in place.
+.PP
+Portable copies can use
+.B "karastudio-cli update download --output <file>"
+and their normal installation steps.
+Use the original package manager for a separately installed CLI.

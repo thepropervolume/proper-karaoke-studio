@@ -1,7 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { access, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -63,6 +63,7 @@ test('song creation aligns on the lead, retains the stems, and saves an exportab
   };
   const result = await createSong(request, dependencies);
   assert.deepEqual(stages, ['acquire', 'separate', 'align', 'render']);
+  assert.equal(result.video, join(directory, 'Our Artist - Our Title.mp4'));
   assert.deepEqual(result.alignment?.reviewLines, [2]);
   await Promise.all([result.video, result.project, result.audio, ...result.stems.map(stem => stem.path)].map(file => access(file)));
   await assert.rejects(createSong(request, dependencies), /already exists/);
@@ -93,6 +94,56 @@ test('song creation aligns on the lead, retains the stems, and saves an exportab
   assert.equal(recovered.stems[0].path, join(failedLookup, 'Our Artist - Our Title.wav'));
   assert.equal(recovered.stems[0].name, 'Original Recording');
   assert.equal(recovered.lyrics.length, 0);
+});
+
+test('a project-only workflow reuses the supplied stems and saves a named, branded review project', { skip: !hasFfmpeg }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tpv-song-review-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const audio = join(root, 'Original.wav');
+  const instrumental = join(root, 'Accompaniment.wav');
+  const lead = join(root, 'Isolated.wav');
+  const lyricFile = join(root, 'Lyrics.txt');
+  const styleFile = join(root, 'Blue Stage.json');
+  assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=3', audio], { windowsHide: true }).status, 0);
+  await Promise.all([copyFile(audio, instrumental), copyFile(audio, lead),
+    writeFile(lyricFile, 'Sing here\nSing again'), writeFile(styleFile, JSON.stringify({ highlightColor: '#007bff' }))]);
+  const directory = join(root, 'Review project');
+  const request = {
+    directory, title: 'Demo / Song', artist: 'Demo Artist', audio, lyricFile, timing: 'align',
+    alignSource: 'lead', requireLead: true, projectOnly: true, ffmpegPath: 'ffmpeg', backingVolume: 1,
+    inputStems: { instrumental, lead },
+  };
+  const calls: string[] = [];
+  const unavailable = async () => { throw new Error('Unexpected download, separation, or export'); };
+  const dependencies = {
+    acquire: unavailable, separate: { adapter: 'dango', run: unavailable }, render: unavailable, renderPackage: unavailable,
+    styleProject: project => applyProjectVisuals(project, { styleFile }),
+    align: { language: 'en', run: async ({ audioPath, duration, lyrics }) => {
+      calls.push(audioPath);
+      assert.equal(duration, 3);
+      assert.deepEqual(lyrics, ['Sing here', 'Sing again']);
+      return { words: ['Sing', 'here', 'Sing', 'again'].map((word, index) => ({
+        word, start: .1 + index * .5, end: .4 + index * .5,
+      })), reviewLineIndexes: [1] };
+    } },
+  };
+  const result = await createSong(request, dependencies);
+  assert.deepEqual(calls, [lead]);
+  assert.equal(result.status, 'ready-for-review');
+  assert.equal(result.project, join(directory, 'Demo Artist - Demo - Song.json.psj'));
+  assert.equal(result.video, undefined);
+  assert.deepEqual(result.alignment?.reviewLines, [2]);
+  const reopened = await loadProject(result.project);
+  assert.deepEqual(reopened.stems.map(stem => [stem.path, stem.role, stem.volume]), [
+    [instrumental, 'instrumental', 1], [lead, 'lead', 0],
+  ]);
+  assert.equal(reopened.lyricStyle.highlightColor, '#007bff');
+  assert.equal(reopened.lyrics[0].startSeconds, .1);
+  assert.deepEqual(reopened.flaggedCueIds, [reopened.lyrics[1].id]);
+  await assert.rejects(createSong(request, dependencies), /already exists/);
+  await assert.rejects(createSong({ ...request, directory: join(root, 'Missing lead'), inputStems: { instrumental } }, dependencies),
+    /needs an isolated lead-vocal stem.*project is saved/);
+  assert.deepEqual(calls, [lead], 'a missing lead never sends the original to alignment');
 });
 
 test('a branded song job assembles a review package and can rerender it from the saved project', { skip: !hasFfmpeg, timeout: 60_000 }, async t => {

@@ -93,6 +93,7 @@ async function testCloudAlignmentConnection(engine, key, { fetchImpl = fetch, cr
   const result = await api(provider.verifyPath, { method: 'GET' }, 'connection test').catch(error => {
     if (engine === 'vultr' && (error.status === 401 || error.status === 403)) {
       const sources = {
+        manual: 'the credential provided for this command',
         environment: 'VULTR_INFERENCE_API_KEY from its launch environment',
         desktop: 'the key saved in Preferences → Integrations',
         profile: 'the key in vultr.inference.credentials',

@@ -14,6 +14,7 @@ import { completedDraftWords, splitLineWords } from '../domain/manual-timing.ts'
 import { suggestLyricSyllables } from '../domain/lyric-syllables.ts';
 import { moveSyllableBoundary, syllableGroups } from '../domain/syllable-boundaries.ts';
 import { activeSingerCount, getLyricSinger, getStudioSinger, singerSlots } from '../domain/singers.ts';
+import { editWaveformTiming, mapCueTime } from '../domain/waveform-timing.ts';
 import operations from '../main/studio-operations.cjs';
 
 export { loadProject, projectRevision, saveProject } from '../domain/project-file.mjs';
@@ -323,6 +324,33 @@ async function runLyrics(action, project, positional, options, alignmentLanguage
       }
       lyrics[index] = withTiming(edited, options);
       return { ...project, lyrics, wordTimingDrafts: drafts };
+    }
+    case 'resize': {
+      count(positional, 1, 1, 'lyrics resize <line ID or index> [--start <time>] [--end <time>]');
+      const index = findIndex(project.lyrics, positional[0], 'line');
+      const line = project.lyrics[index];
+      const start = timeOption(options, 'start'), end = timeOption(options, 'end');
+      if (start === undefined && end === undefined) throw Object.assign(new Error('Supply --start or --end.'), { exitCode: 2 });
+      if ((end ?? line.endSeconds) <= (start ?? line.startSeconds)) throw new Error('The resized cue end must be after its start.');
+      const duration = project.durationSeconds || Math.max(line.endSeconds, end ?? 0);
+      const changes = [
+        { type: 'start', delta: (start ?? line.startSeconds) - line.startSeconds },
+        { type: 'end', delta: (end ?? line.endSeconds) - line.endSeconds },
+      ];
+      // Expand the right edge first if both new boundaries are after the original cue.
+      if (start !== undefined && start >= line.endSeconds) changes.reverse();
+      const resized = changes.reduce((cue, { type, delta }) => editWaveformTiming(cue, { type }, delta, duration), line);
+      if (resized === line) return project;
+      const lyrics = project.lyrics.slice();
+      lyrics[index] = resized;
+      const wordTimingDrafts = { ...project.wordTimingDrafts };
+      if (Object.hasOwn(wordTimingDrafts, line.id)) {
+        wordTimingDrafts[line.id] = wordTimingDrafts[line.id].map(word => ({
+          startSeconds: word.startSeconds === undefined ? undefined : mapCueTime(line, resized, word.startSeconds),
+          endSeconds: word.endSeconds === undefined ? undefined : mapCueTime(line, resized, word.endSeconds),
+        }));
+      }
+      return { ...project, lyrics, wordTimingDrafts };
     }
     case 'word':
       count(positional, 2, 2, 'lyrics word <line ID or index> <word index> [--start <seconds>] [--end <seconds>]');

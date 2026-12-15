@@ -33,7 +33,7 @@ const svgRasterizer = { loader: { '.wasm': 'binary' }, define: { __STUDIO_EMBED_
 await Promise.all([
   copyFile('src/main/preload.cjs', 'dist-electron/preload.cjs'),
   build({
-    entryPoints: ['src/main/main.cjs'],
+    entryPoints: ['src/main/launch.cjs'],
     outfile: 'dist-electron/main.cjs',
     bundle: true,
     platform: 'node',

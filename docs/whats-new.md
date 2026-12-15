@@ -1,5 +1,13 @@
 # What’s New in KaraStudio
 
+## 0.27.0
+
+- Export using Artist - Track Name by default in the editor and CLI.
+- Upgrade an installed copy from `karastudio-cli update install` or `karastudio-cli upgrade`.
+- Save integration credentials from the CLI or supply a private file or stdin for one command.
+- Prepare an editable project with `song create --project-only`. Reuse existing stems and require the isolated lead for AI Sync.
+- Resize a lyric line and its word and syllable timings with `lyrics resize`.
+
 ## 0.26.8
 
 - Integrations use a key saved in Preferences first, then a valid credential file, then environment variables. See which source is in use and open its credential file from the integration card.

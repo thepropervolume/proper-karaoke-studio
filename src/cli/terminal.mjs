@@ -20,6 +20,7 @@ const commandsByGroup = {
   integrations: 'Inspect provider credential sources and verify connections.',
   completion: 'Print or install shell completion for the current user.',
   update: 'Check for signed KaraStudio releases.',
+  upgrade: 'Install a verified KaraStudio update.',
 };
 
 const examples = {
@@ -87,7 +88,10 @@ const examples = {
   'completion install': 'completion install powershell',
   'update status': 'update status',
   'update download': 'update download --output KaraStudio.AppImage',
+  'update install': 'update install',
+  upgrade: 'upgrade',
   'integrations verify': 'integrations verify vultr',
+  'integrations set-key': 'integrations set-key vultr --from-file "vultr.inference.credentials"',
   'integrations credential-file': 'integrations credential-file vultr --create',
 };
 
@@ -124,6 +128,7 @@ const credentialHelpTargets = {
   integrations: [...separationCredentials, ...alignmentCredentials],
   'integrations list': [...separationCredentials, ...alignmentCredentials],
   'integrations credential-file': Object.keys(credentialsStore.credentialProviders),
+  'integrations set-key': [...separationCredentials, ...alignmentCredentials],
   'integrations verify': [...separationCredentials, ...alignmentCredentials],
 };
 
@@ -131,8 +136,9 @@ function credentialHelp(target) {
   const ids = target ? credentialHelpTargets[target] : Object.keys(credentialsStore.credentialProviders);
   if (!ids) return [];
   return ['', 'Provider credentials',
-    '  The CLI uses a valid one-line credential file before environment variables.',
-    '  The desktop editor uses manually saved credentials ahead of both.',
+    '  Priority: explicit CLI credential, manually saved key, valid profile file, then environment.',
+    '  Use integrations set-key with --from-stdin or --from-file to save a key securely.',
+    '  Cloud commands accept --credential-file provider=path or --credential-stdin provider.',
     '  The default file directory is ~/.config/tpv-ktools.',
     '  $XDG_CONFIG_HOME/tpv-ktools takes precedence when set to an absolute path.',
     '  KARASTUDIO_CREDENTIALS_DIR selects a different credential directory.',
@@ -194,6 +200,9 @@ export function commandHelp({ commandName, productName, version, commands, stand
         'Install FFmpeg on PATH or set --ffmpeg to its executable.'] : [];
     if (target === 'song import') tools.push('', 'Use --output to create a song folder inside an existing directory.',
       'Use --output-dir to name the new song folder yourself.');
+    if (target === 'song create') tools.push('', 'Use --project-only to save a review-ready .psj without exporting.',
+      'Use --audio with --instrumental and --lead-vocal to reuse prepared stems.',
+      'Use --require-lead to prevent AI Sync from falling back to the original mix.');
     return [commandsByGroup[target.split(' ')[0]], '', 'Usage:', '  ' + usage(commandName, target, commands[target], standaloneCommands),
       '', ...globals, ...project, ...output, ...tools, ...presetHelp(target), ...credentialHelp(target), '', 'Example:', '  ' + commandName + ' ' + (examples[target] ?? target)].join('\n');
   }

@@ -1,5 +1,5 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
-import { mkdir } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { projectSuffix } from '../domain/project-filename.mjs';
 import { alignmentLinesToReview, applyForcedAlignment } from '../domain/forced-alignment.ts';
@@ -7,6 +7,7 @@ import { projectRevision, projectSchema, saveProject } from '../domain/project-f
 import { separatedStemRole } from '../domain/separated-stem-role.ts';
 import operations from '../main/studio-operations.cjs';
 import songImport from '../main/song-import.cjs';
+import mediaNames from '../main/media-filename.cjs';
 import { addProjectStems } from './project-commands.mjs';
 import { acquireSongLyrics } from './song-lyrics.mjs';
 
@@ -29,9 +30,26 @@ function validateLyrics({ lines }, timing) {
     throw new Error('Provide up to 500 nonempty lyric lines (maximum 256 KB total).');
 }
 
+async function verifiedInputStems(inputStems, original) {
+  const files = [];
+  const roles = {};
+  const identity = file => process.platform === 'win32' ? file.toLowerCase() : file;
+  const used = new Set([identity(await realpath(original))]);
+  for (const [role, input] of Object.entries(inputStems)) {
+    const file = await realpath(await operations.localFile(input, operations.AUDIO_EXTENSIONS));
+    const key = identity(file);
+    if (used.has(key)) throw new Error('Choose a distinct original recording and file for each supplied stem.');
+    used.add(key);
+    roles[file] = role;
+    files.push(file);
+  }
+  return { files, roles };
+}
+
 export async function createSong(request, { acquire, separate, align, styleProject, progress,
   render = renderProjectVideo, renderPackage, getLyrics = acquireSongLyrics }) {
-  const { directory, title, artist, audio, lyricFile, timing, videoOptions, ffmpegPath, alignSource, backingVolume } = request;
+  const { directory, title, artist, audio, lyricFile, timing, videoOptions, ffmpegPath, alignSource, backingVolume,
+    inputStems, projectOnly, requireLead } = request;
   let lyricInput;
   if (lyricFile || timing === 'keep') {
     lyricInput = await getLyrics({ lyricFile, timing });
@@ -40,14 +58,16 @@ export async function createSong(request, { acquire, separate, align, styleProje
   const project = await styleProject({ schema: projectSchema, version: 1, durationSeconds: 0, title, artist,
     lyrics: [], stems: [], backgroundPath: request.backgroundPath, backgroundLoop: request.backgroundLoop });
   const input = audio && await operations.localFile(audio, operations.AUDIO_EXTENSIONS);
+  const supplied = inputStems && await verifiedInputStems(inputStems, input);
   await mkdir(path.dirname(directory), { recursive: true });
   // Reserve a fresh directory before expensive jobs. Never replace an earlier production.
   await mkdir(directory).catch(error => {
     if (error.code === 'EEXIST') throw new Error('Choose a new output directory. This one already exists: ' + directory);
     throw error;
   });
-  const projectPath = path.join(directory, 'song' + projectSuffix);
-  const output = path.join(directory, 'karaoke.mp4');
+  const songName = mediaNames.projectOutputBase({ artist, title });
+  const projectPath = path.join(directory, (projectOnly ? songName : 'song') + projectSuffix);
+  const output = path.join(directory, songName + '.mp4');
   let checkpoint, next = 'open the project to continue';
   try {
     if (!input) progress?.('Downloading song audio…');
@@ -74,11 +94,14 @@ export async function createSong(request, { acquire, separate, align, styleProje
     if (singers) project.singers = singers;
     if (!lyricFile) checkpoint = await saveProject(projectPath, project, { expectedRevision: projectRevision(checkpoint) });
 
-    progress?.('Separating stems…');
-    const stemRoot = path.join(directory, 'stems');
-    await mkdir(stemRoot);
-    const result = await separate.run(source, stemRoot);
-    const roles = Object.fromEntries(result.files.map(file => [file, result.roles?.[file] ?? separatedStemRole(file, separate.adapter)]));
+    progress?.(supplied ? 'Using the supplied stems…' : 'Separating stems…');
+    let result = supplied;
+    if (!result) {
+      const stemRoot = path.join(directory, 'stems');
+      await mkdir(stemRoot);
+      result = await separate.run(source, stemRoot);
+    }
+    const roles = Object.fromEntries(result.files.map(file => [file, result.roles?.[file] ?? separatedStemRole(file, separate?.adapter)]));
     if (!Object.values(roles).includes('instrumental')) {
       throw new Error('The separator returned no instrumental or accompaniment. Choose a model that separates vocals from instruments.');
     }
@@ -93,10 +116,11 @@ export async function createSong(request, { acquire, separate, align, styleProje
     let alignment;
     if (timing === 'align') {
       next = 'retry with lyrics align';
-      progress?.('Aligning the supplied lyrics…');
       const vocal = alignSource === 'original' ? null : project.stems.find(stem => stem.role === 'lead');
+      if (requireLead && !vocal) throw new Error('The project needs an isolated lead-vocal stem before alignment.');
       const audioPath = vocal?.path ?? source;
-      const input = { audioPath, language: align.language, lyrics: lines.map(line => line.text) };
+      progress?.(vocal ? 'Aligning the supplied lyrics to the lead vocal…' : 'Aligning the supplied lyrics…');
+      const input = { audioPath, language: align.language, duration, lyrics: lines.map(line => line.text) };
       const result = align.smart ? await align.smart(input, lines, Boolean(vocal)) : await align.run(input);
       project.lyrics = applyForcedAlignment(lines, result.words, duration);
       const review = alignmentLinesToReview(project.lyrics, result.reviewLineIndexes);
@@ -106,11 +130,15 @@ export async function createSong(request, { acquire, separate, align, styleProje
         ...(result.repairedLineCount === undefined ? {} : { repairedLineCount: result.repairedLineCount }) };
       await saveProject(projectPath, project, { expectedRevision: projectRevision(checkpoint) });
     }
-    next = renderPackage ? 'retry with export package' : 'retry with export video';
-    let delivery;
-    if (renderPackage) {
+    let delivery = {};
+    if (projectOnly) {
+      progress?.('KaraStudio project saved for lyric review.');
+      delivery = { status: 'ready-for-review' };
+    } else if (renderPackage) {
+      next = 'retry with export package';
       delivery = await renderPackage({ project, directory: path.join(directory, 'review'), ffmpegPath, videoOptions, progress, acquisition });
     } else {
+      next = 'retry with export video';
       progress?.('Rendering karaoke video…');
       await render(project, videoOptions, ffmpegPath, output, false);
       delivery = { video: output };

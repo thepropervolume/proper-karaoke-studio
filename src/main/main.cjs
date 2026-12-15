@@ -4,6 +4,7 @@ const { readFileSync, rmSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { projectOutputBase } = require('./media-filename.cjs');
 const { AUDIO_EXTENSIONS, BACKGROUND_EXTENSIONS, cloudAdapter, text, localFile, readCdg, exportKit, exportVideo, exportCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runAlignmentRange, runCloudAlignment, probeAudio, writeOutput } = require('./studio-operations.cjs');
 const { alignSmart } = require('./smart-alignment.cjs');
 const { flaggedAlignmentInput, prepareFlaggedAlignment, alignFlaggedSections } = require('./flagged-alignment.cjs');
@@ -650,7 +651,7 @@ if (instanceLock) app.whenReady().then(() => {
     return readSelectedLyricFile(file);
   });
   ipcMain.handle('studio:export-cdg', trackProjectOperation(async (_event, input) => {
-    const destination = await chooseSave(text(input.name, 'CD+G name', 180) + '.cdg', 'CD+G Graphics', 'cdg');
+    const destination = await chooseSave(projectOutputBase(input) + '.cdg', 'CD+G Graphics', 'cdg');
     return destination ? exportCdg(input, destination) : null;
   }));
   ipcMain.handle('studio:choose-audio', async () => {
@@ -765,18 +766,18 @@ if (instanceLock) app.whenReady().then(() => {
     const extension = text(input?.extension, 'file extension', 12).replace(/^\./, '');
     if (!['json', 'lrc', 'srt'].includes(extension)) throw new Error('Unsupported lyrics file format.');
     const content = text(input?.content, 'file contents', 4 * 1024 * 1024);
-    const destination = await chooseSave(text(input.name, 'file name', 180) + '.' + extension, extension.toUpperCase(), extension);
+    const destination = await chooseSave(projectOutputBase(input) + '.' + extension, extension.toUpperCase(), extension);
     if (!destination) return null;
     await fs.writeFile(destination, content, 'utf8');
     return destination;
   });
   ipcMain.handle('studio:export-kit', trackProjectOperation(async (_event, input) => {
-    const destination = await chooseSave(text(input.name, 'kit name', 180) + '.tpvkit', 'TPV Karaoke Kit', 'tpvkit');
+    const destination = await chooseSave(projectOutputBase(input) + '.tpvkit', 'TPV Karaoke Kit', 'tpvkit');
     if (!destination) return null;
     return exportKit(input, destination);
   }));
   ipcMain.handle('studio:export-video', trackProjectOperation(async (_event, input) => {
-    const destination = await chooseSave(text(input.name, 'video name', 180) + '.mp4', 'MP4 Video', 'mp4');
+    const destination = await chooseSave(projectOutputBase(input) + '.mp4', 'MP4 Video', 'mp4');
     if (!destination) return null;
     return exportVideo(input, destination);
   }));

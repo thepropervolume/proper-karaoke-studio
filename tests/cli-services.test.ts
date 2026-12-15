@@ -45,7 +45,7 @@ test('CLI integration metadata uses the desktop catalog and reports credentials 
 test('CLI verifies environment credentials through the connection check and keeps provider fields private', async t => {
   const directory = await scratch(t);
   const env = { KARASTUDIO_CREDENTIALS_DIR: directory };
-  const args = { positional: ['vultr'], options: {} };
+  const args = { positional: ['vultr'], options: { profile: directory } };
   const fetches: string[] = [];
   const mockFetch = async (url: string, request: RequestInit) => {
     fetches.push(url);
