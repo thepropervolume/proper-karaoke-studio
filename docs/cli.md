@@ -6,6 +6,10 @@ The KaraStudio CLI creates and edits projects, downloads source audio and lyrics
 
 After running the Windows setup EXE, open a new terminal and run `karastudio-cli --help`. The installer adds the command to the matching user or system PATH. The Debian package installs the command under `/usr/bin`. Both launchers use the runtime included with KaraStudio. For the Windows portable ZIP, run `cli\karastudio-cli.exe` from the extracted folder.
 
+On macOS, use the runtime in the installed app for access to the system keychain and updater.
+
+    ELECTRON_RUN_AS_NODE=1 /Applications/KaraStudio.app/Contents/MacOS/KaraStudio /Applications/KaraStudio.app/Contents/Resources/studio-cli.cjs --help
+
 Existing scripts can continue using `tpv-karastudio` and `tpv-karaoke-studio`. All launchers use the same CLI settings and project files. Source installs also recognize `tpv-studio`.
 
 From a source checkout with Node.js 24 or newer, run `npm run build` once, then use `npm run cli --` or `node dist-electron/cli.cjs`. Use `npm link` after building to register the command through npm. Desktop packages also include `studio-cli.cjs` in their application resources folder for use with Node.js 24 or newer. Add `--help` to any command to view its arguments.
@@ -16,7 +20,7 @@ Give `song create` a song URL or local audio file and the exact artist and title
 
     karastudio-cli song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --lyrics "Song.txt" --artist "Artist Name" --title "Song Title" --output-dir "./Song-karaoke" --adapter demucs --model htdemucs --model-options "two-stems=vocals"
 
-- The result includes `song.json.psj`, `karaoke.mp4`, and the separated audio under `stems/`. URL jobs also keep the original audio as `Artist - Song Title.wav`. KaraStudio saves the editable project as soon as the audio is ready, then saves again after separation and alignment. You can open the latest checkpoint and continue after a failed step.
+- The result includes `song.json.psj`, `Artist - Song Title.mp4`, and the separated audio under `stems/`. URL jobs also keep the original audio as `Artist - Song Title.wav`. KaraStudio saves the editable project as soon as the audio is ready, then saves again after separation and alignment. You can open the latest checkpoint and continue after a failed step.
 - AI Sync uses the separated lead vocal when available and uses the original recording when there is no lead stem. Use `--align-source original` to align the original audio deliberately. Select an engine and language with `--engine` and `--language`.
 - Use `--timing keep` with LRC, Enhanced LRC, SRT, or KaraStudio lyrics JSON to use the file's existing timestamps. Supply the lyrics for the same recording and version.
 - The mix plays the instrumental and any backing vocals. The project retains the other stems with their gains set to zero. Set backing gain from 0 to 1 with `--backing-volume`. Use `stems edit` to adjust the saved mix for another export.
@@ -24,6 +28,20 @@ Give `song create` a song URL or local audio file and the exact artist and title
 - Use `--lyrics-source`, `--album`, or `--lyrics-duration` to help ktools choose the recording. After local AI Sync checks for drift, remaining uncertain cues stay flagged in the project. Use `lyrics flags` to list them and `lyrics align --flagged` to retry them. Review the complete song before sharing it.
 
 The workflow uses FFmpeg and the selected separation tool. Set `--ffmpeg <executable>`, `--executable <separator>`, or `--yt-dlp <executable>` for tools outside PATH. Local AI Sync sets up its managed runtime as needed. For cloud separation or alignment, configure [provider credentials](#provider-credentials) and pass `--approve-cloud`. That flag approves each selected provider's upload and potential charges for the run.
+
+### Prepare a project for review
+
+Use `--project-only` to save `Artist - Song Title.json.psj` with the selected appearance, stems, and cues. `--require-lead` stops the alignment if no isolated lead stem is available. The JSON result reports the project path, the aligned audio, and any cue numbers that need review.
+
+    karastudio-cli song create --url "https://www.youtube.com/watch?v=VIDEO_ID" --artist "Artist" --title "Song Title" --lyrics "Formatted Lyrics.txt" --appearance "Blue Stage.tpv-preset.json" --adapter dango --model 31 --engine vultr --require-lead --approve-cloud --project-only --output-dir "Song Review" --json
+
+For a workflow that already downloaded and separated the original, supply those files. This command uses the supplied instrumental and lead directly. Add `--backing-vocal` when the separator produced a separate backing track.
+
+    karastudio-cli song create --audio "Artist - Song Title.wav" --instrumental "Accompaniment.flac" --lead-vocal "Lead Vocals.flac" --artist "Artist" --title "Song Title" --lyrics "Formatted Lyrics.txt" --appearance "Blue Stage.tpv-preset.json" --engine vultr --require-lead --approve-cloud --project-only --output-dir "Song Review" --json
+
+Open the saved project to listen and correct timing. Use the desktop Export step or `export video --project "Song Review/Artist - Song Title.json.psj" --output "Artist - Song Title.mp4"` when it is ready.
+
+Video, lyric, CD+G, and kit exports use `Artist - Track Name` beside the project when `--output` is omitted. An existing file requires a different path or explicit `--force`.
 
 ### Produce a branded review package
 
@@ -97,6 +115,7 @@ KaraStudio lyric JSON carries the singer roster and assignments through `lyrics 
     karastudio-cli lyrics line 1 --start 00:05.250 --end 9
     karastudio-cli lyrics word 1 2 --start 6.1 --end 6.6
     karastudio-cli lyrics shift 2 3 --offset-ms=-250
+    karastudio-cli lyrics resize 4 --end 18.5
     karastudio-cli export lyrics lrc --output "Song.enhanced.lrc"
     karastudio-cli export lyrics cdg --output "Song.cdg"
     karastudio-cli export video --output "Song.mp4"
@@ -118,6 +137,8 @@ Video export uses the project's saved presentation settings. Resolution defaults
 Stem and line selectors accept IDs or one-based indexes. Word selectors use one-based indexes within a line. Numeric times are in seconds and manual cue inputs also accept `mm:ss.mmm`. FFmpeg measures imported audio unless you give `--duration`. Stem separation can optionally add its results to the project with `--add`. See the [lyric alignment guide](lyric-synchronization.md) and [stem separation guide](audio-separation.md) for their local runtime requirements.
 
 `lyrics shift` saves an offset to the selected lines and their word timings. Pass line IDs or indexes, or omit the selectors to shift the whole song. Negative milliseconds move the lyrics earlier. The result reports the actual applied offset, which may be limited by the song boundaries.
+
+`lyrics resize <line> --start <time>` or `--end <time>` scales the cue's words, syllables, and unfinished word timings along with the cue, just like resizing a block on the waveform. Use both flags to set both edges. The resize respects the song duration when it is known.
 
 In CLI plain-text lyrics and `lyrics line --text`, use `per/fect` to create two independently timed parts of `perfect`. Use `\/` for a visible slash. `lyrics word` addresses each timed part by its one-based index. The desktop editor uses its **Syllable Split Marker** preference, which defaults to `|`.
 
@@ -275,7 +296,19 @@ Project configuration supports `separatorAdapter`, `alignmentEngine`, `alignment
     karastudio-cli settings explain alignmentEngine
     karastudio-cli settings toggle updateMode
 
-Set and toggle update only the CLI profile. `explain` reports the effective value, its source, and available override names. Use `settings desktop` to view or change the desktop profile. Restart an open editor to load those changes. `update status` and `update download` verify the signed release feed, and the download also verifies the installer bytes. Use your normal installer or package manager to apply it.
+Set and toggle update only the CLI profile. `explain` reports the effective value, its source, and available override names. Use `settings desktop` to view or change the desktop profile. Restart an open editor to load those changes.
+
+## Upgrade KaraStudio
+
+Save your project, let exports and other bundled commands finish, and quit KaraStudio. Run the CLI bundled with the application.
+
+    karastudio-cli update status
+    karastudio-cli update install
+    karastudio-cli upgrade
+
+The install command and its alias verify the signed release and the installer. Windows opens Setup, and macOS opens the disk image so you can drag KaraStudio to Applications. Both handoffs report `install-requested`. Debian uses the system package manager and may prompt for approval. An eligible AppImage updates in place. After completing the update, run `karastudio-cli --version` again.
+
+Portable Windows and other manually managed copies can use `update download --output <file>` to get a verified installer. Use the original package manager to update a separately installed CLI.
 
 ## Desktop profile commands
 
@@ -307,9 +340,13 @@ You can apply selected sections with `presets apply appearance ... --sections ly
 
 ## Provider credentials
 
-In the desktop editor, the credential saved in **Preferences → Integrations** has highest priority, followed by a valid credential file, then the environment variable. Each integration's info icon lists its file, format, and environment variables. The file icon opens that file in a text editor and creates an empty one if needed. Empty, whitespace-only, and unreadable or malformed files do not count as configured. KaraStudio uses both Dango values from the same source.
+The desktop and CLI use the credential saved in KaraStudio first, then a valid profile credential file, then the environment. Each integration's info icon lists its file, format, and environment variables. The file icon opens that file in a text editor and creates an empty one if needed. Empty, whitespace-only, and unreadable or malformed files do not count as configured. KaraStudio uses both Dango values from the same source.
 
-The headless CLI uses the valid file first and the environment second. Desktop-saved credentials belong to the app's encrypted key store. The default directory is `~/.config/tpv-ktools/`. When `$XDG_CONFIG_HOME` is absolute, KaraStudio looks in `$XDG_CONFIG_HOME/tpv-ktools/` first. Set `KARASTUDIO_CREDENTIALS_DIR` to an absolute path to use that directory exclusively. Keep credential files private to your account, such as mode `0600` on Linux and macOS.
+Save a manual key to the shared encrypted store with `karastudio-cli integrations set-key vultr --from-file path/to/private-key` or pipe a key into `karastudio-cli integrations set-key vultr --from-stdin`. Use `app-key:app-secret` for Dango. The bundled CLI accesses the OS keyring without opening the KaraStudio editor. If the selected profile has a saved key, the keyring must be accessible to the account running the CLI. `--profile` or `KARASTUDIO_PROFILE` selects another desktop profile.
+
+For a single command, pass `--credential-file vultr=path/to/private-key` or pipe a key with `--credential-stdin vultr`. A per-command credential overrides the selected profile's saved key for that provider. Repeat `--credential-file` for different providers in the same workflow. Each file contains the same one-line format as the corresponding profile file. Keep secret values out of command arguments and keep explicit files private to your account, such as mode `0600` on Linux and macOS.
+
+The default profile credential directory is `~/.config/tpv-ktools/`. When `$XDG_CONFIG_HOME` is absolute, KaraStudio looks in `$XDG_CONFIG_HOME/tpv-ktools/` first. Set `KARASTUDIO_CREDENTIALS_DIR` to an absolute path to use that directory exclusively.
 
 | Provider | Environment variables | Profile credential file | File contents |
 | --- | --- | --- | --- |

@@ -54,7 +54,8 @@ function toolOptions(signal, timeout, maxBuffer) {
 }
 
 /** Use the same Python entry point as the ktools Bash and PowerShell launchers. */
-async function downloadLyrics({ artist, title, album, duration, source = 'all', outputDirectory, ktoolsHome, python, inputLyrics, noFormat, force, signal }) {
+async function downloadLyrics({ artist, title, album, duration, source = 'all', outputDirectory, ktoolsHome, python, inputLyrics, noFormat, force, signal,
+  resolveCredential = providerCredential }) {
   artist = requireText(artist, 'Artist');
   title = requireText(title, 'Song title');
   outputDirectory = path.resolve(requireText(outputDirectory, 'Output directory'));
@@ -73,7 +74,7 @@ async function downloadLyrics({ artist, title, album, duration, source = 'all', 
 
   const options = toolOptions(signal, 120_000, 2 * 1024 * 1024);
   const genius = source === 'genius' || source === 'all'
-    ? await providerCredential('genius', { optional: true }).catch(error => {
+    ? await resolveCredential('genius', { optional: true }).catch(error => {
       // The optional Genius source must not prevent an uncredentialed LRCLIB lookup.
       if (source === 'genius') throw error;
       return null;

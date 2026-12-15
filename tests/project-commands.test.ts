@@ -85,6 +85,44 @@ test('lyric shift applies one bounded signed offset to the selected lines and th
   assert.equal((await shift(['all'], '1')).shiftedLines, 0);
 });
 
+test('lyric resize scales nested words and unfinished timings without touching other cues', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tpv-studio-resize-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const project = join(directory, 'song.json.psj');
+  const initial = await saveProject(project, {
+    schema: projectSchema, version: 1, title: 'Studio CLI', artist: 'TPV', durationSeconds: 14, stems: [],
+    lyrics: [
+      { id: 'timed', text: 'Syllable', timingText: 'Syl/la/ble', startSeconds: 2, endSeconds: 6, words: [
+        { text: 'Syl', startSeconds: 2.5, endSeconds: 3.5 },
+        { text: 'la', startSeconds: 3.5, endSeconds: 4.5 },
+        { text: 'ble', startSeconds: 5, endSeconds: 6 },
+      ] },
+      { id: 'draft', text: 'Draft cue', startSeconds: 6, endSeconds: 8, words: [] },
+    ],
+    flaggedCueIds: ['timed'],
+    wordTimingDrafts: { draft: [{ startSeconds: 6.25, endSeconds: 7 }, {}] },
+  }, { createOnly: true });
+  const resize = (line: string, bounds: { start?: string; end?: string }) => projectCommand('lyrics', 'resize', {
+    positional: [line], options: { project, ...bounds },
+  });
+  const timed = (await resize('1', { start: '00:08', end: '12' })).project;
+  assert.deepEqual(timed.lyrics[0].words, [
+    { text: 'Syl', startSeconds: 8.5, endSeconds: 9.5 },
+    { text: 'la', startSeconds: 9.5, endSeconds: 10.5 },
+    { text: 'ble', startSeconds: 11, endSeconds: 12 },
+  ]);
+  assert.deepEqual(timed.lyrics[1], initial.lyrics[1]);
+  assert.deepEqual(timed.flaggedCueIds, ['timed']);
+  const result = (await resize('draft', { end: '30' })).project;
+  assert.equal(result.lyrics[1].endSeconds, 14);
+  assert.deepEqual(result.wordTimingDrafts, { draft: [{ startSeconds: 7, endSeconds: 10 }, {}] });
+  assert.deepEqual(result.lyrics[0], timed.lyrics[0]);
+  const before = await readFile(project, 'utf8');
+  await assert.rejects(resize('draft', { start: '12', end: '8' }), /end must be after its start/);
+  await assert.rejects(resize('draft', {}), { exitCode: 2 });
+  assert.equal(await readFile(project, 'utf8'), before);
+});
+
 test('separated tracks share role detection between the editor and CLI and accept explicit provider roles', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'tpv-studio-separation-roles-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

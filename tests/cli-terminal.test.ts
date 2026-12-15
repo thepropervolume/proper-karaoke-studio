@@ -47,6 +47,35 @@ test('CLI prints contextual help and reports build metadata to automation', () =
   assert.equal(version.stderr, '');
 });
 
+test('workflow, credential, and upgrade commands are discoverable from the bundled CLI grammar', () => {
+  for (const [args, expected] of [
+    [['song', 'create'], /--project-only.*--approve-cloud/],
+    [['integrations', 'set-key'], /--from-stdin.*--from-file/],
+    [['update', 'install'], /karastudio-cli update install/],
+    [['upgrade'], /karastudio-cli upgrade/],
+  ] as const) {
+    const help = run(...args, '--help');
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, expected);
+  }
+  const sourceUpdate = run('upgrade', '--json');
+  assert.equal(sourceUpdate.status, 69);
+  assert.match(sourceUpdate.stderr, /bundled with your installed copy/);
+});
+
+test('an export without an explicit destination uses artist and title beside the project', () => {
+  const project = join(work, 'naming-project.json.psj');
+  const args = ['--project', project, '--json'];
+  assert.equal(run('project', 'init', '--artist', 'Juniper Arcade', '--title', 'Northbound Lights', ...args).status, 0);
+  assert.equal(run('lyrics', 'set', '--text', 'Follow the lights', ...args).status, 0);
+  const exported = run('export', 'lyrics', 'lrc', ...args);
+  assert.equal(exported.status, 0, exported.stderr);
+  const output = join(work, 'Juniper Arcade - Northbound Lights.lrc');
+  assert.equal(JSON.parse(exported.stdout).output, output);
+  assert.match(readFileSync(output, 'utf8'), /Follow the lights/);
+  assert.match(run('export', 'lyrics', 'lrc', ...args).stderr, /Output already exists/);
+});
+
 test('completion prints scripts and installs one managed stanza in a disposable profile', () => {
   const script = run('completion', 'powershell');
   assert.equal(script.status, 0, script.stderr);

@@ -7,10 +7,11 @@ import cloudAlignment from '../main/cloud-alignment.cjs';
 import cloudSeparation from '../main/cloud-separators.cjs';
 import dango from '../main/dango-separator.cjs';
 import catalogService from '../main/integration-catalog.cjs';
-import secretsService from '../main/integration-secrets.cjs';
 import operations from '../main/studio-operations.cjs';
 import credentialsStore from '../main/provider-credentials.cjs';
 import { desktopProfileDirectory } from './profile-commands.mjs';
+import { cliIntegrationStore, createCliCredentialResolver, credentialProviderId, readManualCredentialInput,
+  saveCliCredential } from './cli-credentials.mjs';
 
 const packageKinds = { '.exe': 'nsis', '.zip': 'zip', '.appimage': 'appimage', '.deb': 'deb', '.dmg': 'dmg', '.pkg': 'pkg' };
 
@@ -21,15 +22,16 @@ function usage(message) {
 async function integrationStatus({ configured, storageAvailable: _storage, ...entry }, context) {
   const { variables, environmentConfigured, profileConfigured, profileFile } = await credentialsStore.credentialStatus(
     entry.id, entry.kind === 'custom' ? { ...context, customProvider: entry } : context);
-  const credentialSource = profileConfigured ? 'profile' : environmentConfigured ? 'environment' : null;
+  const credentialSource = configured ? 'desktop' : profileConfigured ? 'profile' : environmentConfigured ? 'environment' : null;
   return { ...entry, desktopCredentialSaved: configured, credentialVariables: variables,
     environmentConfigured, profileCredentialPresent: profileConfigured, credentialSource, credentialFile: profileFile };
 }
 
-async function verifyIntegration(id, context) {
+async function verifyIntegration(id, options, context) {
   if (!Object.hasOwn(credentialsStore.credentialProviders, id) || id === 'genius') usage('Choose a built-in service from integrations list.');
   const { fetchImpl } = context;
-  const { value: key, source } = await credentialsStore.providerCredential(id, context);
+  const resolve = await createCliCredentialResolver(options, context);
+  const { value: key, source } = await resolve(id);
   if (id === 'dango-ai') await dango.checkDangoConnection(key, { fetchImpl });
   else if (Object.hasOwn(cloudSeparation.cloudSeparators, id)) await cloudSeparation.cloudSeparators[id].verify(key, { fetchImpl });
   else await cloudAlignment.testCloudAlignmentConnection(id, key, { fetchImpl, credentialSource: source });
@@ -40,14 +42,12 @@ export async function integrationCommand(action, args, context = {}) {
   const { positional, options } = args;
   const expected = action === 'list' ? 0 : 1;
   if (positional.length !== expected) usage(`Run integrations ${action} --help for its arguments.`);
-  const id = positional[0] === 'dango' ? 'dango-ai' : positional[0];
-  if (action === 'verify') return verifyIntegration(id, context);
+  const id = credentialProviderId(positional[0]);
+  if (action === 'verify') return verifyIntegration(id, options, context);
 
-  const directory = path.join(desktopProfileDirectory(options, context), 'integrations');
-  // This process can manage metadata and remove encrypted files. The desktop
-  // safeStorage service alone writes or decrypts persisted credentials.
-  const secrets = secretsService.createIntegrationSecrets({ directory: path.join(directory, 'keys'),
-    safeStorage: { isAsyncEncryptionAvailable: () => false } });
+  const profile = desktopProfileDirectory(options, context);
+  const directory = path.join(profile, 'integrations');
+  const secrets = cliIntegrationStore(profile);
   const catalog = catalogService.createIntegrationCatalog({ directory, secrets });
   let entries;
   switch (action) {
@@ -55,6 +55,14 @@ export async function integrationCommand(action, args, context = {}) {
     case 'add': entries = await catalog.add({ name: positional[0], website: options.website }); break;
     case 'remove': entries = await catalog.remove(id); break;
     case 'remove-key': entries = await catalog.removeKey(id); break;
+    case 'set-key': {
+      const entry = (await catalog.list()).find(item => item.id === id);
+      if (!entry) usage('Choose an integration from integrations list.');
+      const key = await readManualCredentialInput({ file: options['from-file'], fromStdin: options['from-stdin'] }, context);
+      credentialsStore.manualCredential(id, key, { customProvider: entry.kind === 'custom' ? entry : undefined });
+      await saveCliCredential(id, key, options, context);
+      return { id, saved: true, credentialSource: 'desktop' };
+    }
     case 'credential-file': {
       const entry = (await catalog.list()).find(item => item.id === id);
       if (!entry && id !== 'genius') usage('Choose a provider from integrations list, or genius.');

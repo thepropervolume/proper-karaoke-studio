@@ -20,7 +20,7 @@ async function lookupFile(directory, filename, extension) {
 }
 
 export async function acquireSongLyrics({ lyricFile, timing, directory, artist, title, duration, source, album,
-  ktoolsHome, ktoolsPython, formatting }, { download = ktools.downloadLyrics } = {}) {
+  ktoolsHome, ktoolsPython, formatting, resolveCredential }, { download = ktools.downloadLyrics } = {}) {
   if (lyricFile) {
     const file = path.resolve(lyricFile);
     const lyrics = await suppliedLyrics(file, timing === 'keep');
@@ -32,7 +32,7 @@ export async function acquireSongLyrics({ lyricFile, timing, directory, artist, 
   await mkdir(outputDirectory);
   const sources = await realpath(outputDirectory);
   const result = await download({ artist, title, duration, source, album, outputDirectory: sources,
-    ktoolsHome, python: ktoolsPython, noFormat: true });
+    ktoolsHome, python: ktoolsPython, noFormat: true, ...(resolveCredential ? { resolveCredential } : {}) });
   const [plain, manifest] = await Promise.all([
     lookupFile(sources, result.plain_file, '.txt'), lookupFile(sources, result.manifest_file, '.json'),
   ]);

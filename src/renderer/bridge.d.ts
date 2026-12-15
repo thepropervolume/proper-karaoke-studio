@@ -33,6 +33,7 @@ declare global {
     storageAvailable: boolean; credentialSource: StudioCredentialSource | null; connected: boolean;
     credentialFile: { path: string; format: string } | null; credentialVariables: string[] };
   type ExportStem = { path: string; name: string; role: string; voice: string; volume: number };
+  type ExportSong = { title: string; artist: string };
   type OpenedStudioProject = { file: string; project: StudioProject; revision: string };
   type StudioSongImport = { file: string; suggestedDetails: boolean };
   type StudioProjectOrigin = { file: string; revision: string };
@@ -123,7 +124,7 @@ declare global {
     addLyricFont(): Promise<CustomLyricFont | null>;
     registerLyricFont(filePath: string): Promise<CustomLyricFont & { url: string }>;
     readCdg(filePath: string): Promise<Uint8Array>;
-    exportCdg(input: { name: string; cdgPath: string } | { name: string; title: string; artist: string; lyrics: readonly LyricLine[]; duration: number; ffmpegPath: string; lyricStyle?: LyricStyle; singers?: StudioSinger[]; customFontPath?: string }): Promise<string | null>;
+    exportCdg(input: ExportSong & ({ cdgPath: string } | { lyrics: readonly LyricLine[]; duration: number; ffmpegPath: string; lyricStyle?: LyricStyle; singers?: StudioSinger[]; customFontPath?: string })): Promise<string | null>;
     chooseAudioFiles(): Promise<string[]>; chooseImageFile(): Promise<string | null>;
     chooseSongImportFolder(): Promise<string | null>;
     importSongFromUrl(input: { job: string; url: string; parentDirectory: string; artist?: string; title?: string }): Promise<StudioSongImport | null>;
@@ -137,12 +138,12 @@ declare global {
     armVoiceRecording(): Promise<void>;
     disarmVoiceRecording(): Promise<void>;
     saveVoiceRecording(input: { name: string; wav: Uint8Array }): Promise<string | null>;
-    saveText(input: { name: string; extension: string; content: string }): Promise<string | null>;
+    saveText(input: ExportSong & { extension: string; content: string }): Promise<string | null>;
     timingContextMenu(context: 'field' | 'field-with-split' | { kind: 'cue-line'; split: boolean; splitLine?: boolean;
       flag?: 'mark' | 'clear'; sync: boolean; selection: boolean; textEditing: boolean }):
       Promise<'playhead' | 'split-words' | 'split-line' | 'toggle-flag' | 'sync-cue' | 'sync-selection' | 'sync-to-end' | null>;
-    exportKit(input: { name: string; manifest: string; lyrics: Record<string, string>; stems: ExportStem[]; cdgPath?: string | null; backgroundPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation }): Promise<string | null>;
-    exportVideo(input: VideoExportOptions & { name: string; duration: number; artist: string; title: string; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle; singers?: StudioSinger[] }): Promise<string | null>;
+    exportKit(input: ExportSong & { manifest: string; lyrics: Record<string, string>; stems: ExportStem[]; cdgPath?: string | null; backgroundPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation }): Promise<string | null>;
+    exportVideo(input: ExportSong & VideoExportOptions & { duration: number; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle; singers?: StudioSinger[] }): Promise<string | null>;
     separate(input: { job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;
     onSeparationProgress(listener: (value: StudioSeparationProgress) => void): () => void;
     alignLyrics(input: { audioPath: string; language: string; lyrics: string[]; range?: { startSeconds: number; endSeconds: number }; repair?: LyricSyncRepair }):

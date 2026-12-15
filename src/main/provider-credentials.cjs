@@ -59,21 +59,49 @@ async function statIfPresent(file) {
   }
 }
 
+async function readCredentialFile(file, { privateFile = false, platform = process.platform } = {}) {
+  const inspected = await lstat(file);
+  if (!inspected.isFile() || inspected.size > maxBytes) throw new Error('Invalid credential file.');
+  const handle = await open(file, fileFlags);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > maxBytes || inspected.dev !== info.dev || inspected.ino !== info.ino
+        || (privateFile && platform !== 'win32' && (info.mode & 0o077) !== 0)) {
+      throw new Error('Invalid credential file.');
+    }
+    const bytes = Buffer.alloc(maxBytes + 1);
+    try {
+      let length = 0;
+      while (length < bytes.length) {
+        const { bytesRead } = await handle.read(bytes, length, bytes.length - length, null);
+        if (!bytesRead) break;
+        length += bytesRead;
+      }
+      if (length > maxBytes) throw new Error('Invalid credential file.');
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)).trim();
+    } finally {
+      bytes.fill(0);
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
 async function readProfile(file, provider) {
   try {
-    const handle = await open(file, fileFlags);
-    try {
-      const stat = await handle.stat();
-      if (!stat.isFile() || stat.size > maxBytes) throw new Error();
-      const bytes = Buffer.alloc(maxBytes + 1);
-      const { bytesRead } = await handle.read(bytes);
-      if (bytesRead > maxBytes) throw new Error();
-      return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead)).trim();
-    } finally {
-      await handle.close();
-    }
+    return await readCredentialFile(file);
   } catch {
     throw invalidConfig(`Could not read ${provider.file} in your profile. Check that it contains ${provider.format}.`);
+  }
+}
+
+function manualCredential(id, raw, context = {}) {
+  const provider = providerFor(id, context);
+  try {
+    if (typeof raw !== 'string' || Buffer.byteLength(raw) > maxBytes || !raw.trim()) throw new Error();
+    return readValue(id, provider, 'profile', raw.trim());
+  } catch {
+    throw invalidConfig(`Provide ${provider.name} credentials as ${provider.format}.`);
   }
 }
 
@@ -179,4 +207,5 @@ async function providerCredential(id, context = {}) {
   throw invalidConfig(`${desktop}${variables}, or provide ${provider.file} in your credential folder.`);
 }
 
-module.exports = { credentialProviders, credentialStatus, ensureCredentialFile, providerCredential };
+module.exports = { credentialProviders, credentialStatus, ensureCredentialFile, providerCredential, manualCredential,
+  readCredentialFile, maximumCredentialBytes: maxBytes };

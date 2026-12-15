@@ -62,7 +62,6 @@ import markLight from '../../assets/branding/icon-light.svg';
 const roles: StudioRole[] = ['instrumental', 'lead', 'backing', 'other'];
 const allAudible = { instrumental: 1, lead: 1, backing: 1, other: 1 } as const;
 const seconds = (value: number) => Math.floor(value / 60) + ':' + (value % 60).toFixed(1).padStart(4, '0');
-const safeName = (value: string) => value.trim().replace(/[\\/:*?"<>|]/g, '').slice(0, 100) || 'Untitled';
 const basename = (value: string) => value.split(/[\\/]/).at(-1);
 
 const normalizedCueText = (value: string) => value.split(/\r\n|\r|\n/).map(line => line.trim()).filter(Boolean).join('\n');
@@ -1213,7 +1212,7 @@ export function App() {
       const exportedLines = offsetExportLyrics(lines, exportOptions().lyricOffsetMs);
       const content = format === 'json' ? toLyricsJson(title, artist, duration, exportedLines, singers)
         : format === 'lrc' ? toLrc(title, artist, exportedLines) : toSrt(exportedLines);
-      const file = await window.studio.saveText({ name: safeName(title), extension: format, content });
+      const file = await window.studio.saveText({ artist, title, extension: format, content });
       if (file) setStatus('Saved ' + basename(file) + '.');
     } catch (cause) { setError(preferenceError(cause)); }
     finally { setBusy(false); }
@@ -1558,7 +1557,7 @@ export function App() {
     try {
       const kitProject = toPortableKitProject(currentProject);
       const saved = await window.studio.exportKit({
-        name: safeName(title), manifest: JSON.stringify(kitProject, null, 2),
+        artist, title, manifest: JSON.stringify(kitProject, null, 2),
         lyrics: { 'lyrics.json': toLyricsJson(title, artist, duration, lines, singers), 'lyrics.enhanced.lrc': toLrc(title, artist, lines), 'lyrics.srt': toSrt(lines) },
         stems: stems.map(stem => ({ path: stem.path, name: stem.name, role: stem.role, voice: stem.voice, volume: stem.volume })),
         cdgPath, backgroundPath: background?.path, customFontPath, videoPresentation,
@@ -1585,7 +1584,7 @@ export function App() {
     try {
       const saved = await window.studio.exportVideo({
         ...exportOptions(),
-        name: safeName(title), duration, artist, title, ffmpegPath: settings.ffmpegPath,
+        duration, artist, title, ffmpegPath: settings.ffmpegPath,
         backgroundPath: background?.path, backgroundLoop, backgroundColor: lyricStyle.backgroundColor, customFontPath,
         cdgPath: lines.length ? null : cdgPath,
         stems: stems.map(stem => ({ path: stem.path, name: stem.name, role: stem.role, voice: stem.voice, volume: stem.volume })),
@@ -1600,11 +1599,10 @@ export function App() {
     if (reviewFilesBeforeExport(issue => issue.kind === (original ? 'cdg' : 'lyricFont'))) return;
     setBusy(true); setError('');
     try {
-      const name = safeName(title);
       const exportedLines = original ? lines : offsetExportLyrics(lines, exportOptions().lyricOffsetMs);
       const exportDuration = duration || exportedLines.reduce((end, line) => Math.max(end, line.endSeconds), 0);
-      const saved = await window.studio.exportCdg(original && cdgPath ? { name, cdgPath }
-        : { name, title, artist, duration: exportDuration, lyrics: exportedLines, lyricStyle, singers,
+      const saved = await window.studio.exportCdg(original && cdgPath ? { artist, title, cdgPath }
+        : { title, artist, duration: exportDuration, lyrics: exportedLines, lyricStyle, singers,
           customFontPath, ffmpegPath: settings.ffmpegPath });
       if (saved) setStatus('Exported CD+G graphics: ' + basename(saved) + '.');
     } catch (cause) { setError(preferenceError(cause)); }
