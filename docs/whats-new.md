@@ -1,5 +1,10 @@
 # What’s New in KaraStudio
 
+## 0.26.8
+
+- Integrations use a key saved in Preferences first, then a valid credential file, then environment variables. See which source is in use and open its credential file from the integration card.
+- Successfully verified integrations show a green check. Vultr verifies its key at the Serverless Inference health endpoint without uploading audio.
+
 ## 0.26.7
 
 - Try the singing-trained local aligner for supplied English lyrics. It reports progress while it analyzes the song and flags uncertain cues for review.

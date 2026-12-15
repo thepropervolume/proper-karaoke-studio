@@ -1,6 +1,6 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 const { constants } = require('node:fs');
-const { lstat, open } = require('node:fs/promises');
+const { lstat, mkdir, open } = require('node:fs/promises');
 const { homedir } = require('node:os');
 const path = require('node:path');
 const { normalizeDangoCredentials } = require('./dango-separator.cjs');
@@ -22,9 +22,17 @@ function invalidConfig(message) {
   return Object.assign(new Error(message), { exitCode: 78 });
 }
 
-function providerFor(id) {
-  if (!Object.hasOwn(credentialProviders, id)) throw new Error('Choose a supported credential provider.');
-  return credentialProviders[id];
+function providerFor(id, context) {
+  if (Object.hasOwn(credentialProviders, id)) return credentialProviders[id];
+  if (context.customProvider?.id === id && /^custom-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id)) {
+    return {
+      name: context.customProvider.name,
+      variables: ['KARASTUDIO_' + id.toUpperCase().replaceAll('-', '_') + '_API_KEY'],
+      file: id + '.credentials',
+      format: 'api-key',
+    };
+  }
+  throw new Error('Choose a supported credential provider.');
 }
 
 function profileDirectories({ env = process.env, home = homedir() }) {
@@ -43,25 +51,12 @@ function envValues(provider, env) {
   return provider.aliases ? values.filter(Boolean).slice(0, 1) : values;
 }
 
-function environmentConfigured(provider, env) {
-  const values = envValues(provider, env);
-  return values.length > 0 && values.every(Boolean);
-}
-
-async function credentialFile(provider, context) {
-  for (const directory of profileDirectories(context)) {
-    const file = path.join(directory, provider.file);
-    const info = await lstat(file).catch(error => {
-      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
-      throw invalidConfig(`Could not inspect ${provider.name} credentials in your profile.`);
-    });
-    if (!info) continue;
-    if (!info.isFile() || info.size < 1 || info.size > maxBytes) {
-      throw invalidConfig(`Use a regular ${provider.file} file containing ${provider.format}.`);
-    }
-    return file;
+async function statIfPresent(file) {
+  try { return await lstat(file); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
   }
-  return null;
 }
 
 async function readProfile(file, provider) {
@@ -69,10 +64,10 @@ async function readProfile(file, provider) {
     const handle = await open(file, fileFlags);
     try {
       const stat = await handle.stat();
-      if (!stat.isFile() || stat.size < 1 || stat.size > maxBytes) throw new Error();
+      if (!stat.isFile() || stat.size > maxBytes) throw new Error();
       const bytes = Buffer.alloc(maxBytes + 1);
       const { bytesRead } = await handle.read(bytes);
-      if (!bytesRead || bytesRead > maxBytes) throw new Error();
+      if (bytesRead > maxBytes) throw new Error();
       return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, bytesRead)).trim();
     } finally {
       await handle.close();
@@ -82,8 +77,7 @@ async function readProfile(file, provider) {
   }
 }
 
-function readValue(id, source, raw) {
-  const provider = providerFor(id);
+function readValue(id, provider, source, raw) {
   try {
     if (id === 'dango-ai') {
       if (source === 'desktop') return normalizeDangoCredentials(JSON.parse(raw));
@@ -94,11 +88,13 @@ function readValue(id, source, raw) {
     }
     let key = source === 'environment' ? raw[0] : raw;
     // The dashboard's subscription UUID can prefix a Vultr key copied from a profile file.
-    if (id === 'vultr' && key.includes(':')
-        && (source === 'profile' || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:/i.test(key))) {
+    if (id === 'vultr' && key.includes(':')) {
       const colon = key.indexOf(':');
-      if (!/^[!-~]+$/u.test(key.slice(0, colon))) throw new Error();
-      key = key.slice(colon + 1);
+      const prefix = key.slice(0, colon).trim();
+      if (source === 'profile' || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(prefix)) {
+        if (!/^[!-~]+$/u.test(prefix)) throw new Error();
+        key = key.slice(colon + 1).trim();
+      }
     }
     if (!/^[!-~]{1,1024}$/u.test(key)) throw new Error();
     return key;
@@ -109,31 +105,78 @@ function readValue(id, source, raw) {
   }
 }
 
+async function profileCandidate(id, provider, context) {
+  const files = profileDirectories(context).map(directory => path.join(directory, provider.file));
+  let existing;
+  let failure;
+  for (const file of files) {
+    try {
+      const info = await statIfPresent(file);
+      if (!info) continue;
+      if (!info.isFile()) throw invalidConfig(`Use a regular ${provider.file} file containing ${provider.format}.`);
+      existing ??= file;
+      const raw = await readProfile(file, provider);
+      if (raw) return { file, value: readValue(id, provider, 'profile', raw) };
+    } catch (error) {
+      failure ??= error.exitCode === 78 ? error : invalidConfig(`Could not inspect ${provider.file} in your profile.`);
+    }
+  }
+  return { file: existing ?? files[0], value: null, failure };
+}
+
+function environmentCandidate(id, provider, context) {
+  const values = envValues(provider, context.env ?? process.env);
+  if (!values.length || !values.every(Boolean)) return { value: null, partial: values.some(Boolean) };
+  try { return { value: readValue(id, provider, 'environment', values) }; }
+  catch (failure) { return { value: null, failure }; }
+}
+
 async function credentialStatus(id, context = {}) {
-  if (!Object.hasOwn(credentialProviders, id)) return { variables: [], environmentConfigured: false, profileConfigured: false };
-  const provider = credentialProviders[id];
-  const complete = environmentConfigured(provider, context.env ?? process.env);
-  // The status path must stay usable even if the profile contains a malformed credential file.
-  const profileConfigured = Boolean(await credentialFile(provider, context).catch(() => null));
-  return { variables: provider.variables, environmentConfigured: complete, profileConfigured };
+  const provider = providerFor(id, context);
+  const environment = environmentCandidate(id, provider, context);
+  const profile = await profileCandidate(id, provider, context).catch(() => ({ value: null, file: null }));
+  return {
+    variables: provider.variables,
+    environmentConfigured: Boolean(environment.value),
+    profileConfigured: Boolean(profile.value),
+    profileFile: profile.file ? { path: profile.file, format: provider.format } : null,
+  };
+}
+
+/** Open an existing usable or editable candidate. A new file is empty and never truncates a saved credential. */
+async function ensureCredentialFile(id, context = {}) {
+  const provider = providerFor(id, context);
+  const { file } = await profileCandidate(id, provider, context);
+  try {
+    await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+    const handle = await open(file, 'wx', 0o600).catch(error => {
+      if (error.code === 'EEXIST') return null;
+      throw error;
+    });
+    if (handle) await handle.close();
+    else if (!(await lstat(file)).isFile()) throw new Error();
+    return file;
+  } catch {
+    throw invalidConfig(`Could not create or open ${provider.file} in your credential folder.`);
+  }
 }
 
 /** Resolve the complete credential from one source. Never combine keys saved for different accounts. */
 async function providerCredential(id, context = {}) {
-  const provider = providerFor(id);
-  const values = envValues(provider, context.env ?? process.env);
-  if (values.length && values.every(Boolean)) {
-    return { value: readValue(id, 'environment', values), source: 'environment' };
-  }
+  const provider = providerFor(id, context);
   const saved = await context.readDesktop?.(id);
-  if (saved) return { value: readValue(id, 'desktop', saved), source: 'desktop' };
-  const file = await credentialFile(provider, context);
-  if (file) return { value: readValue(id, 'profile', await readProfile(file, provider)), source: 'profile' };
-  if (values.some(Boolean)) throw invalidConfig(`Set both ${provider.variables.join(' and ')} to use the environment credential.`);
+  if (saved) return { value: readValue(id, provider, 'desktop', saved), source: 'desktop' };
+  const profile = await profileCandidate(id, provider, context).catch(failure => ({ value: null, failure }));
+  if (profile.value) return { value: profile.value, source: 'profile' };
+  const environment = environmentCandidate(id, provider, context);
+  if (environment.value) return { value: environment.value, source: 'environment' };
+  if (profile.failure) throw profile.failure;
+  if (environment.failure) throw environment.failure;
+  if (environment.partial) throw invalidConfig(`Set both ${provider.variables.join(' and ')} to use the environment credential.`);
   if (context.optional) return null;
   const desktop = context.readDesktop ? 'Save credentials in Preferences → Integrations, set ' : 'Set ';
   const variables = provider.variables.join(provider.aliases ? ' or ' : ' and ');
   throw invalidConfig(`${desktop}${variables}, or provide ${provider.file} in your credential folder.`);
 }
 
-module.exports = { credentialProviders, credentialStatus, providerCredential };
+module.exports = { credentialProviders, credentialStatus, ensureCredentialFile, providerCredential };

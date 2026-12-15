@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('studio', {
   verifyDango: () => ipcRenderer.invoke('studio:verify-dango'),
   verifyIntegration: provider => ipcRenderer.invoke('studio:verify-integration', provider),
   openIntegrationWebsite: id => ipcRenderer.invoke('studio:integration-website', id),
+  openIntegrationCredentialFile: id => ipcRenderer.invoke('studio:open-integration-credential-file', id),
   startRecovery: () => ipcRenderer.invoke('studio:recovery-start'),
   updateRecovery: draft => ipcRenderer.invoke('studio:recovery-update', draft),
   listRecovery: () => ipcRenderer.invoke('studio:recovery-list'),

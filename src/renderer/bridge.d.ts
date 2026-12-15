@@ -28,8 +28,10 @@ declare global {
   type StudioLyricLookupCandidate = { text: string; formatted: boolean; source: string; artist: string; track: string; album: string; duration?: number };
   type StudioLyricLookup = { candidates: StudioLyricLookupCandidate[]; editionCount: number };
   type StudioIntegrationKind = 'dango' | 'mvsep' | 'gaudio' | 'vultr' | 'audioshake' | 'custom';
+  type StudioCredentialSource = 'desktop' | 'profile' | 'environment';
   type StudioIntegration = { id: string; name: string; website: string | null; kind: StudioIntegrationKind; configured: boolean;
-    storageAvailable: boolean; automaticSource?: 'environment' | 'profile' | null };
+    storageAvailable: boolean; credentialSource: StudioCredentialSource | null; connected: boolean;
+    credentialFile: { path: string; format: string } | null; credentialVariables: string[] };
   type ExportStem = { path: string; name: string; role: string; voice: string; volume: number };
   type OpenedStudioProject = { file: string; project: StudioProject; revision: string };
   type StudioSongImport = { file: string; suggestedDetails: boolean };
@@ -87,6 +89,7 @@ declare global {
     verifyDango(): Promise<{ connected: true }>;
     verifyIntegration(provider: Exclude<StudioIntegrationKind, 'custom'>): Promise<{ connected: true; message?: string }>;
     openIntegrationWebsite(id: string): Promise<void>;
+    openIntegrationCredentialFile(id: string): Promise<void>;
     startRecovery(): Promise<StudioRecoveryEntry[]>;
     updateRecovery(draft: StudioRecoveryDraft | null): Promise<void>;
     listRecovery(): Promise<StudioRecoveryEntry[]>;

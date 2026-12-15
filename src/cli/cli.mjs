@@ -136,6 +136,7 @@ const commands = {
   'integrations add': ' <name> [--website <https-url>]',
   'integrations remove': ' <id>',
   'integrations remove-key': ' <id>',
+  'integrations credential-file': ' <id> [--create]',
   'integrations verify': ' <id>',
   completion: ' [<bash|zsh|fish|powershell>]',
   'completion install': ' [<bash|zsh|fish|powershell>] [--profile-file <file>]',
@@ -144,7 +145,7 @@ const commands = {
 };
 
 const booleanOptions = new Set(['help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'loop', 'clear', 'original', 'status',
-  'approve-cloud', 'flagged', 'reassign', 'update', 'no-font', 'from-project', 'reset', 'default', 'package']);
+  'approve-cloud', 'flagged', 'reassign', 'update', 'no-font', 'from-project', 'reset', 'default', 'package', 'create']);
 const profileGroups = new Set(['fonts', 'presets', 'recent', 'recovery', 'shortcuts']);
 const standaloneCommands = new Set([
   'audio download', 'audio process', 'audio models', 'stems models', 'lyrics format',

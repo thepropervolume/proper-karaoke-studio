@@ -19,9 +19,11 @@ function usage(message) {
 }
 
 async function integrationStatus({ configured, storageAvailable: _storage, ...entry }, context) {
-  const { variables, environmentConfigured, profileConfigured } = await credentialsStore.credentialStatus(entry.id, context);
+  const { variables, environmentConfigured, profileConfigured, profileFile } = await credentialsStore.credentialStatus(
+    entry.id, entry.kind === 'custom' ? { ...context, customProvider: entry } : context);
+  const credentialSource = profileConfigured ? 'profile' : environmentConfigured ? 'environment' : null;
   return { ...entry, desktopCredentialSaved: configured, credentialVariables: variables,
-    environmentConfigured, profileCredentialPresent: profileConfigured };
+    environmentConfigured, profileCredentialPresent: profileConfigured, credentialSource, credentialFile: profileFile };
 }
 
 async function verifyIntegration(id, context) {
@@ -53,6 +55,15 @@ export async function integrationCommand(action, args, context = {}) {
     case 'add': entries = await catalog.add({ name: positional[0], website: options.website }); break;
     case 'remove': entries = await catalog.remove(id); break;
     case 'remove-key': entries = await catalog.removeKey(id); break;
+    case 'credential-file': {
+      const entry = (await catalog.list()).find(item => item.id === id);
+      if (!entry && id !== 'genius') usage('Choose a provider from integrations list, or genius.');
+      const resolver = entry?.kind === 'custom' ? { ...context, customProvider: entry } : context;
+      const { profileFile } = await credentialsStore.credentialStatus(id, resolver);
+      if (options.create) return { file: await credentialsStore.ensureCredentialFile(id, resolver), format: profileFile?.format };
+      if (!profileFile) usage('Set KARASTUDIO_CREDENTIALS_DIR to an absolute directory path.');
+      return { file: profileFile.path, format: profileFile.format };
+    }
     default: usage('Choose an integration action. Run integrations --help.');
   }
   return { integrations: await Promise.all(entries.map(entry => integrationStatus(entry, context))) };

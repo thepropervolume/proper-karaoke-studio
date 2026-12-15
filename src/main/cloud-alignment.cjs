@@ -16,7 +16,7 @@ const audioTypes = {
 };
 const providers = {
   vultr: {
-    name: 'Vultr', origin: 'https://api.vultrinference.com', verifyPath: '/v1/usage',
+    name: 'Vultr', origin: 'https://api.vultrinference.com', verifyPath: '/v1/health',
     auth: key => ({ Authorization: 'Bearer ' + key }),
     extensions: ['.wav', '.mp3'], fileLimit: vultrMaximumBytes, durationLimit: 900,
   },
@@ -60,6 +60,7 @@ async function requestJson(fetchImpl, url, init, label, signal, timeout = apiTim
       401: ' rejected the API key.', 402: ' requires available credits or a funded account.',
       403: ' denied access. Check the API key and account permissions.',
       413: ' rejected the file because it is too large.', 429: ' limited requests. Try again in a minute.',
+      503: ' is temporarily unavailable. Try again later.',
     }[response.status] ?? ' failed (HTTP ' + response.status + ').';
     const error = new Error(label + reason);
     error.status = response.status;
@@ -90,17 +91,20 @@ async function testCloudAlignmentConnection(engine, key, { fetchImpl = fetch, cr
   const provider = providerFor(engine);
   const api = client(provider, key, fetchImpl);
   const result = await api(provider.verifyPath, { method: 'GET' }, 'connection test').catch(error => {
-    if (engine === 'vultr' && error.status === 401) {
+    if (engine === 'vultr' && (error.status === 401 || error.status === 403)) {
       const sources = {
-        environment: 'VULTR_INFERENCE_API_KEY, which takes precedence over the saved key',
+        environment: 'VULTR_INFERENCE_API_KEY from its launch environment',
         desktop: 'the key saved in Preferences → Integrations',
         profile: 'the key in vultr.inference.credentials',
       };
       if (Object.hasOwn(sources, credentialSource)) error.message += ' KaraStudio used ' + sources[credentialSource] + '.';
+      error.message += ' Copy the API key from the Overview page of your Vultr Serverless Inference subscription.';
     }
     throw error;
   });
-  const valid = engine === 'vultr' ? Boolean(result?.usage) : Array.isArray(result);
+  const valid = engine === 'vultr'
+    ? typeof result?.status === 'string' && result.status.trim().toLowerCase() === 'ok'
+    : Array.isArray(result);
   if (!valid) throw new Error(provider.name + ' returned an unexpected connection test response.');
   return { connected: true, status: 'connected', message: provider.name + ' accepted the API key.' };
 }

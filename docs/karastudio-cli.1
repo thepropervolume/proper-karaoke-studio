@@ -70,7 +70,10 @@ Use
 .B song create --appearance
 with the exported JSON to style a new karaoke project.
 .SH PROVIDER CREDENTIALS
-The CLI checks for a complete environment credential and then a one-line credential file in
+The CLI uses a valid one-line credential file before environment variables.
+The desktop uses a key saved in Preferences before those sources.
+Empty or malformed files are skipped.
+The default credential directory is
 .BR ~/.config/tpv-ktools/ .
 An absolute
 .B XDG_CONFIG_HOME
@@ -80,6 +83,14 @@ directory ahead of that fallback.
 .B KARASTUDIO_CREDENTIALS_DIR
 selects an absolute credential directory explicitly.
 Keep credential files private to your account, such as mode 0600 on Unix.
+.PP
+.B integrations credential-file vultr
+prints the path and expected format.
+Use
+.B \-\-create
+to create a missing file.
+.B integrations list
+reports the selected source without showing the key.
 .TP
 .BR DANGO_APP_KEY " and " DANGO_APP_SECRET
 Dango AI. Set both variables or save app-key:app-secret in
