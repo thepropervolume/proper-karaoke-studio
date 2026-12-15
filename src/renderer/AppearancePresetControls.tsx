@@ -203,15 +203,16 @@ export function AppearancePresetControls(props: Props) {
 
   async function addPresetSection(section: AppearanceSection) {
     if (props.kind !== 'appearance' || !selected || !selectedAppearance) return;
-    const style = section === 'lyrics' ? { ...selectedAppearance, lyrics: props.value.lyrics }
-      : { ...selectedAppearance, title: props.value.title };
-    const result = await window.studio.saveAppearancePreset({ kind: 'appearance', id: selected.id, name: selected.name, style });
+    const style = props.value[section];
+    if (!style) return;
+    const { preset } = await window.studio.saveAppearancePreset({ kind: section, id: selected.id, name: selected.name, style });
+    const updated = await window.studio.listAppearancePresets('appearance');
     if (!mounted.current || latestProps.current.kind !== 'appearance') return;
-    setLibrary(result.library);
+    setLibrary(updated);
     // Add only the requested section to the registry. Keep both live draft
     // sections, including edits that differ from the saved preset.
-    latestProps.current.onChange({}, result.preset.name);
-    setNotice('Added ' + sectionLabels[section].label.toLowerCase() + ' to ' + result.preset.name + '.');
+    latestProps.current.onChange({}, preset.name);
+    setNotice('Added ' + sectionLabels[section].label.toLowerCase() + ' to ' + preset.name + '.');
   }
 
   async function saveDefault() {
