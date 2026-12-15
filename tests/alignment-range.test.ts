@@ -49,6 +49,28 @@ test('full-song alignment still uses the original input and needs no FFmpeg crop
   assert.equal(result, expected);
 });
 
+test('the local singing pipeline forwards progress and review lines for the supplied lyrics', async t => {
+  const source = await track(t);
+  const script = join(dirname(source.audioPath), 'aligner.cjs');
+  const expected = { duration: 2, words: [
+    { word: 'One', start: 0.1, end: 0.4 },
+    { word: 'line', start: 0.5, end: 0.8 },
+  ], reviewLineIndexes: [0] };
+  await writeFile(script, `
+    const fs = require('node:fs');
+    const arg = key => process.argv[process.argv.indexOf('--' + key) + 1];
+    if (arg('engine') !== 'singing-ctc' || JSON.parse(fs.readFileSync(arg('input'))).lyrics[0] !== 'One line') process.exit(2);
+    console.error('Studio alignment progress: ' + JSON.stringify({ message: 'Analyzing singing…', progress: 0.5 }));
+    fs.writeFileSync(arg('output'), ${JSON.stringify(JSON.stringify(expected))});
+  `);
+  const progress: unknown[] = [];
+  const result = await operations.alignLyrics(source, script, () => process.execPath, 'singing-ctc', event => progress.push(event));
+  assert.deepEqual(result, expected);
+  assert.deepEqual(progress, [{ phase: 'aligning', message: 'Analyzing singing…', progress: 0.5 }]);
+  await assert.rejects(operations.prepareAlignmentInput({ ...source, language: 'es' }, 'singing-ctc'), /supported by Singing Aligner/);
+  await assert.rejects(operations.prepareAlignmentInput({ ...source, range: { startSeconds: 0, endSeconds: 601 } }, 'singing-ctc'), /ten minutes/);
+});
+
 test('range alignment crops PCM precisely and shifts timestamps to the original track', { skip: !ffmpegAvailable }, async t => {
   const source = await track(t);
   const request = await operations.prepareAlignmentInput({ ...source, range: { startSeconds: 0.5, endSeconds: 1 } }, 'whisperx');

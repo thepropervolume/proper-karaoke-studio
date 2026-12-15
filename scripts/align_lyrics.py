@@ -30,8 +30,12 @@ def decode_audio(source, maximum_seconds=3600):
     resampler = av.AudioResampler(format="fltp", layout="mono", rate=SAMPLE_RATE)
     pcm = bytearray()
     maximum_bytes = SAMPLE_RATE * 4 * maximum_seconds
-    too_long = ("Qwen3 supports up to five minutes of audio. Choose another alignment engine or a shorter source."
-                if maximum_seconds == QWEN_MAX_SECONDS else "Choose an audio track one hour or shorter.")
+    if maximum_seconds == QWEN_MAX_SECONDS:
+        too_long = "Qwen3 supports up to five minutes of audio. Choose another alignment engine or a shorter source."
+    elif maximum_seconds == 600:
+        too_long = "Singing Aligner supports up to ten minutes of audio. Choose a shorter section."
+    else:
+        too_long = "Choose an audio track one hour or shorter."
     with av.open(source, mode="r") as container:
         if not container.streams.audio:
             raise ValueError("The selected file contains no readable audio stream.")
@@ -208,17 +212,20 @@ def main() -> int:
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--language", required=True)
-    parser.add_argument("--engine", choices=("whisperx", "qwen"), default="whisperx")
+    parser.add_argument("--engine", choices=("whisperx", "qwen", "singing-ctc"), default="whisperx")
     args = parser.parse_args()
 
     if not re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?", args.language):
         raise ValueError("Use a language code such as en, es, or fr.")
     qwen = args.engine == "qwen"
+    singing = args.engine == "singing-ctc"
     language = args.language.split("-")[0] if qwen else args.language
     if qwen and language not in QWEN_LANGUAGES:
         raise ValueError("Qwen3 does not support that language. Choose another alignment engine or select a supported language.")
-    if sys.version_info < (3, 11 if qwen else 10) or sys.version_info >= (3, 14):
-        requirement = "Qwen3 requires Python 3.11–3.13" if qwen else "WhisperX requires Python 3.10–3.13"
+    minimum = 11 if qwen or singing else 10
+    if sys.version_info < (3, minimum) or sys.version_info >= (3, 14):
+        name = {"whisperx": "WhisperX", "qwen": "Qwen3", "singing-ctc": "Singing Aligner"}[args.engine]
+        requirement = f"{name} requires Python 3.{minimum}–3.13"
         raise RuntimeError(f"This external Python is {sys.version.split()[0]}. {requirement}. Use Studio’s managed lyric setup or a compatible external environment.")
     request = json.loads(Path(args.input).read_text(encoding="utf-8"))
     lyrics = request.get("lyrics")
@@ -226,16 +233,29 @@ def main() -> int:
         raise ValueError("Provide at least one non-empty lyric line.")
 
     # PyAV ships its own decoder, so alignment can read a song without a system FFmpeg command.
-    audio = decode_audio(args.audio, QWEN_MAX_SECONDS if qwen else 3600)
+    maximum = QWEN_MAX_SECONDS if qwen else 3600
+    if singing:
+        from align_singing import SINGING_MAX_SECONDS, SINGING_LANGUAGES, align_singing
+        if language.split("-")[0] not in SINGING_LANGUAGES:
+            raise ValueError("Singing Aligner currently supports English lyrics.")
+        maximum = SINGING_MAX_SECONDS
+    audio = decode_audio(args.audio, maximum)
     duration = len(audio) / SAMPLE_RATE
     if duration <= 0:
         raise ValueError("The selected audio contains no readable samples.")
-    align = align_qwen if qwen else align_whisperx
-    aligned_words = align(audio, lyrics, language, duration)
-    if not aligned_words:
+    if singing:
+        result = align_singing(audio, lyrics, language, duration, report=report_alignment_progress)
+    else:
+        align = align_qwen if qwen else align_whisperx
+        result = {"words": align(audio, lyrics, language, duration)}
+    if not result["words"]:
         raise RuntimeError("No lyric words could be aligned. Try a clearer vocal source and verify the supplied lyrics.")
-    Path(args.output).write_text(json.dumps({"duration": duration, "words": aligned_words}, ensure_ascii=False), encoding="utf-8")
+    Path(args.output).write_text(json.dumps({"duration": duration, **result}, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     return 0
+
+
+def report_alignment_progress(message, progress=None):
+    print("Studio alignment progress: " + json.dumps({"message": message, "progress": progress}), file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

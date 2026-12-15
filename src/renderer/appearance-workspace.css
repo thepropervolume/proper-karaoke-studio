@@ -118,6 +118,15 @@
     0 0 14px color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
+.appearance-preset-incomplete {
+  align-items: start;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+  padding-block-start: 7px;
+}
+
 .preview-well > .appearance-media-preview {
   width: 100%;
   height: 100%;

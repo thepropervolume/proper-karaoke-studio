@@ -589,6 +589,9 @@ async function prepareAlignmentInput(input, engine) {
     if (engine === 'qwen' && length > 300) {
       throw new Error('Qwen3 supports up to five minutes of audio. Choose a shorter section.');
     }
+    if (engine === 'singing-ctc' && length > 600) {
+      throw new Error('Singing Aligner supports up to ten minutes of audio. Choose a shorter section.');
+    }
   }
   return { engine, language, lyrics, audioPath: await localFile(input?.audioPath, AUDIO_EXTENSIONS),
     ...(range ? { range: { startSeconds: range.startSeconds, endSeconds: range.endSeconds } } : {}) };
@@ -646,13 +649,23 @@ async function runCloudAlignment(request, key, ffmpegPath = defaultSettings.ffmp
   } finally { await removeExportScratch(folder); }
 }
 
-function localAlignmentDiagnostics() {
+function localAlignmentDiagnostics(reportProgress) {
   const maximumDetail = 2400;
   const prefix = 'Lyric alignment failed:';
   let partialLine = '', tail = '', preferred;
 
   function record(raw) {
     const line = stripVTControlCharacters(raw).trim();
+    if (line.startsWith('Studio alignment progress: ')) {
+      try {
+        const { message, progress } = JSON.parse(line.slice('Studio alignment progress: '.length));
+        if (typeof message === 'string' && message.trim()) reportProgress?.({
+          phase: 'aligning', message: message.replace(/[\r\n]+/g, ' ').trim().slice(0, 180),
+          ...(Number.isFinite(progress) && progress >= 0 && progress <= 1 ? { progress } : {}),
+        });
+      } catch { /* An incomplete progress announcement should not stop lyric sync. */ }
+      return;
+    }
     // Preserve the start of a Python diagnostic when later stderr exceeds the display limit.
     if (line.startsWith(prefix)) {
       preferred = { summary: true, message: line.slice(prefix.length).trim().slice(0, maximumDetail) };
@@ -687,7 +700,7 @@ function localAlignmentDiagnostics() {
   };
 }
 
-async function alignLyrics(input, scriptPath, prepareExecutable, engine = 'whisperx') {
+async function alignLyrics(input, scriptPath, prepareExecutable, engine = 'whisperx', reportProgress) {
   if (isCloudAlignmentEngine(engine)) throw new Error('Choose a local AI Sync engine.');
   const { audioPath, language, lyrics } = await prepareAlignmentInput(input, engine);
   const executable = text(prepareExecutable ? await prepareExecutable() : input?.executable, 'AI Sync runtime', 4096).trim();
@@ -697,12 +710,17 @@ async function alignLyrics(input, scriptPath, prepareExecutable, engine = 'whisp
   try {
     await fs.writeFile(inputPath, JSON.stringify({ lyrics }), 'utf8');
     const label = alignmentEngines[engine].label + ' lyric alignment';
-    const diagnostic = localAlignmentDiagnostics();
+    const diagnostic = localAlignmentDiagnostics(reportProgress);
     const run = await runTool(executable, [scriptPath, '--engine', engine, '--audio', audioPath, '--input', inputPath, '--output', outputPath, '--language', language],
       label, { onStderr: diagnostic.collect, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
     if (run.code !== 0) throw diagnostic.failure(run, label);
     const result = JSON.parse(await fs.readFile(outputPath, 'utf8'));
-    if (!Number.isFinite(result.duration) || !Array.isArray(result.words) || result.words.length > 10000) throw new Error('The alignment tool returned an invalid result.');
+    if (!Number.isFinite(result.duration) || !Array.isArray(result.words) || result.words.length > 10000
+      || (result.reviewLineIndexes !== undefined && (!Array.isArray(result.reviewLineIndexes)
+        || result.reviewLineIndexes.length > lyrics.length
+        || result.reviewLineIndexes.some(index => !Number.isSafeInteger(index) || index < 0 || index >= lyrics.length)))) {
+      throw new Error('The alignment tool returned an invalid result.');
+    }
     return result;
   } finally { await fs.rm(tempDir, { recursive: true, force: true }); }
 }

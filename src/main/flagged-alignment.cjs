@@ -24,6 +24,10 @@ function prepareFlaggedAlignment({ cues, flagged }, duration, engine) {
       issues.push({ startIndex, endIndex, message: 'Qwen3 supports clips of up to five minutes. Sync this section in smaller parts.' });
       continue;
     }
+    if (engine === 'singing-ctc' && endSeconds - startSeconds > 600) {
+      issues.push({ startIndex, endIndex, message: 'Singing Aligner supports clips of up to ten minutes. Sync this section in smaller parts.' });
+      continue;
+    }
     jobs.push({ startIndex, endIndex, range: { startSeconds, endSeconds }, lyrics: cues.slice(startIndex, endIndex + 1).map(cue => cue.text) });
   }
   return { jobs, issues };

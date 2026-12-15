@@ -174,15 +174,18 @@ The desktop app and CLI share the managed local runtimes. `lyrics align` uses th
     karastudio-cli lyrics setup
     karastudio-cli lyrics setup --status
     karastudio-cli lyrics setup --engine qwen
+    karastudio-cli lyrics setup --engine singing-ctc
     karastudio-cli lyrics languages
     karastudio-cli lyrics languages --engine qwen
+
+Use `--engine singing-ctc --language en` to try the singing-trained local aligner. The first sync downloads the verified 587 MB model. The engine aligns supplied English lyrics offline after that download.
 
 For cloud synchronization, configure [Vultr or AudioShake credentials](#provider-credentials). `--approve-cloud` authorizes the CLI to upload the selected audio and lyrics and incur processing charges.
 
     karastudio-cli lyrics align --engine vultr --approve-cloud --project "Perfect.json.psj"
     karastudio-cli lyrics align --engine audioshake --approve-cloud --audio "Perfect.wav" --lyrics "Perfect.txt" --output "Perfect.enhanced.lrc"
 
-Use `--language en` to select a language for one run. AudioShake detects it automatically. WhisperX downloads its acoustic model the first time you use a language. Qwen downloads one model for its supported languages. Pass `--python <executable>` to use a compatible external environment with either local engine. The `lyricAlignerExecutable` setting selects the external interpreter for WhisperX. Managed CPU runtimes support Windows x64, Linux x64, and Apple silicon Mac.
+Use `--language en` to select a language for one run. AudioShake detects it automatically. WhisperX downloads its acoustic model the first time you use a language. Qwen downloads one model for its supported languages. Pass `--python <executable>` to use a compatible external environment for a local engine. Managed CPU runtimes support Windows x64, Linux x64, and Apple silicon Mac.
 
 For an existing project, KaraStudio prefers an available isolated lead-vocal stem. It also checks the project's stems folder for a matching lead before using the original recording. Use `--audio` to choose the recording explicitly. With a local engine, whole-song alignment also checks for drift and tries to repair suspicious timing after lyric gaps. Review any cue numbers it reports.
 

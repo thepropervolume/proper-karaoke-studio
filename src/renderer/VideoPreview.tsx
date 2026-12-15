@@ -101,6 +101,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
   const [audioReady, setAudioReady] = useState(false);
   const clock = useRef(start), active = useRef(playing), pending = useRef(false);
   const audio = useRef<{ player: KaraFunPlayer; id: string } | null>(null);
+  const mixVolume = useRef(volume);
   const canvas = useRef<HTMLCanvasElement>(null);
   const hasAudio = mode === 'full' && duration > 0 && stems.some(stem => stem.url);
   const titleScene = plan.openingTitle ?? plan.closingTitle;
@@ -139,6 +140,12 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
     setPlaying(true);
   }, [mode, sample, missingAnimation]);
 
+  useLayoutEffect(() => {
+    mixVolume.current = volume;
+    const session = audio.current;
+    if (session) session.player.setVolume(session.id, volume);
+  }, [volume]);
+
   useEffect(() => {
     if (!hasAudio) return;
     setAudioReady(false);
@@ -149,14 +156,14 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
     const session = { id, player };
     audio.current = session;
     const available = stems.filter(stem => stem.url);
-    void player.load({ generation: id, durationSeconds: duration, outputId: '', volume,
+    void player.load({ generation: id, durationSeconds: duration, outputId: '', volume: mixVolume.current,
       mix: { instrumental: 1, lead: 1, backing: 1, other: 1 },
       stems: available.map((stem, index) => ({ id: index + 1, role: stem.role, src: stem.url, voice: stem.voice })),
       stemVolumes: Object.fromEntries(available.map((stem, index) => [index + 1, stem.volume])),
     }).then(() => { if (audio.current === session) setAudioReady(true); })
       .catch(cause => { if (audio.current === session) { setError(String(cause)); setAudioReady(true); } });
     return () => { audio.current = null; void player.dispose(); };
-  }, [stems, duration, volume, hasAudio]);
+  }, [stems, duration, hasAudio]);
 
   function seek(next: number) {
     clock.current = Math.max(0, Math.min(next, plan.duration));
@@ -285,8 +292,9 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
       </div>
     </div>
     <div className="appearance-media-footer">
-      {mode === 'full' && <div className="row presentation-transport">
-        <button type="button" className="primary" disabled={!plan.duration || hasAudio && !audioReady} onClick={toggle}>{playing ? 'Pause' : 'Play Preview'}</button>
+      {mode === 'full' && <div className="row presentation-transport" role="group" aria-label="Video preview playback">
+        <button type="button" className="primary" aria-label={playing ? 'Pause video preview' : 'Play video preview'}
+          disabled={!plan.duration || hasAudio && !audioReady} onClick={toggle}>{playing ? 'Pause Preview' : 'Play Preview'}</button>
         <span>{labelTime(at)}</span>
         <input className="grow" aria-label="Video preview position" type="range" min={0} max={plan.duration || 1} step={0.01} value={at}
           disabled={!plan.duration} onChange={event => seek(event.target.valueAsNumber)} />

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { separatorModels } from '../domain/studio-options.json';
-import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, type AlignmentEngine } from '../domain/alignment-engines';
+import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isLocalAlignmentEngine, type AlignmentEngine } from '../domain/alignment-engines';
 import type { StudioModelLibrary } from '../domain/model-library';
 import type { StudioShortcuts } from '../domain/studio-shortcuts';
 import { DEFAULT_SYLLABLE_MARKER, isSyllableMarker } from '../domain/syllable-marker';
@@ -67,7 +67,7 @@ export function PreferencesDialog({ settings, section, setSection, updates, shor
   const saved = defaults?.saved ?? settings;
   const engine = draft.alignmentEngine;
   const selectedAligner = alignmentEngines[engine];
-  const localAligner = engine === 'whisperx' || engine === 'qwen' ? engine : null;
+  const localAligner = isLocalAlignmentEngine(engine) ? engine : null;
   const languages = selectedAligner.languages.map(code => ({ code, name: languageNames.of(code) ?? code }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const standard = catalog?.models ?? separatorModels[adapter];
@@ -246,6 +246,9 @@ export function PreferencesDialog({ settings, section, setSection, updates, shor
               {Object.entries(alignmentEngines).map(([key, aligner]) => <option key={key} value={key}>{aligner.label}</option>)}
             </select>}
           </PreferenceField>
+          {engine === 'singing-ctc' && <p className="muted">
+            Experimental English lyric timing. The first sync downloads a 587 MB model. Longer recordings may take several minutes.
+          </p>}
           {engine !== 'audioshake' && <PreferenceField label="Lyric Language" hint="Choose the language sung in the recording." reset={() => edit('alignmentLanguage', selectedAligner.languages.includes(saved.alignmentLanguage) ? saved.alignmentLanguage : 'en')}>
             {id => <select id={id} value={draft.alignmentLanguage} onChange={event => edit('alignmentLanguage', event.target.value)}>
               {languages.map(language => <option key={language.code} value={language.code}>{language.name}</option>)}

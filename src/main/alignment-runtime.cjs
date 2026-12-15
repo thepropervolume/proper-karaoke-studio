@@ -14,6 +14,7 @@ const uvVersion = '0.13.7';
 const pythonVersion = '3.13.17';
 const whisperxVersion = '3.7.9';
 const transformersVersion = '5.24.0';
+const onnxRuntimeVersion = '1.24.4';
 const runtimes = {
   whisperx: {
     directory: 'alignment-runtime-cpu-v1', label: 'WhisperX', receipt: { pythonVersion, whisperxVersion },
@@ -26,6 +27,12 @@ const runtimes = {
     torch: ['torch==2.8.0'],
     packages: ['transformers==' + transformersVersion, 'av==19.0.2', 'nagisa==0.2.11', 'soynlp==0.0.493'],
     probe: 'import av, torch, nagisa; from soynlp.tokenizer import LTokenizer; from transformers.models.qwen3_asr import Qwen3ASRForTokenClassification, Qwen3ASRProcessor; assert hasattr(Qwen3ASRProcessor, "prepare_forced_aligner_inputs")',
+  },
+  'singing-ctc': {
+    directory: 'alignment-singing-cpu-v1', label: 'Singing Aligner', receipt: { pythonVersion, onnxRuntimeVersion },
+    torch: [],
+    packages: ['onnxruntime==' + onnxRuntimeVersion, 'numpy==2.4.4', 'av==19.0.2'],
+    probe: 'import av, numpy, onnxruntime; assert "CPUExecutionProvider" in onnxruntime.get_available_providers()',
   },
 };
 const releaseBase = 'https://releases.astral.sh/github/uv/releases/download/';
@@ -85,7 +92,7 @@ function setupEnvironment(directory) {
 
 function unsupportedMessage() {
   if (process.platform === 'darwin' && process.arch === 'x64') {
-    return 'Automatic lyric setup needs PyTorch wheels that are unavailable for Intel Mac. Use KaraStudio on Apple silicon, Windows x64, or Linux x64 for managed alignment.';
+    return 'Automatic lyric setup is unavailable on Intel Mac. Use KaraStudio on Apple silicon, Windows x64, or Linux x64 for managed alignment.';
   }
   return 'Automatic lyric setup is available on Windows x64, Linux x64, and Apple silicon Mac.';
 }
@@ -237,10 +244,12 @@ async function install(paths, report) {
     await runStep(uv, ['python', 'install', pythonVersion, '--no-bin', '--no-registry', '--no-config'], env, 'Python setup');
     await runStep(uv, ['venv', '--python', pythonVersion, '--managed-python', '--allow-existing', '--no-config', paths.environment], env, 'Lyric sync environment setup');
     const pip = ['pip', 'install', '--python', paths.python, '--no-config'];
-    report('installing-packages', 'Installing the audio engine. This first download may take several minutes…');
     // Keep unrelated dependencies on PyPI rather than the dedicated PyTorch registry.
-    const torchRegistry = process.platform === 'darwin' ? packageRegistry : cpuRegistry;
-    await runStep(uv, [...pip, '--no-deps', '--default-index', torchRegistry, ...torch], env, 'Audio engine setup');
+    if (torch.length) {
+      report('installing-packages', 'Installing the audio engine. This first download may take several minutes…');
+      const torchRegistry = process.platform === 'darwin' ? packageRegistry : cpuRegistry;
+      await runStep(uv, [...pip, '--no-deps', '--default-index', torchRegistry, ...torch], env, 'Audio engine setup');
+    }
     report('installing-packages', 'Installing ' + label + ' and checking the downloaded dependencies…');
     await runStep(uv, [...pip, '--default-index', packageRegistry, ...torch, ...packages], env, label + ' setup');
     report('checking', 'Checking local lyric sync…');

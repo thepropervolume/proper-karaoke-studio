@@ -53,3 +53,20 @@ test('Qwen3 setup is isolated from the installed WhisperX environment', async t 
   assert.equal(await runtime.ensureAlignmentRuntime(root, undefined, 'qwen'), executable);
   await assert.rejects(runtime.ensureAlignmentRuntime(root, undefined, 'other'), /supported local lyric alignment engine/);
 });
+
+test('the singing aligner has its own runtime and an exact ONNX receipt', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'tpv-singing-runtime-status-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'alignment-singing-cpu-v1');
+  const executable = path.join(directory, 'venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python3']));
+  const receipt = path.join(directory, 'ready.json');
+  const unavailable = (await runtime.alignmentRuntimeStatus(root, 'singing-ctc')).state;
+  assert.match(unavailable, /^(missing|unsupported)$/);
+  await mkdir(path.dirname(executable), { recursive: true });
+  await writeFile(executable, 'Test fixture, must not run.');
+  await writeFile(receipt, JSON.stringify({ pythonVersion: '3.13.17', onnxRuntimeVersion: '1.24.3' }));
+  assert.equal((await runtime.alignmentRuntimeStatus(root, 'singing-ctc')).state, unavailable);
+  await writeFile(receipt, JSON.stringify({ pythonVersion: '3.13.17', onnxRuntimeVersion: '1.24.4' }));
+  assert.equal((await runtime.alignmentRuntimeStatus(root, 'singing-ctc')).state, 'ready');
+  assert.equal(await runtime.ensureAlignmentRuntime(root, undefined, 'singing-ctc'), executable);
+});

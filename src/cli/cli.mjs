@@ -15,7 +15,7 @@ import credentialsStore from '../main/provider-credentials.cjs';
 import modelLibrary from '../main/model-library.cjs';
 import songSource from '../main/song-source.cjs';
 import songImport from '../main/song-import.cjs';
-import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isCloudAlignmentEngine } from '../domain/alignment-engines.ts';
+import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isCloudAlignmentEngine, isLocalAlignmentEngine } from '../domain/alignment-engines.ts';
 import { toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats.ts';
 import { toPortableKitProject } from '../domain/project.ts';
 import { addProjectStems, loadProject, projectCommand, projectFile, projectRevision, saveProject } from './project-commands.mjs';
@@ -41,7 +41,9 @@ import { checkStudioUpdate } from './update-status.mjs';
 import smartAlignment from '../main/smart-alignment.cjs';
 
 const separationFlags = ' [--adapter <audio-separator|demucs|dango|mvsep|gaudio>] [--executable <exe>] [--model <model>] [--model-options <key=value,...>]';
-const alignmentFlags = ' [--engine <whisperx|qwen|vultr|audioshake>] [--language <code>] [--python <exe>]';
+const alignmentChoices = Object.keys(alignmentEngines).join('|');
+const localAlignmentChoices = Object.keys(alignmentEngines).filter(isLocalAlignmentEngine).join('|');
+const alignmentFlags = ' [--engine <' + alignmentChoices + '>] [--language <code>] [--python <exe>]';
 const videoFlags = ' [--resolution <720p|1080p|4k>] [--quality <standard|high|maximum>] [--lyric-offset-ms <ms>]';
 const audioSourceFlags = ' (--audio <file> | --url <url>) [--yt-dlp <exe>] [--ffmpeg <exe>]';
 const presetKind = ' <appearance|palette|lyrics|title>';
@@ -101,8 +103,8 @@ const commands = {
   'lyrics align': ' [--audio <file>] [--lyrics <file>] [--output <file.lrc|file.srt|file.json>]' +
     ' [--flagged | --from-cue <number> | --first-cue <number> [--last-cue <number>]] [--audio-start <seconds> --audio-end <seconds>]' +
     alignmentFlags + ' [--ffmpeg <exe>] [--approve-cloud] [--force]',
-  'lyrics setup': ' [--engine <whisperx|qwen>] [--status]',
-  'lyrics languages': ' [--engine <whisperx|qwen|vultr|audioshake>]',
+  'lyrics setup': ' [--engine <' + localAlignmentChoices + '>] [--status]',
+  'lyrics languages': ' [--engine <' + alignmentChoices + '>]',
   'export lyrics': ' <json|lrc|srt|cdg> --output <file> [--lyric-offset-ms <ms>] [--force] [--original] [--ffmpeg <exe>]',
   'export video': ' --output <file>' + videoFlags + ' [--ffmpeg <exe>] [--force]',
   'export package': ' --output-dir <new-directory>' + videoFlags + ' [--ffmpeg <exe>]',
@@ -402,14 +404,15 @@ async function prepareAlignment(args, settings) {
   const legacyDefault = /^python3?(?:\.exe)?$/i.test(configured);
   const packagedScript = path.join(__dirname, 'scripts', 'align_lyrics.py');
   const script = await access(packagedScript).then(() => packagedScript, () => path.join(__dirname, '..', 'scripts', 'align_lyrics.py'));
+  const report = alignmentProgress(args);
   const prepare = () => options.python || (!legacyDefault && configured)
-    || alignmentRuntime.ensureAlignmentRuntime(alignmentRuntime.alignmentRuntimeRoot(), alignmentProgress(args), engine);
-  return { engine, language, run: input => operations.alignLyrics(input, script, prepare, engine) };
+    || alignmentRuntime.ensureAlignmentRuntime(alignmentRuntime.alignmentRuntimeRoot(), report, engine);
+  return { engine, language, run: input => operations.alignLyrics(input, script, prepare, engine, report) };
 }
 
 function selectedAlignmentEngine(options, settings) {
   const engine = options.engine ?? settings.alignmentEngine;
-  if (!isAlignmentEngine(engine)) usage('Choose an AI Sync engine: whisperx, qwen, vultr, or audioshake.');
+  if (!isAlignmentEngine(engine)) usage('Choose an AI Sync engine: ' + Object.keys(alignmentEngines).join(', ') + '.');
   return engine;
 }
 
@@ -420,7 +423,7 @@ function alignmentProgress(args) {
 async function alignmentSetup(args, settings) {
   positionals(args, 0);
   const engine = selectedAlignmentEngine(args.options, settings);
-  if (isCloudAlignmentEngine(engine)) usage('Choose whisperx or qwen for local setup. Cloud engines use API keys.');
+  if (!isLocalAlignmentEngine(engine)) usage('Choose a local engine for setup. Cloud engines use API keys.');
   const root = alignmentRuntime.alignmentRuntimeRoot();
   if (!args.options.status) await alignmentRuntime.ensureAlignmentRuntime(root, alignmentProgress(args), engine);
   return alignmentRuntime.alignmentRuntimeStatus(root, engine);
