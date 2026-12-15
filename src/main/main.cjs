@@ -17,7 +17,7 @@ const { createRecoveryStore } = require('./recovery.cjs');
 const { importKit } = require('./kit-import.cjs');
 const { serveStudioMedia } = require('./media-protocol.cjs');
 const { alignmentRuntimeRoot, alignmentRuntimeStatus, ensureAlignmentRuntime } = require('./alignment-runtime.cjs');
-const { alignmentEngines, isCloudAlignmentEngine } = require('../domain/alignment-engines.ts');
+const { alignmentEngines, isCloudAlignmentEngine, isLocalAlignmentEngine } = require('../domain/alignment-engines.ts');
 const { testCloudAlignmentConnection } = require('./cloud-alignment.cjs');
 const { discoverModels } = require('./separator-models.cjs');
 const { createIntegrationCatalog } = require('./integration-catalog.cjs');
@@ -510,7 +510,7 @@ if (instanceLock) app.whenReady().then(() => {
   });
   handleEditor('studio:separator-models', (_event, input) => discoverModels(input));
   const localAlignmentEngine = (engine = 'whisperx') => {
-    if (engine !== 'whisperx' && engine !== 'qwen') throw new Error('Choose a local AI Sync engine.');
+    if (!isLocalAlignmentEngine(engine)) throw new Error('Choose a local AI Sync engine.');
     return engine;
   };
   handleEditor('studio:alignment-status', (_event, engine) => alignmentRuntimeStatus(alignmentRuntimeRoot(), localAlignmentEngine(engine)));
@@ -851,7 +851,7 @@ if (instanceLock) app.whenReady().then(() => {
         executable = await ensureAlignmentRuntime(alignmentRuntimeRoot(), report, engine);
         notify('Synchronizing lyrics with ' + alignmentEngines[engine].label + '…');
         return executable;
-      }, engine);
+      }, engine, report);
       const result = await synchronize(align, true);
       return result && { ...result, usedDiscoveredLead: Boolean(isolatedLead) };
     } finally { alignmentBusy = false; }

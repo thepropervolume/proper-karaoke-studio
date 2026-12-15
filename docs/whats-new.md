@@ -1,5 +1,11 @@
 # What’s New in KaraStudio
 
+## 0.26.7
+
+- Try the singing-trained local aligner for supplied English lyrics. It reports progress while it analyzes the song and flags uncertain cues for review.
+- Keep edits made while saving a preset. Add a missing section to a partial preset from Appearance.
+- Use the full video preview with its own playback controls. Text edits after a lyric split and audio loading each preserve their project undo boundaries.
+
 ## 0.26.6
 
 - Edit lyric styles, title cards, animations, and cues in the Appearance workspace with live previews.

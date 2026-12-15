@@ -183,8 +183,17 @@ function presetStyle(kind, style) {
 function createAppearancePresets(directory, fonts) {
   const file = path.join(directory, 'appearance-presets.json');
   const lockPath = file + '.lock';
+  let queued = Promise.resolve();
   const defaults = () => Object.fromEntries(sections.map(section => [section, readStyle(section, normalizers[section]())]));
   const empty = kind => ({ defaultStyle: kind === 'appearance' ? defaults() : readStyle(kind, normalizers[kind]()), presets: [] });
+
+  function withLibrary(operation) {
+    // Windows can reject the atomic replacement while this process still
+    // has the old registry open for a category change or export.
+    const result = queued.then(operation);
+    queued = result.then(() => {}, () => {});
+    return result;
+  }
 
   function readLibrary(kind, library) {
     if (library == null) return empty(kind);
@@ -247,21 +256,23 @@ function createAppearancePresets(directory, fonts) {
 
   async function mutate(kind, action) {
     normalizeKind(kind);
-    await fs.mkdir(directory, { recursive: true });
-    const lock = await fs.open(lockPath, 'wx', 0o600).catch(error => {
-      if (error.code === 'EEXIST') throw new Error('Appearance presets are being edited in another KaraStudio window. Try again.');
-      throw error;
+    return withLibrary(async () => {
+      await fs.mkdir(directory, { recursive: true });
+      const lock = await fs.open(lockPath, 'wx', 0o600).catch(error => {
+        if (error.code === 'EEXIST') throw new Error('Appearance presets are being edited in another KaraStudio window. Try again.');
+        throw error;
+      });
+      try {
+        const libraries = await load();
+        const result = await action(kind === 'palette' ? libraries.palette : libraries.appearance);
+        const contents = JSON.stringify({ version: 2, ...libraries }, null, 2) + '\n';
+        if (Buffer.byteLength(contents) > maxRegistryBytes) throw new Error('The appearance preset library is full.');
+        await writeOutput(file, true, target => fs.writeFile(target, contents, { mode: 0o600 }));
+        return result;
+      } finally {
+        await lock.close().finally(() => fs.rm(lockPath, { force: true }));
+      }
     });
-    try {
-      const libraries = await load();
-      const result = await action(kind === 'palette' ? libraries.palette : libraries.appearance);
-      const contents = JSON.stringify({ version: 2, ...libraries }, null, 2) + '\n';
-      if (Buffer.byteLength(contents) > maxRegistryBytes) throw new Error('The appearance preset library is full.');
-      await writeOutput(file, true, target => fs.writeFile(target, contents, { mode: 0o600 }));
-      return result;
-    } finally {
-      await lock.close().finally(() => fs.rm(lockPath, { force: true }));
-    }
   }
 
   async function pinStyle(kind, value) {
@@ -298,7 +309,7 @@ function createAppearancePresets(directory, fonts) {
 
   async function list(kind) {
     normalizeKind(kind);
-    const libraries = await load();
+    const libraries = await withLibrary(load);
     return view(kind, kind === 'palette' ? libraries.palette : libraries.appearance);
   }
 

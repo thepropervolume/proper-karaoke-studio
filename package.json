@@ -1,6 +1,6 @@
 {
   "name": "proper-karaoke-studio",
-  "version": "0.26.6",
+  "version": "0.26.7",
   "desktopName": "proper-karaoke-studio.desktop",
   "private": true,
   "license": "MPL-2.0",
@@ -56,6 +56,10 @@
       {
         "from": "scripts/align_lyrics.py",
         "to": "scripts/align_lyrics.py"
+      },
+      {
+        "from": "scripts/align_singing.py",
+        "to": "scripts/align_singing.py"
       },
       {
         "from": "dist-electron/cli.cjs",

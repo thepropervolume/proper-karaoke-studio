@@ -38,6 +38,14 @@ override the bundled downloader. A source build can use yt-dlp on PATH.
 FFmpeg is required to prepare the audio. Select it with
 .B \-\-ffmpeg
 or the ffmpegPath setting.
+.SH LOCAL LYRIC ALIGNMENT
+.B lyrics align
+accepts
+.B "--engine singing-ctc"
+for the singing-trained English aligner.
+.B "lyrics setup --engine singing-ctc"
+prepares the managed runtime. The first sync downloads the verified 587 MB
+model. Audio and lyric text are processed locally.
 .SH APPEARANCE PRESETS
 .B presets save appearance
 saves lyric and title-screen styling together from the current project.

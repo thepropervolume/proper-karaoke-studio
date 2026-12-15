@@ -7,7 +7,7 @@ import type { LyricFormatOptions } from '../domain/lyric-format';
 import type { StudioModelLibrary } from '../domain/model-library';
 import type { StudioShortcuts } from '../domain/studio-shortcuts';
 import type { StudioUpdateMode } from '../domain/desktop-update-preference';
-import type { AlignmentEngine } from '../domain/alignment-engines';
+import type { AlignmentEngine, LocalAlignmentEngine } from '../domain/alignment-engines';
 import type { LyricSyncRepair } from '../domain/lyric-sync-scope';
 import type { StudioSinger } from '../domain/singers';
 declare global {
@@ -21,7 +21,7 @@ declare global {
   type SeparatorModel = { id: string; label: string; group: string };
   type SeparatorCatalog = { models: SeparatorModel[]; source: 'installed' | 'fallback' | 'provider' };
   type AlignmentStatus = { state: 'ready' | 'missing' | 'installing' | 'unsupported'; message: string; pythonVersion?: string };
-  type AlignmentProgress = { phase: 'downloading-tool' | 'installing-python' | 'installing-packages' | 'checking' | 'aligning'; message: string };
+  type AlignmentProgress = { phase: 'downloading-tool' | 'installing-python' | 'installing-packages' | 'checking' | 'aligning'; message: string; progress?: number };
   type StudioAlignmentResult = { duration: number; words: { word: string; start: number; end: number; confidence?: number }[];
     reviewLineIndexes?: number[]; repairedLineCount?: number; usedDiscoveredLead?: boolean };
   type StudioAlignmentSpan = { startIndex: number; endIndex: number };
@@ -76,8 +76,8 @@ declare global {
     onMenuAction(listener: (action: StudioMenuAction, file?: string) => void): () => void;
     updateMenu(state: StudioMenuState): Promise<void>;
     getSeparatorModels(input: { adapter: SeparatorAdapter; executable: string; refresh?: boolean }): Promise<SeparatorCatalog>;
-    getAlignmentStatus(engine: 'whisperx' | 'qwen'): Promise<AlignmentStatus>;
-    installAlignment(engine: 'whisperx' | 'qwen'): Promise<AlignmentStatus>;
+    getAlignmentStatus(engine: LocalAlignmentEngine): Promise<AlignmentStatus>;
+    installAlignment(engine: LocalAlignmentEngine): Promise<AlignmentStatus>;
     onAlignmentProgress(listener: (progress: AlignmentProgress) => void): () => void;
     listIntegrations(): Promise<StudioIntegration[]>;
     addIntegration(input: { name: string; website: string }): Promise<StudioIntegration[]>;

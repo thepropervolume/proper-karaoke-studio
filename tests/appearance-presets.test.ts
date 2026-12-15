@@ -16,6 +16,28 @@ async function setup(t: TestContext) {
   return { directory, library };
 }
 
+test('a category change reads the committed preset while a save is still pinning its font', async t => {
+  const { directory } = await setup(t);
+  const pinning = Promise.withResolvers<void>();
+  const finishPinning = Promise.withResolvers<void>();
+  const font = { family: 'Liberation Sans', path: join(directory, 'demo.ttf') };
+  const presets = appearance.createAppearancePresets(directory, {
+    async add() {
+      pinning.resolve();
+      await finishPinning.promise;
+      return font;
+    },
+  });
+  const save = presets.save({ kind: 'appearance', name: 'Onstage', style: {
+    lyrics: { ...defaultLyricStyle, font: 'custom', customFont: font },
+  } });
+  await pinning.promise;
+  const listing = presets.list('appearance');
+  finishPinning.resolve();
+  const [saved, visible] = await Promise.all([save, listing]);
+  assert.deepEqual(visible.presets, [saved.preset]);
+});
+
 test('legacy section commands share presets and preserve the other section', async t => {
   const { library } = await setup(t);
   const first = library('studio');

@@ -194,7 +194,7 @@ export function App() {
   const [stems, setStems] = useState<StudioStem[]>([]);
   const separationJob = useRef('');
   const [separationProgress, setSeparationProgress] = useState<(StudioSeparationProgress & { started: number }) | null>(null);
-  const [syncProgress, setSyncProgress] = useState<{ message: string; flagged?: boolean } | null>(null);
+  const [syncProgress, setSyncProgress] = useState<{ message: string; progress?: number; flagged?: boolean } | null>(null);
   const [separationResult, setSeparationResult] = useState<{ files: string[]; roles?: Record<string, StudioRole>; outputDirectory: string; adapter: SeparatorAdapter } | null>(null);
   const [workspace, setWorkspace] = useState<Workspace>('audio');
   const [appearance, setAppearance] = useState(readAppearance);
@@ -228,6 +228,7 @@ export function App() {
   const [auditionedCueId, setAuditionedCueId] = useState<string>();
   const [title, setTitle] = useState(''), [artist, setArtist] = useState('');
   const [position, setPosition] = useState(0), [duration, setDuration] = useState(0);
+  const [playbackDuration, setPlaybackDuration] = useState(0);
   const [waveform, setWaveform] = useState<{ peaks: Float32Array; duration: number } | null>(null);
   const [playing, setPlaying] = useState(false), [volume, setVolume] = useState(0.8);
   const [countIn, setCountIn] = useState<{ position: number; running: boolean } | null>(null);
@@ -280,6 +281,7 @@ export function App() {
   const videoPresentation = visualSettingsOpen ? visualDraft.presentation : projectPresentation;
   const activeAppearanceSection = visualDraft?.panel === 'presentation' ? presentationSection : lyricAppearanceSection;
   const previewMode = visualSettingsOpen ? appearancePreviewMode(activeAppearanceSection) : undefined;
+  const videoPreviewOwnsPlayback = previewMode === 'full';
   const visualChangesPending = visualSettingsOpen && (visualDraft.style !== projectLyricStyle
     || visualDraft.presentation !== projectPresentation || visualDraft.backdrop !== projectBackdrop || visualDraft.loop !== projectBackdropLoop)
     && JSON.stringify([visualDraft.style, visualDraft.presentation, visualDraft.backdrop?.path ?? null, visualDraft.loop]) !==
@@ -322,6 +324,7 @@ export function App() {
     countInFrame.current = null;
     setCountIn(null);
   }, []);
+  const groupedHistoryInput = useRef<Element | null>(null);
   const cancelReviewAudition = useCallback(() => {
     const audition = reviewAudition.current;
     if (!audition) return false;
@@ -331,10 +334,21 @@ export function App() {
     setAuditionedCueId(undefined);
     return true;
   }, []);
+  useLayoutEffect(() => {
+    if (!videoPreviewOwnsPlayback) return;
+    cancelReviewAudition();
+    cancelCountIn();
+    if (generation.current) player.current?.pause(generation.current);
+    setPlaying(false);
+  }, [videoPreviewOwnsPlayback, cancelCountIn, cancelReviewAudition]);
   useEffect(() => {
     player.current = new KaraokePlayer({ onEvent(event: KaraokePlayerEvent) {
       if (event.generation !== generation.current) return;
-      if (event.type === 'timeline') { setPosition(event.position); setDuration(event.duration); setPlaying(player.current?.snapshot()?.status === 'playing'); }
+      if (event.type === 'timeline') {
+        setPosition(event.position);
+        setPlaybackDuration(event.duration);
+        setPlaying(player.current?.snapshot()?.status === 'playing');
+      }
       if (event.type === 'ended') setPlaying(false);
       if (event.type === 'error') { setError(event.message); setPlaying(false); }
       if (event.type === 'output-error') {
@@ -346,7 +360,7 @@ export function App() {
       .finally(() => setSettingsLoaded(true));
     const timer = window.setInterval(() => {
       const snapshot = player.current?.snapshot();
-      if (snapshot) { setPosition(snapshot.position); setDuration(snapshot.duration); setPlaying(snapshot.status === 'playing'); }
+      if (snapshot) { setPosition(snapshot.position); setPlaybackDuration(snapshot.duration); setPlaying(snapshot.status === 'playing'); }
     }, 150);
     return () => {
       if (countInFrame.current !== null) cancelAnimationFrame(countInFrame.current);
@@ -396,7 +410,7 @@ export function App() {
     return Number.isInteger(offset) && Math.abs(offset) <= maxLyricOffsetMs ? offsetExportLyrics(lines, offset) : lines;
   }, [lines, lyricOffset]);
   const cdgPlayer = lines.length ? null : decodedCdg;
-  const previewDuration = duration || cdgPlayer?.durationSeconds || 0;
+  const previewDuration = Math.max(duration, playbackDuration) || cdgPlayer?.durationSeconds || 0;
   const livePosition = useCallback(() => player.current?.snapshot()?.position, []);
   const customFontPath = lyricStyle.font === 'custom' ? lyricStyle.customFont?.path : undefined;
   const lyricPreviewFont = useProjectPreviewFont(customFontPath, 'Studio Project Font',
@@ -449,6 +463,7 @@ export function App() {
     stemRef.current = next;
     setStems(next);
     const songDuration = projectDuration ?? Math.max(0, ...next.map(item => item.durationSeconds));
+    setPlaybackDuration(0);
     setDuration(songDuration); setPosition(Math.min(songDuration, previousPosition));
     const inputs: KaraokeStemSource[] = next.flatMap((stem, index) =>
       stem.url ? [{ id: index + 1, role: stem.role, voice: stem.voice || stem.name, src: stem.url }] : []);
@@ -625,6 +640,7 @@ export function App() {
     void loadStems(stemRef.current.filter(stem => stem.id !== id));
   };
   const togglePlay = async () => {
+    if (videoPreviewOwnsPlayback) return;
     if (cancelReviewAudition()) return;
     if (countInFrame.current !== null) {
       cancelAnimationFrame(countInFrame.current);
@@ -680,7 +696,7 @@ export function App() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
   const seek = (next: number) => {
-    if (!Number.isFinite(next)) return;
+    if (!Number.isFinite(next) || videoPreviewOwnsPlayback) return;
     cancelReviewAudition();
     cancelCountIn();
     const time = Math.min(Math.max(0, next), previewDuration);
@@ -858,7 +874,7 @@ export function App() {
     setBusy(true); setError(''); setStatus(message); setSyncProgress({ message, flagged: true });
     const stopProgress = window.studio.onAlignmentProgress(progress => {
       setStatus(progress.message);
-      setSyncProgress({ message: progress.message, flagged: true });
+      setSyncProgress({ ...progress, flagged: true });
     });
     try {
       const result = await window.studio.alignFlaggedLyrics({
@@ -1012,6 +1028,7 @@ export function App() {
       setStatus('Move the playhead inside a cue with at least two words and finished timing fields.');
       return;
     }
+    endInputHistory();
     const [left, right] = applyLyricLineSplit(plan, crypto.randomUUID());
     setLines(current => current.flatMap(cue => cue === line ? [left, right] : [cue]));
     setFlaggedCueIds(current => current.has(line.id) ? new Set([...current, right.id]) : current);
@@ -1428,6 +1445,10 @@ export function App() {
     ),
   });
   resetProjectHistory.current = history.reset;
+  const endInputHistory = () => {
+    groupedHistoryInput.current = null;
+    history.endGroup();
+  };
 
   useEffect(() => {
     if (projectTransition) return;
@@ -1685,7 +1706,8 @@ export function App() {
     if (editorInert || busy) return;
     const action = studioShortcutForEvent(shortcuts, event, timing);
     if (!action) return;
-    if (visualChangesPending && !['play-pause', 'restart', 'skip-backward', 'skip-forward'].includes(action)) return;
+    const playbackShortcut = ['play-pause', 'restart', 'skip-backward', 'skip-forward'].includes(action);
+    if ((visualChangesPending && !playbackShortcut) || (videoPreviewOwnsPlayback && playbackShortcut)) return;
     if (action === 'split-line' && (workspace !== 'lyrics' || !selectedCue)) return;
     event.preventDefault();
     switch (action) {
@@ -1767,6 +1789,7 @@ export function App() {
   const saveDisabledReason = projectBlocked ?? (draftPending ? 'Build cues from the lyric draft before saving the project.'
     : projectChanged ? undefined : 'There are no changes to save.');
   const projectSwitchDisabled = Boolean(projectSwitchReason);
+  const playbackDisabledReason = videoPreviewOwnsPlayback ? 'Use the video preview controls above.' : undefined;
   const waveformRelevant = workspace === 'audio' || workspace === 'lyrics';
   const backdropName = background?.path ? basename(background.path) : '';
   const previewHeading = visualSettingsOpen && visualDraft
@@ -1822,8 +1845,14 @@ export function App() {
 
   return <div className="app-shell" data-theme={appearance.theme} data-accent={appearance.accent}
     style={{ '--inspector-width': inspectorWidth + 'px' } as CSSProperties}
-    onFocusCapture={event => { if ((event.target as HTMLElement).matches('[data-history-edit]')) history.beginGroup(); }}
-    onBlurCapture={event => { if ((event.target as HTMLElement).matches('[data-history-edit]')) history.endGroup(); }}
+    onInputCapture={event => {
+      const input = event.target;
+      if (input instanceof Element && input.matches('[data-history-edit]') && input !== groupedHistoryInput.current) {
+        groupedHistoryInput.current = input;
+        history.beginGroup();
+      }
+    }}
+    onBlurCapture={event => { if (event.target === groupedHistoryInput.current) endInputHistory(); }}
     onPointerDownCapture={event => {
       if ((event.target as HTMLElement).closest('[data-history-drag], .syllable-divider')) history.beginGroup();
     }}
@@ -1883,7 +1912,7 @@ export function App() {
         <div className="eyebrow">Workspace</div>
         {workspaces.map(item => {
           const progress = item.id === 'audio' ? separationProgress?.message : item.id === 'lyrics' ? syncProgress?.message : undefined;
-          const fraction = item.id === 'audio' ? separationProgress?.progress : undefined;
+          const fraction = item.id === 'audio' ? separationProgress?.progress : item.id === 'lyrics' ? syncProgress?.progress : undefined;
           return <button type="button" key={item.id} className={'nav-item' + (workspace === item.id ? ' active' : '')}
             data-processing={Boolean(progress) || undefined}
             data-tip={progress ? fraction === undefined ? progress : progress + ' · ' + Math.round(fraction * 100) + '% for the current step.' : undefined}
@@ -2051,7 +2080,7 @@ export function App() {
                 onClick={() => void syncFlaggedCues()}>AI Sync Flagged Cues</button>
             </div>}
             {syncProgress?.flagged && <div className="sync-progress-row">
-              <ProcessingProgress label="AI Sync Flagged Cues" /><span>{syncProgress.message}</span>
+              <ProcessingProgress label="AI Sync Flagged Cues" value={syncProgress.progress} /><span>{syncProgress.message}</span>
             </div>}
           </section>}
           <div className="toolbar inspector-actions">
@@ -2120,7 +2149,7 @@ export function App() {
               <button type="button" aria-expanded={shiftOpen} aria-controls="shift-timings" disabled={!lines.length || busy || timing} onClick={() => setShiftOpen(value => !value)}>Shift Timings…</button>
             </div>
             {syncProgress && !syncProgress.flagged && <div className="sync-progress-row">
-              <ProcessingProgress label="AI Sync" /><span>{syncProgress.message}</span>
+              <ProcessingProgress label="AI Sync" value={syncProgress.progress} /><span>{syncProgress.message}</span>
             </div>}
             {!timing && <TimingSpeedSelect value={timingSpeed} disabled={busy} onChange={changeTimingSpeed} />}
             {syncSectionOpen && lines.length > 0 && <div className="stack sync-scopes" id="lyric-sync-section">
@@ -2324,21 +2353,25 @@ export function App() {
           <div className="transport-track">
             <div className="eyebrow">Playback</div>
             <strong title={projectTitle}>{projectTitle}</strong>
-            <span className="muted">{artist || (stems.length ? stems.length + ' audio ' + (stems.length === 1 ? 'stem' : 'stems') : 'No audio loaded')}</span>
+            <span className="muted">{playbackDisabledReason ?? (artist || (stems.length ? stems.length + ' audio ' + (stems.length === 1 ? 'stem' : 'stems') : 'No audio loaded'))}</span>
           </div>
-          <div className="scrub row">
+          <div className="scrub row" data-tip={playbackDisabledReason}>
             <span>{seconds(position)}</span>
             <input aria-label="Playback position" className="grow" type="range" min={0} max={previewDuration || 1} step="0.05" value={Math.min(position, previewDuration || 1)}
-              disabled={!previewDuration} onChange={event => seek(Number(event.target.value))} />
+              disabled={!previewDuration || videoPreviewOwnsPlayback} onChange={event => seek(Number(event.target.value))} />
             <span>{seconds(previewDuration)}</span>
           </div>
           <div className="transport-actions">
-            <IconButton icon="backFive" label="Skip Back 5 Seconds" hint={shortcutHint('Skip Back 5 Seconds', 'skip-backward')} disabled={!previewDuration} onClick={() => skip(-5)} />
-            <IconButton icon="previous" label="Jump to Start" hint={shortcutHint('Jump to Start', 'restart')} disabled={!previewDuration} onClick={() => seek(0)} />
+            <IconButton icon="backFive" label="Skip Back 5 Seconds" hint={shortcutHint('Skip Back 5 Seconds', 'skip-backward')}
+              disabled={!previewDuration || videoPreviewOwnsPlayback} disabledReason={playbackDisabledReason} onClick={() => skip(-5)} />
+            <IconButton icon="previous" label="Jump to Start" hint={shortcutHint('Jump to Start', 'restart')}
+              disabled={!previewDuration || videoPreviewOwnsPlayback} disabledReason={playbackDisabledReason} onClick={() => seek(0)} />
             <IconButton icon={playing || countIn?.running ? 'pause' : 'play'} label={playing || countIn?.running ? 'Pause' : 'Play'}
               hint={shortcutHint(playing || countIn?.running ? 'Pause' : 'Play', 'play-pause')}
-              className="primary play-button" disabled={!stems.some(stem => stem.url)} onClick={() => void togglePlay()} />
-            <IconButton icon="forwardTen" label="Skip Forward 10 Seconds" hint={shortcutHint('Skip Forward 10 Seconds', 'skip-forward')} disabled={!previewDuration} onClick={() => skip(10)} />
+              className="primary play-button" disabled={!stems.some(stem => stem.url) || videoPreviewOwnsPlayback}
+              disabledReason={playbackDisabledReason} onClick={() => void togglePlay()} />
+            <IconButton icon="forwardTen" label="Skip Forward 10 Seconds" hint={shortcutHint('Skip Forward 10 Seconds', 'skip-forward')}
+              disabled={!previewDuration || videoPreviewOwnsPlayback} disabledReason={playbackDisabledReason} onClick={() => skip(10)} />
             <label className="transport-volume"><StudioIcon name="volume" />
               <input aria-label="Mix volume" type="range" min="0" max="1" step="0.01" value={volume} onChange={event => setMasterVolume(Number(event.target.value))} />
             </label>

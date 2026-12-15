@@ -1,8 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { AppearanceBundle, AppearanceLibrary, AppearanceSection, AppearanceStyles } from '../domain/appearance-presets';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { appearanceChanged, type AppearanceBundle, type AppearanceLibrary, type AppearanceSection, type AppearanceStyles } from '../domain/appearance-presets';
 import type { BrandPalette } from '../domain/brand-palette';
-import { normalizeLyricStyle } from '../domain/lyric-style';
-import { normalizeTitleCard } from '../domain/video-presentation';
 import { HelpTip } from './HelpTip';
 import { preferenceError } from './PreferencesDialog';
 
@@ -42,17 +40,6 @@ function getExportOptions(style: AppearanceBundle): TransferOptions {
     if (style.title.footerFont === 'custom' && style.title.footerCustomFont) fonts.push('title');
   }
   return { sections, fonts };
-}
-
-function appearanceChanged(applied: AppearanceBundle, current: AppearanceBundle) {
-  const lyricStyle = (style: AppearanceBundle['lyrics']) => {
-    const { presetName: _presetName, ...visuals } = normalizeLyricStyle(style);
-    return visuals;
-  };
-  return Boolean(
-    applied.lyrics && JSON.stringify(lyricStyle(applied.lyrics)) !== JSON.stringify(lyricStyle(current.lyrics)) ||
-    applied.title && JSON.stringify(normalizeTitleCard(applied.title)) !== JSON.stringify(normalizeTitleCard(current.title))
-  );
 }
 
 function PresetTransferDialog({ transfer, working, error, confirm, cancel }: {
@@ -129,6 +116,8 @@ export function AppearancePresetControls(props: Props) {
   const [transferError, setTransferError] = useState('');
   const mounted = useRef(false);
   const pendingImport = useRef(false);
+  const latestProps = useRef(props);
+  useLayoutEffect(() => { latestProps.current = props; }, [props]);
 
   useEffect(() => {
     mounted.current = true;
@@ -170,10 +159,13 @@ export function AppearancePresetControls(props: Props) {
   }
 
   const selected = library?.presets.find(preset => preset.id === id);
+  const selectedAppearance = selected && !('colors' in selected.style) ? selected.style : undefined;
+  const missingSection = props.kind === 'appearance' && selectedAppearance
+    ? (['lyrics', 'title'] as const).find(section => !selectedAppearance[section] && props.value[section]) : undefined;
   const disabled = working || !library;
   const takenName = library?.presets.find(preset => nameKey(preset.name) === nameKey(name));
-  const styleChanged = Boolean(selected && (props.kind === 'appearance' && !('colors' in selected.style)
-    ? appearanceChanged(selected.style, props.value)
+  const styleChanged = Boolean(selected && (props.kind === 'appearance' && selectedAppearance
+    ? appearanceChanged(selectedAppearance, props.value)
     : JSON.stringify(selected.style) !== JSON.stringify(props.value)));
   const changed = props.kind === 'appearance' && selected && nameKey(presetName) === nameKey(selected.name) && styleChanged;
   const renamed = selected && name.trim().normalize('NFC') !== selected.name;
@@ -193,9 +185,34 @@ export function AppearancePresetControls(props: Props) {
 
   async function save(updateId?: string) {
     const result = await window.studio.saveAppearancePreset({ kind, id: updateId, name, style: props.value });
+    if (!mounted.current) return;
     setLibrary(result.library);
-    apply(result.preset.style, result.preset);
-    setNotice('Saved ' + result.preset.name + '.');
+    const latest = latestProps.current;
+    // Saving can pin fonts or write to disk. A completed write must never
+    // apply an older snapshot over newer edits on the appearance draft.
+    const editedDuringSave = props.kind === 'appearance' && latest.kind === 'appearance'
+      ? appearanceChanged(props.value, latest.value) : JSON.stringify(props.value) !== JSON.stringify(latest.value);
+    if (editedDuringSave) {
+      setId(result.preset.id);
+      setName(result.preset.name);
+      if (latest.kind === 'appearance') latest.onChange({}, result.preset.name);
+      else localStorage.setItem(paletteMemoryKey, result.preset.id);
+    } else apply(result.preset.style, result.preset);
+    setNotice('Saved ' + result.preset.name + (editedDuringSave ? '. Newer edits are still in the draft.' : '.'));
+  }
+
+  async function addPresetSection(section: AppearanceSection) {
+    if (props.kind !== 'appearance' || !selected || !selectedAppearance) return;
+    const style = props.value[section];
+    if (!style) return;
+    const { preset } = await window.studio.saveAppearancePreset({ kind: section, id: selected.id, name: selected.name, style });
+    const updated = await window.studio.listAppearancePresets('appearance');
+    if (!mounted.current || latestProps.current.kind !== 'appearance') return;
+    setLibrary(updated);
+    // Add only the requested section to the registry. Keep both live draft
+    // sections, including edits that differ from the saved preset.
+    latestProps.current.onChange({}, preset.name);
+    setNotice('Added ' + sectionLabels[section].label.toLowerCase() + ' to ' + preset.name + '.');
   }
 
   async function saveDefault() {
@@ -208,7 +225,10 @@ export function AppearancePresetControls(props: Props) {
       const result = await window.studio.saveAppearanceDefault({ kind: props.kind, style: props.value });
       setLibrary(result);
       localStorage.removeItem(paletteMemoryKey);
-      props.onChange(result.defaultStyle);
+      const latest = latestProps.current;
+      if (mounted.current && latest.kind === 'palette' && JSON.stringify(latest.value) === JSON.stringify(props.value)) {
+        latest.onChange(result.defaultStyle);
+      }
       setNotice('Saved as the default palette.');
     }
   }
@@ -315,6 +335,13 @@ export function AppearancePresetControls(props: Props) {
         <button type="button" disabled={updateDisabled} onClick={() => void run(() => save(id))}>Update Selected</button>
       </span>
     </div>
+    {missingSection && <div className="appearance-preset-incomplete">
+      <span className="muted">This preset stores {missingSection === 'lyrics' ? 'title screen settings' : 'lyric settings'}.</span>
+      <button type="button" disabled={disabled} onClick={() => void run(() => addPresetSection(missingSection))}
+        data-tip="Save these settings as an additional section of the selected preset.">
+        {'Add Current ' + sectionLabels[missingSection].label}
+      </button>
+    </div>}
     {notice && <div className="muted" role="status">{notice}</div>}
     {error && <div className="error" role="alert">{error}</div>}
     {transfer && <PresetTransferDialog transfer={transfer} working={working} error={transferError}
