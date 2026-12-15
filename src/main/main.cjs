@@ -246,6 +246,9 @@ function brandIcon() {
   const root = app.isPackaged
     ? path.join(process.resourcesPath, 'branding')
     : path.join(__dirname, '..', 'assets', 'branding');
+  if (process.platform === 'linux') {
+    return app.isPackaged ? path.join(root, 'linux-window.png') : path.join(root, 'linux', '256x256.png');
+  }
   return path.join(root, process.platform === 'win32' ? 'app.ico' : 'app.png');
 }
 function rememberProject(file) {

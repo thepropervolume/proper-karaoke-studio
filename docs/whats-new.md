@@ -1,5 +1,12 @@
 # What’s New in KaraStudio
 
+## 0.26.6
+
+- Edit lyric styles, title cards, animations, and cues in the Appearance workspace with live previews.
+- Drag or resize lyric lines and individual words on the waveform. Use project Undo and Redo for editing, including AI Sync.
+- Edit the song title and artist from the toolbar and see stem separation and AI Sync progress in the sidebar.
+- Linux launchers and windows use the rounded Bouncing Ball icon.
+
 ## 0.26.5
 
 - Vultr verification identifies which credential source was rejected. KaraStudio accepts a bare API key or Vultr's `subscription-uuid:api-key` format in Preferences and in the environment.
