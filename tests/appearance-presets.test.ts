@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { defaultLyricStyle } from '../src/domain/lyric-style';
-import { defaultTitleCard } from '../src/domain/video-presentation';
+import { defaultTitleCard, defaultVideoPresentation } from '../src/domain/video-presentation';
+import { appearanceChanged, appearanceSections, type AppearanceBundle } from '../src/domain/appearance-presets';
 import appearance from '../src/main/appearance-presets.cjs';
 import fontOperations from '../src/main/lyric-fonts.cjs';
 
@@ -15,6 +16,20 @@ async function setup(t: TestContext) {
     fontOperations.createFontLibrary(join(directory, folder, 'fonts')));
   return { directory, library };
 }
+
+function temporaryHome(t: TestContext, directory: string) {
+  const key = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
+  const previous = process.env[key];
+  const set = (folder: string) => { process.env[key] = folder; };
+  set(directory);
+  t.after(() => {
+    if (previous === undefined) delete process.env[key];
+    else set(previous);
+  });
+  return set;
+}
+
+const linkFolder = (folder: string, link: string) => symlink(folder, link, process.platform === 'win32' ? 'junction' : 'dir');
 
 test('a category change reads the committed preset while a save is still pinning its font', async t => {
   const { directory } = await setup(t);
@@ -148,6 +163,201 @@ test('merged transfers default to all sections, support partial selection and hi
   assert.equal(exported.fonts.lyrics.sha256, payload.fonts.lyrics.sha256);
   assert.equal(appearance.parsePortableAppearance('lyrics', exported).style.highlightColor, '#007bff');
   await assert.rejects(original.export('appearance', preset.id, subset, { sections: [] }), /at least one appearance section/);
+});
+
+test('complete appearance transfers client controls and relative media across library roots', async t => {
+  const { directory, library } = await setup(t);
+  temporaryHome(t, join(directory, 'profile-home'));
+  const share = join(directory, 'Dropbox', 'Audio', 'Karaoke');
+  const styles = join(share, 'Config', 'Styles');
+  const assets = join(share, 'Assets', 'Animated Backdrops', 'TPV');
+  await mkdir(styles, { recursive: true });
+  await mkdir(assets, { recursive: true });
+  const filenames = ['Backdrop Version 4.mp4', 'Title Card.png', 'Logo.svg', 'Opening.webm', 'Closing.mp4'];
+  const [backdrop, title, logo, opening, closing] = filenames.map(file => join(assets, file));
+  await Promise.all([backdrop, title, logo, opening, closing].map(file => writeFile(file, 'external media')));
+
+  const style: AppearanceBundle = {
+    lyrics: { ...defaultLyricStyle, progressBar: { ...defaultLyricStyle.progressBar, enabled: true, opacity: .4 },
+      leadInCue: { enabled: true, minimumGap: 12 }, countdownBar: { ...defaultLyricStyle.countdownBar, enabled: true, minimumBreak: 5 } },
+    title: { ...defaultTitleCard, enabled: true, backgroundSource: 'custom', backgroundPath: title, backgroundLoop: false,
+      footer: 'By The Proper Volume' },
+    backdrop: { backgroundPath: backdrop, backgroundLoop: false },
+    logo: { ...defaultVideoPresentation.logo, path: logo, marginX: -1, opacity: .75 },
+    openingAnimation: { ...defaultVideoPresentation.openingAnimation, path: opening, duration: 6, speed: 1.5 },
+    closingAnimation: { ...defaultVideoPresentation.closingAnimation, path: closing, duration: 3, muted: false },
+    palette: { colors: ['#007bff', '#601ce9'] },
+  };
+  const studio = library('original');
+  const { preset } = await studio.save({ kind: 'appearance', name: 'Brand', style });
+  const alias = join(directory, 'linked karaoke');
+  await linkFolder(share, alias);
+  const original = join(alias, 'Config', 'Styles', 'brand.tpv-preset.json');
+  await studio.export('appearance', preset.id, original);
+  const exported = JSON.parse(await readFile(original, 'utf8'));
+  const relative = '../../Assets/Animated Backdrops/TPV/';
+  assert.deepEqual([exported.style.backdrop.backgroundPath, exported.style.title.backgroundPath,
+    exported.style.logo.path, exported.style.openingAnimation.path, exported.style.closingAnimation.path],
+  filenames.map(file => relative + file));
+  assert.deepEqual(Object.keys(exported.style), [...appearanceSections]);
+  assert.equal(exported.style.title.title, undefined);
+  assert.equal(exported.style.title.subtitle, undefined);
+  assert.equal(exported.style.title.footer, style.title?.footer);
+  assert.equal(JSON.stringify(exported).includes('external media'), false);
+  assert.equal((await library('linked').import('appearance', original)).preset.style.backdrop.backgroundPath, backdrop);
+
+  const relocated = join(directory, 'another account', 'Dropbox (TPV)', 'Audio', 'Karaoke');
+  await cp(share, relocated, { recursive: true });
+  const file = join(relocated, 'Config', 'Styles', 'brand.tpv-preset.json');
+  const newStudio = library('destination');
+  const review = await newStudio.inspect('appearance', file);
+  assert.deepEqual(review.sections, [...appearanceSections]);
+  assert.deepEqual(review.fonts, []);
+  const imported = await newStudio.import('appearance', file, { revision: review.revision });
+  const importedStyle = imported.preset.style;
+  const moved = join(relocated, 'Assets', 'Animated Backdrops', 'TPV');
+  assert.deepEqual([importedStyle.backdrop.backgroundPath, importedStyle.title.backgroundPath,
+    importedStyle.logo.path, importedStyle.openingAnimation.path, importedStyle.closingAnimation.path], filenames.map(file => join(moved, file)));
+  assert.deepEqual(importedStyle.lyrics.progressBar, style.lyrics?.progressBar);
+  assert.deepEqual(importedStyle.lyrics.leadInCue, style.lyrics?.leadInCue);
+  assert.deepEqual(importedStyle.lyrics.countdownBar, style.lyrics?.countdownBar);
+  assert.deepEqual(importedStyle.palette, style.palette);
+  assert.equal(importedStyle.backdrop.backgroundLoop, false);
+  assert.equal(importedStyle.title.backgroundLoop, false);
+  assert.equal(importedStyle.logo.opacity, .75);
+  assert.equal(importedStyle.openingAnimation.speed, 1.5);
+  assert.equal(importedStyle.closingAnimation.muted, false);
+
+  await rm(join(moved, filenames[0]));
+  await assert.rejects(appearance.validateAppearanceAssets(importedStyle), /Backdrop is unavailable.*Backdrop Version 4\.mp4/);
+  await assert.rejects(newStudio.import('appearance', file), /Backdrop is unavailable.*Backdrop Version 4\.mp4/);
+  const selected = await newStudio.import('appearance', file, { sections: ['palette', 'openingAnimation'] });
+  assert.equal(selected.preset.name, 'Brand (2)');
+  assert.deepEqual(Object.keys(selected.preset.style), ['openingAnimation', 'palette']);
+  const presets = (await newStudio.list('appearance')).presets;
+  assert.deepEqual(presets, [imported.preset, selected.preset]);
+
+  const parsedTitle = appearance.parsePortableAppearance('title', exported);
+  await assert.rejects(appearance.materializePortableAppearance(parsedTitle), /preset from its JSON file/);
+  const resolvedTitle = await appearance.materializePortableAppearance(parsedTitle, undefined, { source: file });
+  assert.equal(resolvedTitle.style.backgroundPath, join(moved, filenames[1]));
+  for (const invalid of ['C:\\Media\\Backdrop.mp4', '/home/media/Backdrop.mp4', 'https://example.test/Backdrop.mp4']) {
+    const invalidBackdrop = { ...exported.style.backdrop, backgroundPath: invalid };
+    assert.throws(() => appearance.parsePortableAppearance('appearance', { ...exported, style: { backdrop: invalidBackdrop } }), /relative to the preset file/);
+  }
+});
+
+test('home references use the current account Dropbox alias, and cannot traverse outside it', async t => {
+  const { directory, library } = await setup(t);
+  const home = join(directory, 'first account');
+  const setHome = temporaryHome(t, home);
+  const dropbox = join(directory, 'mounted Dropbox');
+  const asset = join(dropbox, 'Audio', 'Karaoke', 'Backdrop.mp4');
+  await mkdir(home);
+  await mkdir(join(dropbox, 'Audio', 'Karaoke'), { recursive: true });
+  await linkFolder(dropbox, join(home, 'Dropbox'));
+  await writeFile(asset, 'original video');
+  const studio = library('studio');
+  const { preset } = await studio.save({ kind: 'appearance', name: 'Dropbox', style: {
+    backdrop: { backgroundPath: asset, backgroundLoop: true },
+  } });
+  const file = join(directory, 'home.json');
+  await studio.export('appearance', preset.id, file);
+  const portable = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(portable.style.backdrop.backgroundPath, '~/Dropbox/Audio/Karaoke/Backdrop.mp4');
+
+  const otherHome = join(directory, 'second account');
+  const relative = join('Audio', 'Karaoke', 'Backdrop.mp4');
+  await mkdir(join(otherHome, 'Library', 'CloudStorage', 'Dropbox', 'Audio', 'Karaoke'), { recursive: true });
+  const moved = join(otherHome, 'Library', 'CloudStorage', 'Dropbox', relative);
+  await writeFile(moved, 'second account video');
+  setHome(otherHome);
+  const copy = await library('target').import('appearance', file);
+  assert.equal(copy.preset.style.backdrop.backgroundPath, moved);
+
+  portable.style.backdrop.backgroundPath = '~/../Backdrop.mp4';
+  assert.throws(() => appearance.parsePortableAppearance('appearance', portable), /stay within your home folder/);
+});
+
+test('including media copies only selected files and cleans up a failed export', async t => {
+  const { directory, library } = await setup(t);
+  const source = join(directory, 'Backdrop.mp4');
+  const logo = join(directory, 'Missing.svg');
+  const destination = join(directory, 'exports');
+  await mkdir(destination);
+  await writeFile(source, 'video bytes');
+  const studio = library('studio');
+  const { preset } = await studio.save({ kind: 'appearance', name: 'With video', style: {
+    title: { ...defaultTitleCard, backgroundSource: 'custom', backgroundPath: source },
+    backdrop: { backgroundPath: source, backgroundLoop: false },
+    logo: { ...defaultVideoPresentation.logo, path: logo },
+  } });
+  await assert.rejects(studio.export('appearance', preset.id, source, { sections: ['title'] }), /does not overwrite/);
+  const output = join(destination, 'with-media.json');
+  await assert.rejects(studio.export('appearance', preset.id, output, { includeMedia: true }), /Overlay Logo is unavailable/);
+  assert.deepEqual(await readdir(destination), []);
+
+  await studio.export('appearance', preset.id, output, { sections: ['title', 'backdrop'], includeMedia: true });
+  const portable = JSON.parse(await readFile(output, 'utf8'));
+  const reference = portable.style.backdrop.backgroundPath;
+  assert.equal(portable.style.title.backgroundPath, reference);
+  assert.equal(portable.style.logo, undefined);
+  assert.match(reference, /^karastudio-preset-media-[^/]+\/(title|backdrop)\.mp4$/);
+  assert.equal(await readFile(join(destination, reference), 'utf8'), 'video bytes');
+  assert.equal(await readFile(source, 'utf8'), 'video bytes');
+  await rm(source);
+  const imported = await library('target').import('appearance', output);
+  assert.equal(imported.preset.style.backdrop.backgroundPath, join(destination, reference));
+});
+
+test('legacy presets omit external fields and a new selected section can explicitly remove media', async t => {
+  const { directory, library } = await setup(t);
+  const destination = library('destination');
+  const legacy = join(directory, 'legacy.json');
+  const title = { ...defaultTitleCard, backgroundSource: 'custom', footer: 'By TPV' };
+  Reflect.deleteProperty(title, 'backgroundPath');
+  await writeFile(legacy, JSON.stringify({ schema: appearance.portableSchema, version: 2, kind: 'appearance', name: 'Legacy',
+    style: { lyrics: defaultLyricStyle, title } }));
+
+  const { preset: migrated } = await destination.import('appearance', legacy);
+  assert.deepEqual(Object.keys(migrated.style), ['lyrics', 'title']);
+  assert.equal(migrated.style.title.backgroundSource, 'song');
+  assert.equal(migrated.style.title.footer, 'By TPV');
+  assert.equal(Object.hasOwn((await destination.list('appearance')).defaultStyle, 'backdrop'), false);
+
+  const { preset } = await destination.save({ kind: 'appearance', id: migrated.id, name: 'Legacy', style: {
+    backdrop: { backgroundPath: null, backgroundLoop: false },
+    title: { ...defaultTitleCard, backgroundSource: 'custom', backgroundPath: null },
+    logo: { ...defaultVideoPresentation.logo, path: null },
+  } });
+  const file = join(directory, 'clear-media.json');
+  await destination.export('appearance', preset.id, file, { sections: ['backdrop', 'title', 'logo'] });
+  const { preset: imported } = await library('new').import('appearance', file);
+  assert.deepEqual(imported.style.backdrop, { backgroundPath: null, backgroundLoop: false });
+  assert.equal(imported.style.title.backgroundSource, 'custom');
+  assert.equal(imported.style.title.backgroundPath, null);
+  assert.equal(imported.style.logo.path, null);
+  assert.deepEqual(Object.keys(imported.style), ['title', 'backdrop', 'logo']);
+});
+
+test('appearance changes compare every stored section and ignore song text and excluded sections', () => {
+  const original = { lyrics: defaultLyricStyle, title: defaultTitleCard,
+    backdrop: { backgroundPath: null, backgroundLoop: true }, logo: defaultVideoPresentation.logo,
+    openingAnimation: defaultVideoPresentation.openingAnimation, closingAnimation: defaultVideoPresentation.closingAnimation,
+    palette: { colors: ['#007bff'] } };
+  const nextSong = { ...original, lyrics: { ...original.lyrics, presetName: 'Different association' },
+    title: { ...original.title, title: 'New song', subtitle: 'Different artist' } };
+  assert.equal(appearanceChanged(original, nextSong), false);
+  assert.equal(appearanceChanged({ title: original.title }, { ...nextSong, palette: { colors: [] } }), false);
+  for (const edit of [
+    { lyrics: { ...original.lyrics, leadInCue: { enabled: false, minimumGap: 5 } } },
+    { title: { ...original.title, footer: 'Different footer' } },
+    { backdrop: { ...original.backdrop, backgroundLoop: false } },
+    { logo: { ...original.logo, marginX: -1 } },
+    { openingAnimation: { ...original.openingAnimation, speed: 1.5 } },
+    { closingAnimation: { ...original.closingAnimation, muted: false } },
+    { palette: { colors: [] } },
+  ]) assert.equal(appearanceChanged(original, { ...nextSong, ...edit }), true);
 });
 
 test('portable lyric presets embed the selected font by default and allow a fontless export', async t => {

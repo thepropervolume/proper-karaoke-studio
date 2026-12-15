@@ -1,4 +1,5 @@
 import type { LyricLine as CoreLyricLine, TimedWord } from '@thepropervolume/karaoke-core';
+import type { BrandPalette } from './brand-palette';
 import { layoutLyrics, portableLyricFontPath, singerLyricColors, type LyricStyle } from './lyric-style';
 import { lyricTextFields, lyricTimingTokens } from './lyric-timing-text';
 import type { WordTimingDrafts } from './manual-timing';
@@ -18,6 +19,7 @@ export type StudioProject = {
   durationSeconds: number; stems: Omit<StudioStem, 'file' | 'url'>[]; lyrics: LyricLine[]; importedCdg?: string | null;
   backgroundPath?: string | null; backgroundLoop?: boolean; lyricStyle?: LyricStyle;
   videoPresentation?: VideoPresentation;
+  brandPalette?: BrandPalette;
   wordTimingDrafts?: WordTimingDrafts;
   flaggedCueIds?: string[];
   singers?: StudioSinger[];

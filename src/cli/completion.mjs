@@ -8,9 +8,10 @@ const optionPattern = /--([a-z][a-z0-9-]*)(?:\s+<([^>]+)>)?/g;
 const pathType = /(?:^|-)(?:file|directory|dir|exe|executable)(?:$|[.-])|^(?:audio|image-or-video)(?:$|\.)|\.(?:json|tpvkit)$/;
 
 function parameter(syntax) {
-  const parts = syntax.replace(/\.{3}$/, '').split('|');
+  const commaSeparated = syntax.endsWith(',...');
+  const parts = syntax.replace(/,?\.{3}$/, '').split('|');
   if (parts.every(part => pathType.test(part))) return { file: true };
-  if (parts.length > 1) return { choices: parts };
+  if (parts.length > 1) return { choices: parts, commaSeparated };
   return {};
 }
 
@@ -30,7 +31,11 @@ function matching(choices, prefix) {
 
 function parameterCandidates(definition, prefix, attachedTo = '') {
   if (definition?.file) return [fileCandidate];
-  return matching(definition?.choices ?? [], prefix).map(choice => attachedTo + choice);
+  const separator = definition?.commaSeparated ? prefix.lastIndexOf(',') : -1;
+  const selected = prefix.slice(0, separator + 1);
+  const used = new Set(selected.split(','));
+  const choices = (definition?.choices ?? []).filter(choice => !used.has(choice));
+  return matching(choices, prefix.slice(separator + 1)).map(choice => attachedTo + selected + choice);
 }
 
 const lookupOption = (token, options) => token.startsWith('--')

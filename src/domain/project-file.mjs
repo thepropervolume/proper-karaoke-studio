@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
+import { normalizeBrandPalette } from './brand-palette.ts';
 import { normalizeLyricStyle } from './lyric-style.ts';
 import { normalizeFlaggedCueIds } from './alignment-review.ts';
 import { normalizeWordTimingDrafts } from './manual-timing.ts';
@@ -124,6 +125,7 @@ export function validateProject(input, projectPath) {
     backgroundLoop: value.backgroundLoop !== false,
     lyricStyle,
     videoPresentation,
+    ...(value.brandPalette == null ? {} : { brandPalette: normalizeBrandPalette(value.brandPalette) }),
     ...(singers.length ? { singers } : {}),
     ...(Object.keys(wordTimingDrafts).length ? { wordTimingDrafts } : {}),
     ...(flaggedCueIds.length ? { flaggedCueIds } : {}),

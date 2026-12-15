@@ -507,7 +507,8 @@ if (instanceLock) app.whenReady().then(() => {
     if (!preset) throw new Error('Choose a saved appearance preset.');
     const title = preset.name.replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '') || 'Appearance';
     const destination = await chooseSave(title + '.tpv-preset.json', 'KaraStudio Preset JSON', 'json');
-    const selection = input.kind === 'appearance' ? { sections: input.sections, fonts: input.fonts } : input.includeFont;
+    const selection = input.kind === 'appearance'
+      ? { sections: input.sections, fonts: input.fonts, includeMedia: input.includeMedia === true } : input.includeFont;
     return destination ? appearancePresets.export(input.kind, input.id, destination, selection) : null;
   });
   handleEditor('studio:list-lyric-fonts', () => fonts.list());
@@ -678,9 +679,11 @@ if (instanceLock) app.whenReady().then(() => {
     const abort = () => controller.abort();
     event.sender.once('destroyed', abort);
     try {
-      const { defaultStyle: { lyrics: lyricStyle, title: titleCard } } = await appearancePresets.list('appearance');
+      const { defaultStyle } = await appearancePresets.list('appearance');
+      const { backdrop, lyrics: lyricStyle, title: titleCard, logo, openingAnimation, closingAnimation, palette: brandPalette } = defaultStyle;
       const result = await importSong({ url: input.url, parentDirectory: songImportDirectory,
-        artist: input.artist, title: input.title, lyricStyle, videoPresentation: { titleCard }, ffmpegPath: preferences.get().ffmpegPath,
+        artist: input.artist, title: input.title, lyricStyle, videoPresentation: { titleCard, logo, openingAnimation, closingAnimation },
+        ...backdrop, brandPalette, ffmpegPath: preferences.get().ffmpegPath,
         signal: controller.signal, onProgress: message => {
           if (!controller.signal.aborted && isEditorFrame(event)) event.sender.send('studio:song-import-progress', { job, message });
         },

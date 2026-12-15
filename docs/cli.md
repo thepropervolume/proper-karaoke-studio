@@ -45,7 +45,7 @@ Video, lyric, CD+G, and kit exports use `Artist - Track Name` beside the project
 
 ### Produce a branded review package
 
-Create one branding JSON file that references the shared appearance preset, any additional presentation settings, and the backdrop. Paths are relative to this file. Include custom fonts when exporting the preset. Enable the title card in the preset and set the logo path in the presentation JSON. The presentation and optional style files override specific settings from the shared preset. Explicit `--appearance`, `--style`, `--presentation`, and `--backdrop` flags can override the corresponding branding paths for one run.
+Use `--appearance` by itself when the exported preset has the layout, fonts, cues, backdrop, title screen, logo, and animations you want. The preset points to its media relative to your home folder or the preset file. Include custom fonts when exporting it. For a set of recurring overrides, create a branding JSON file with paths relative to the branding file. Its optional presentation and style files override settings from the shared preset, and its optional backdrop overrides the preset's backdrop. Explicit `--appearance`, `--style`, `--presentation`, and `--backdrop` flags override the corresponding branding paths for one run. `--no-loop` turns off looping for the chosen backdrop.
 
 ```json
 {
@@ -334,7 +334,9 @@ Use `recovery restore <id> --output <project-file>` to make an editable copy. A 
     karastudio-cli presets inspect "Blue Stage.json"
     karastudio-cli presets import appearance "Blue Stage.json" --sections title
 
-The shared appearance preset includes lyric styling and title-screen styling with footer text. A song's custom title and subtitle stay with its project. Import and export include every available section and custom font by default. Set `--sections` to `lyrics`, `title`, or `lyrics,title` to choose sections. Use `--fonts` with the same values to choose custom fonts. On export, an omitted font is saved as a reference without its file. On import, an omitted font uses a fallback. `--no-font` omits all custom font files.
+The shared appearance preset can include lyric styling (song progress, lead-in and countdown included), backdrop and loop setting, title-screen styling with footer text, overlay logo, opening and closing animations, and brand colors. A song's custom title and subtitle stay with its project. Import and export include every available section and custom font by default. Use `--sections` with a comma-separated list of `lyrics`, `title`, `backdrop`, `logo`, `openingAnimation`, `closingAnimation`, and `palette`. Use `--fonts` with `lyrics`, `title`, or `lyrics,title` to choose which custom fonts to include. On export, an omitted font is saved as a reference without its file. On import, an omitted font uses a fallback. `--no-font` omits all custom font files.
+
+By default, presets use home-relative paths for files in your home folder, such as `~/Dropbox/Audio/Karaoke/Assets/Stage.mp4`. For other media, paths are relative to the preset. To copy the chosen media files, including videos, export with `presets export appearance "Blue Stage" --output "Blue Stage.json" --include-media`. Move the JSON and its companion media folder together. If a referenced file is unavailable, restore it or select only the sections you need.
 
 You can apply selected sections with `presets apply appearance ... --sections lyrics`. A project keeps its settings for sections outside the selection. `presets inspect` lists the available sections and font references in an appearance file. Older lyric-only and title-only preset files are accepted. The `lyrics` and `title` kinds remain available for scripts that use just one section.
 

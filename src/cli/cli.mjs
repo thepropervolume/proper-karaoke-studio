@@ -16,6 +16,7 @@ import songSource from '../main/song-source.cjs';
 import songImport from '../main/song-import.cjs';
 import mediaNames from '../main/media-filename.cjs';
 import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isCloudAlignmentEngine, isLocalAlignmentEngine } from '../domain/alignment-engines.ts';
+import { appearanceSections, appearanceFontSections } from '../domain/appearance-presets.ts';
 import { toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats.ts';
 import { toPortableKitProject } from '../domain/project.ts';
 import { addProjectStems, loadProject, projectCommand, projectFile, projectRevision, saveProject } from './project-commands.mjs';
@@ -50,8 +51,8 @@ const videoFlags = ' [--resolution <720p|1080p|4k>] [--quality <standard|high|ma
 const credentialFlags = ' [--credential-file <provider=path> ...] [--credential-stdin <provider>]';
 const audioSourceFlags = ' (--audio <file> | --url <url>) [--yt-dlp <exe>] [--ffmpeg <exe>]';
 const presetKind = ' <appearance|palette|lyrics|title>';
-const presetSections = ' [--sections <lyrics|title|lyrics,title>]';
-const presetTransfer = presetSections + ' [--fonts <lyrics|title|lyrics,title> | --no-font]';
+const presetSections = ' [--sections <' + appearanceSections.join('|') + ',...>]';
+const presetTransfer = presetSections + ' [--fonts <' + appearanceFontSections.join('|') + ',...> | --no-font]';
 
 const commands = {
   'project init': ' [--title <title>] [--artist <artist>] [--duration <seconds>] [--force]',
@@ -128,7 +129,7 @@ const commands = {
   'presets default': presetKind + ' [--preset <name-or-id> | --file <style.json> | --from-project | --reset]',
   'presets inspect': ' <file>',
   'presets import': presetKind + ' <file>' + presetTransfer,
-  'presets export': presetKind + ' <name-or-id> --output <file>' + presetTransfer + ' [--force]',
+  'presets export': presetKind + ' <name-or-id> --output <file>' + presetTransfer + ' [--include-media] [--force]',
   'recent list': '',
   'recent clear': '',
   'recovery list': '',
@@ -153,7 +154,7 @@ const commands = {
 };
 
 const booleanOptions = new Set(['help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'loop', 'clear', 'original', 'status',
-  'approve-cloud', 'flagged', 'reassign', 'update', 'no-font', 'from-project', 'reset', 'default', 'package', 'create',
+  'approve-cloud', 'flagged', 'reassign', 'update', 'no-font', 'include-media', 'from-project', 'reset', 'default', 'package', 'create',
   'project-only', 'require-lead', 'from-stdin']);
 const profileGroups = new Set(['fonts', 'presets', 'recent', 'recovery', 'shortcuts']);
 const standaloneCommands = new Set([
@@ -636,7 +637,6 @@ async function produceSong(args, settings) {
   const optional = name => options[name] === undefined ? undefined : requiredOption(options, name);
   const branding = await readSongBranding(optional('branding'));
   const backdrop = optional('backdrop') ?? branding.backdrop;
-  if (options['no-loop'] && !backdrop) usage('--no-loop requires a backdrop.');
   const backgroundPath = backdrop ? await operations.localFile(path.resolve(backdrop), operations.BACKGROUND_EXTENSIONS) : null;
   const ffmpegPath = options.ffmpeg || settings.ffmpegPath;
   const separate = inputStems ? null : await prepareSeparation(args, settings, true);
@@ -649,7 +649,7 @@ async function produceSong(args, settings) {
   return createSong({
     directory, title, artist, audio, lyricFile, timing, alignSource, backingVolume, videoOptions, ffmpegPath,
     inputStems, projectOnly: options['project-only'], requireLead: options['require-lead'],
-    backgroundPath, backgroundLoop: !options['no-loop'] && branding.backgroundLoop !== false,
+    backgroundPath, backgroundLoop: true,
     lyricLookup: { duration, source: optional('lyrics-source'), album: optional('album'), ktoolsHome: optional('ktools-home'),
       ktoolsPython: optional('lyrics-python'), formatting: settings.lyricFormat, resolveCredential: args.resolveCredential },
   }, {
@@ -658,8 +658,13 @@ async function produceSong(args, settings) {
       const styled = await applyProjectVisuals(project, {
         appearanceFile: optional('appearance') ?? branding.appearance,
         presentationFile: optional('presentation') ?? branding.presentation, styleFile: optional('style') ?? branding.style,
-        ffmpegPath, fontDirectory: path.join(path.dirname(settingsFile(options)), 'preset-fonts'),
+        includePresetBackdrop: !backgroundPath,
+        ffmpegPath, fontDirectory: path.join(desktopProfileDirectory(options), 'lyric-fonts'),
+        legacyFontDirectory: path.join(path.dirname(settingsFile(options)), 'preset-fonts'),
       });
+      if (options['no-loop'] && !styled.backgroundPath) usage('--no-loop requires a backdrop.');
+      const loopOverride = options['no-loop'] ? false : branding.backgroundLoop;
+      if (loopOverride !== undefined) styled.backgroundLoop = loopOverride;
       if (options.package) requirePackageTitle(styled);
       return styled;
     },

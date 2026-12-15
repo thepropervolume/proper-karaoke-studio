@@ -83,7 +83,7 @@ test('title and palette presets can be listed, updated, and assigned as defaults
   assert.equal((await call('presets', 'list', ['palette'])).presets.length, 1);
 });
 
-test('CLI transfers both appearance sections and applies a partial import without replacing song text', async t => {
+test('CLI transfers appearance sections and applies a partial import without replacing song text', async t => {
   const { directory, profile, project, call } = await fixture(t);
   const font = await call('fonts', 'import', [path.resolve('public', 'lyric-fonts', 'LiberationSans-Bold.ttf')]);
   const source = {
@@ -103,7 +103,8 @@ test('CLI transfers both appearance sections and applies a partial import withou
   const partial = path.join(directory, 'lyrics.json');
   await call('presets', 'export', ['appearance', preset.id], { output });
   assert.deepEqual(await call('presets', 'inspect', [output]), {
-    name: 'TPV Stage', sections: ['lyrics', 'title'], fonts: ['lyrics', 'title'],
+    name: 'TPV Stage', sections: ['lyrics', 'title', 'backdrop', 'logo', 'openingAnimation', 'closingAnimation', 'palette'],
+    fonts: ['lyrics', 'title'],
   });
   const portable = await readFile(output, 'utf8');
   assert.doesNotMatch(portable, /Original Card|Original Subtitle/);
@@ -133,11 +134,13 @@ test('CLI transfers both appearance sections and applies a partial import withou
   await call('presets', 'apply', ['appearance', imported.preset.id], { profile: other });
   const updated = await loadProject(project);
   assert.equal(updated.lyricStyle.letterSpacing, 9);
+  assert.equal(updated.lyricStyle.presetName, imported.preset.name);
   assert.equal(updated.videoPresentation.titleCard.title, 'This Song');
   assert.equal(updated.videoPresentation.titleCard.subtitle, 'This Artist');
   assert.equal(updated.videoPresentation.titleCard.footer, 'The Proper Volume');
   await assert.rejects(call('presets', 'apply', ['appearance', imported.preset.id], { profile: other, sections: 'lyrics' }),
     { exitCode: 2 });
+  await assert.rejects(call('presets', 'import', ['appearance', output], { profile: other, fonts: 'backdrop' }), { exitCode: 2 });
 });
 
 test('recent, recovery, and shortcut commands preserve the desktop session data', async t => {

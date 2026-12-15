@@ -119,7 +119,7 @@ declare global {
       library: AppearanceLibrary<'appearance'>; preset: AppearancePreset<'appearance'>; fontMissing: boolean;
     }>;
     cancelAppearancePresetImport(): Promise<void>;
-    exportAppearancePreset(input: ({ kind: 'appearance'; id: string } & AppearanceTransferSelection)
+    exportAppearancePreset(input: ({ kind: 'appearance'; id: string; includeMedia?: boolean } & AppearanceTransferSelection)
       | { kind: Exclude<AppearanceKind, 'appearance'>; id: string; includeFont: boolean }): Promise<string | null>;
     addLyricFont(): Promise<CustomLyricFont | null>;
     registerLyricFont(filePath: string): Promise<CustomLyricFont & { url: string }>;
