@@ -62,7 +62,8 @@ function createStudioMenu(window, icon, recentProjects) {
       { role: mac ? 'close' : 'quit' },
     ] },
     { label: 'Edit', submenu: [
-      { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+      action('undo-project', 'Undo Project Edit'), action('redo-project', 'Redo Project Edit'), { type: 'separator' },
+      { role: 'undo', label: 'Undo Text Edit' }, { role: 'redo', label: 'Redo Text Edit' }, { type: 'separator' },
       { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
       { type: 'separator' },
       action('preferences', 'Preferences…'),
@@ -122,7 +123,10 @@ function createStudioMenu(window, icon, recentProjects) {
     const editing = state.editing === true;
     const stems = editing && state.stems === true, lyrics = editing && state.lyrics === true, cdg = editing && state.cdg === true;
     enable(['open', 'open-recent', 'save-as', 'import-url'], editing && state.projectSwitch !== false);
-    enable(['save', 'preferences', 'appearance', 'theme-day', 'theme-night', 'accent-blue', 'accent-pink', 'accent-purple'], editing);
+    enable(['save'], editing && state.save === true);
+    enable(['undo-project'], editing && state.undo === true);
+    enable(['redo-project'], editing && state.redo === true);
+    enable(['preferences', 'appearance', 'theme-day', 'theme-night', 'accent-blue', 'accent-pink', 'accent-purple'], editing);
     enable(['keybindings', 'check-for-updates'], state.help === true);
     enable(['export'], stems || lyrics || cdg);
     enable(['export-mp4', 'export-kit'], stems);

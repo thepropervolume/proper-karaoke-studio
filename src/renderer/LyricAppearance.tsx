@@ -5,6 +5,8 @@ import { HelpTip } from './HelpTip';
 import { AppearancePresetControls } from './AppearancePresetControls';
 import { PreferenceField, preferenceError } from './PreferencesDialog';
 import { VisualSettingsPanel } from './VisualSettingsPanel';
+import { AppearanceDisclosure } from './AppearanceDisclosure';
+import type { LyricAppearanceSection } from './appearance-sections';
 
 const palette = [
   ['textColor', 'Lyric Text', 'Color of lyrics before the singer reaches them.'],
@@ -65,9 +67,7 @@ const barColors = [
 function BarControls<Style extends LyricBarStyle>({ title, description, value, defaults, change, children, swatches }: {
   title: string; description: string; value: Style; defaults: Style; change(next: Style): void; children?: ReactNode; swatches: string;
 }) {
-  return <details className="settings-group">
-    <summary>{title}</summary>
-    <div className="bar-settings">
+  return <div className="bar-settings">
       <div className="row"><label className="row lyric-caps">
         <input type="checkbox" checked={value.enabled} onChange={event => change({ ...value, enabled: event.target.checked })} />Show {title}
       </label><HelpTip label={title}>{description}</HelpTip>
@@ -82,15 +82,16 @@ function BarControls<Style extends LyricBarStyle>({ title, description, value, d
         <ColorControl key={key} label={title + ' ' + label} hint={hint} value={value[key]} swatches={swatches}
           change={color => change({ ...value, [key]: color })} reset={() => change({ ...value, [key]: defaults[key] })} />
       ))}</div>
-    </div>
-  </details>;
+  </div>;
 }
 
-export function LyricAppearance({ value, change, close, save, backdrop, loop, changeLoop, chooseBackdrop, clearBackdrop, busy, presets, showHighlight = true }: {
+export function LyricAppearance({ value, change, close, save, backdrop, loop, changeLoop, chooseBackdrop, clearBackdrop, busy, presets,
+  section, changeSection, navigation, dirty, showHighlight = true }: {
   value: LyricStyle; change(next: LyricStyle): void; close(): void; save(): void;
   backdrop?: { path: string; url?: string; motion?: boolean };
   loop: boolean; changeLoop(value: boolean): void; chooseBackdrop(): void; clearBackdrop(): void; busy: boolean;
-  presets: ReactNode; showHighlight?: boolean;
+  presets: ReactNode; navigation?: ReactNode; dirty?: boolean; showHighlight?: boolean;
+  section: LyricAppearanceSection | null; changeSection(section: LyricAppearanceSection | null): void;
 }) {
   const [fonts, setFonts] = useState<CustomLyricFont[]>([]);
   const [fontBusy, setFontBusy] = useState(false);
@@ -111,9 +112,13 @@ export function LyricAppearance({ value, change, close, save, backdrop, loop, ch
     } catch (cause) { setError(preferenceError(cause)); }
     finally { setFontBusy(false); }
   }
-  return <VisualSettingsPanel title="Lyric Appearance" busy={busy || fontBusy} onSave={save} onCancel={close}>
+  const disclosure = { section, changeSection };
+  const backdropName = backdrop?.path.split(/[\\/]/).at(-1);
+  return <VisualSettingsPanel title="Lyric Appearance" busy={busy || fontBusy} dirty={dirty} onSave={save} onCancel={close} navigation={navigation}>
       <datalist id={swatches}>{[...new Set(brandPalette.colors)].map(color => <option key={color} value={color} />)}</datalist>
       {presets}
+      <div className="appearance-accordion">
+      <AppearanceDisclosure {...disclosure} value="lyricStyle">
       <div className="preferences-fields">
         <PreferenceField label="Font" hint="The selected font is used in both the singer preview and video exports." reset={() => change({ ...value, font: defaultLyricStyle.font })}>
           {id => <div className="row font-select"><select id={id} value={selected} onChange={event => {
@@ -148,24 +153,30 @@ export function LyricAppearance({ value, change, close, save, backdrop, loop, ch
         {palette.filter(([key]) => showHighlight || key !== 'highlightColor').map(([key, label, hint]) => <ColorControl key={key} label={label} hint={hint} value={value[key]} swatches={swatches} alpha={key !== 'backgroundColor'}
           change={color => change({ ...value, [key]: color })} reset={() => change({ ...value, [key]: defaultLyricStyle[key] })} />)}
       </div>
-      <div className="settings-group">
-        <div className="row spaced"><div className="row"><h3>Backdrop</h3><HelpTip label="Backdrop">Use a still image, animated GIF, or muted MP4 behind the lyrics.</HelpTip></div>
-          <div className="toolbar"><button type="button" disabled={busy} onClick={chooseBackdrop}>{backdrop ? 'Change Backdrop…' : 'Choose Backdrop…'}</button>
-            {backdrop && <button type="button" disabled={busy} onClick={clearBackdrop}>Remove</button>}</div></div>
+      </AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="backdrop">
+        <div className="toolbar">
+          <button type="button" disabled={busy} onClick={chooseBackdrop}
+            data-tip={backdropName ? 'Replace ' + backdropName + ' with another image or video.' : 'Choose a video or a still image to show behind the lyrics.'}>
+            {backdrop ? 'Change Backdrop…' : 'Choose Backdrop…'}</button>
+          {backdrop && <button type="button" disabled={busy} onClick={clearBackdrop}
+            data-tip={'Remove ' + backdropName + ' and show the project’s background color.'}>Remove</button>}
+        </div>
         {backdrop && <div className="row backdrop-selection">
           {backdrop.url && (backdrop.motion
             ? <video className="backdrop-thumbnail" src={backdrop.url} muted playsInline preload="metadata" aria-hidden="true" />
             : <img className="backdrop-thumbnail" src={backdrop.url} alt="" />)}
-          <div><div className="muted" title={backdrop.path}>{backdrop.path.split(/[\\/]/).at(-1)}</div>
+          <div><div className="muted" data-tip={backdropName}>{backdropName}</div>
             {backdrop.motion && <label className="row lyric-caps"><input type="checkbox" checked={loop} disabled={busy}
               onChange={event => changeLoop(event.target.checked)} />Loop</label>}
           </div>
         </div>}
-      </div>
+      </AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="progress">
       <BarControls title="Song Progress Bar" description="Fill from left to right as the song plays." value={value.progressBar}
         defaults={defaultLyricStyle.progressBar} change={progressBar => change({ ...value, progressBar })} swatches={swatches} />
-      <details className="settings-group">
-        <summary>Lead-In Cue</summary>
+      </AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="leadIn">
         <div className="bar-settings">
           <div className="row">
             <label className="row lyric-caps"><input type="checkbox" checked={value.leadInCue.enabled}
@@ -177,15 +188,16 @@ export function LyricAppearance({ value, change, close, save, backdrop, loop, ch
             value={value.leadInCue.minimumGap} change={minimumGap => change({ ...value, leadInCue: { ...value.leadInCue, minimumGap } })}
             reset={() => change({ ...value, leadInCue: { ...value.leadInCue, minimumGap: defaultLyricStyle.leadInCue.minimumGap } })} />
         </div>
-      </details>
+      </AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="countdown">
       <BarControls title="Countdown Bar" description="Fill during long breaks and clear before the next lyrics fade in." value={value.countdownBar}
         defaults={defaultLyricStyle.countdownBar} change={countdownBar => change({ ...value, countdownBar })} swatches={swatches}>
         <NumberControl label="Minimum Break (seconds)" hint="The shortest gap that can show a countdown." min={2} max={120} step={.5}
           value={value.countdownBar.minimumBreak} change={minimumBreak => change({ ...value, countdownBar: { ...value.countdownBar, minimumBreak } })}
           reset={() => change({ ...value, countdownBar: { ...value.countdownBar, minimumBreak: defaultLyricStyle.countdownBar.minimumBreak } })} />
       </BarControls>
-      <details className="settings-group">
-        <summary>Brand Color Palette</summary>
+      </AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="brandPalette">
         <div className="stack bar-settings">
           <AppearancePresetControls kind="palette" value={brandPalette} onChange={setBrandPalette} restoreStyle={setBrandPalette} />
           <div className="preferences-fields">{brandPalette.colors.map((color, index) => (
@@ -199,7 +211,8 @@ export function LyricAppearance({ value, change, close, save, backdrop, loop, ch
           <button type="button" disabled={brandPalette.colors.length >= maxBrandColors}
             onClick={() => setBrandPalette(current => ({ colors: [...current.colors, '#ffffff'] }))}>Add Color</button>
         </div>
-      </details>
+      </AppearanceDisclosure>
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row preference-actions"><button type="button" onClick={() => change({ ...defaultLyricStyle })}>Reset to Factory Defaults</button></div>
   </VisualSettingsPanel>;

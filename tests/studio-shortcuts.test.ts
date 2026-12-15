@@ -39,6 +39,10 @@ test('keeps text editing, focused controls, IME, and shortcut recording intact',
   const button = { closest: (selector: string) => selector.startsWith('button') ? {} : null } as Element;
   const recorder = { closest: () => ({}) } as Element;
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { ctrlKey: true, target: field }), true), null);
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { ctrlKey: true, target: field }), false), null);
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { ctrlKey: true }), false), 'undo-project');
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { metaKey: true, shiftKey: true }), false), 'redo-project');
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyY', { ctrlKey: true }), false), 'redo-project');
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { ctrlKey: true }), true), 'undo-timing');
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('ArrowLeft', { target: field }), false), null);
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('Enter', { target: button }), true), null);
@@ -60,7 +64,7 @@ test('upgrades the old factory tap binding and preserves an explicitly assigned 
   const directory = await mkdtemp(join(tmpdir(), 'studio-keybindings-migration-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, 'keybindings.json');
-  const { 'split-line': _splitLine, ...legacyDefaults } = DEFAULT_STUDIO_SHORTCUTS;
+  const { 'split-line': _splitLine, 'undo-project': _undoProject, 'redo-project': _redoProject, ...legacyDefaults } = DEFAULT_STUDIO_SHORTCUTS;
   const previousDefaults = { ...legacyDefaults, 'tap-timing': ['Space'] };
   await writeFile(file, JSON.stringify(previousDefaults, null, 2) + '\n', 'utf8');
   const shortcuts = createStudioShortcuts(file);

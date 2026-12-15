@@ -1,6 +1,7 @@
 {
   "name": "proper-karaoke-studio",
-  "version": "0.26.5",
+  "version": "0.26.6",
+  "desktopName": "proper-karaoke-studio.desktop",
   "private": true,
   "license": "MPL-2.0",
   "type": "module",
@@ -110,6 +111,10 @@
     "linux": {
       "icon": "assets/branding/linux",
       "category": "AudioVideo",
+      "syncDesktopName": true,
+      "extraResources": [
+        { "from": "assets/branding/linux/256x256.png", "to": "branding/linux-window.png" }
+      ],
       "desktop": {
         "entry": {
           "Keywords": "KaraStudio;TPV;Proper;Proper Volume;The Proper Volume;Karaoke;Karaoke App;Studio;Builder Studio;Karaoke Studio;Lyrics;Synchronize;LRC;CDG;SRT;"
