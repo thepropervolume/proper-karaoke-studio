@@ -1,14 +1,26 @@
 import { normalizeLyricStyle, type LyricStyle } from './lyric-style';
-import type { BrandPalette } from './brand-palette';
-import { normalizeTitleCard, type TitleCardStyle } from './video-presentation';
+import { normalizeBrandPalette, type BrandPalette } from './brand-palette';
+import { normalizeTitleCard, normalizeVideoPresentation, type TitleCardStyle, type VideoAnimation, type VideoLogo } from './video-presentation';
 
-export type AppearanceBundle = { lyrics?: LyricStyle; title?: Omit<TitleCardStyle, 'title' | 'subtitle'> };
-export type AppearanceSection = keyof AppearanceBundle;
-export type AppearanceTransferSelection = { sections?: AppearanceSection[]; fonts?: AppearanceSection[] };
+export const appearanceFontSections = ['lyrics', 'title'] as const;
+export const appearanceSections = [...appearanceFontSections, 'backdrop', 'logo', 'openingAnimation', 'closingAnimation', 'palette'] as const;
+export type AppearanceSection = typeof appearanceSections[number];
+export type AppearanceFontSection = typeof appearanceFontSections[number];
+export type AppearanceBackdrop = { backgroundPath: string | null; backgroundLoop: boolean };
+export type AppearanceBundle = {
+  lyrics?: LyricStyle;
+  title?: Omit<TitleCardStyle, 'title' | 'subtitle'>;
+  backdrop?: AppearanceBackdrop;
+  logo?: VideoLogo;
+  openingAnimation?: VideoAnimation;
+  closingAnimation?: VideoAnimation;
+  palette?: BrandPalette;
+};
+export type AppearanceTransferSelection = { sections?: AppearanceSection[]; fonts?: AppearanceFontSection[]; includeMedia?: boolean };
 export type AppearanceImportReview = {
   name: string;
   sections: AppearanceSection[];
-  fonts: AppearanceSection[];
+  fonts: AppearanceFontSection[];
   revision: string;
 };
 export type AppearanceStyles = {
@@ -28,14 +40,18 @@ export type AppearanceLibrary<K extends AppearanceKind> = {
   presets: AppearancePreset<K>[];
 };
 
-/** Ignore the project association when comparing a named preset with editor settings. */
+function normalizedSections(value: AppearanceBundle): Required<AppearanceBundle> {
+  const { presetName: _name, ...lyrics } = normalizeLyricStyle(value.lyrics);
+  const { title: _song, subtitle: _artist, ...title } = normalizeTitleCard(value.title);
+  const { logo, openingAnimation, closingAnimation } = normalizeVideoPresentation(value);
+  const backdrop = { backgroundPath: value.backdrop?.backgroundPath ?? null, backgroundLoop: value.backdrop?.backgroundLoop !== false };
+  return { lyrics, title, backdrop, logo, openingAnimation, closingAnimation, palette: normalizeBrandPalette(value.palette) };
+}
+
+/** Compare saved sections while keeping song metadata and the preset association out of the comparison. */
 export function appearanceChanged(saved: AppearanceBundle, current: AppearanceBundle): boolean {
-  const lyrics = (style: AppearanceBundle['lyrics']) => {
-    const { presetName: _name, ...visuals } = normalizeLyricStyle(style);
-    return visuals;
-  };
-  return Boolean(
-    saved.lyrics && JSON.stringify(lyrics(saved.lyrics)) !== JSON.stringify(lyrics(current.lyrics)) ||
-    saved.title && JSON.stringify(normalizeTitleCard(saved.title)) !== JSON.stringify(normalizeTitleCard(current.title))
-  );
+  const before = normalizedSections(saved);
+  const after = normalizedSections(current);
+  return appearanceSections.some(section => saved[section] !== undefined
+    && JSON.stringify(before[section]) !== JSON.stringify(after[section]));
 }

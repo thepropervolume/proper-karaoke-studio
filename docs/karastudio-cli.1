@@ -69,7 +69,8 @@ prepares the managed runtime. The first sync downloads the verified 587 MB
 model. Audio and lyric text are processed locally.
 .SH APPEARANCE PRESETS
 .B presets save appearance
-saves lyric and title-screen styling together from the current project.
+saves lyric styling and cue bars, title screens, the backdrop, logo,
+opening and closing animations, and brand colors from the current project.
 The footer is shared. Title and subtitle text stay with the project.
 .B presets apply appearance
 applies a saved preset to the project.
@@ -81,15 +82,20 @@ lists the sections and font references in an exported preset.
 .BR "presets import appearance" " and " "presets export appearance"
 select all available sections and fonts by default.
 .B --sections
-chooses lyrics, title, or lyrics,title.
+accepts a comma-separated list of lyrics, title, backdrop, logo,
+openingAnimation, closingAnimation, and palette.
 .B --fonts
-chooses custom fonts for those same sections.
+chooses custom fonts for lyrics and title.
 .B --no-font
 omits embedded font files on export and uses fallback fonts on import.
+.B --include-media
+copies the selected media beside an exported appearance or title preset.
 .PP
 Use
 .B song create --appearance
-with the exported JSON to style a new karaoke project.
+with the exported JSON to style a new karaoke project. Media paths are
+relative to your home or the exported preset. An explicit backdrop overrides the preset's
+backdrop.
 .SH PROVIDER CREDENTIALS
 Both KaraStudio and the CLI use the key saved in KaraStudio first, then a valid one-line credential file, then environment variables.
 Empty or malformed files are skipped.

@@ -1,5 +1,6 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import { stripVTControlCharacters } from 'node:util';
+import { appearanceSections } from '../domain/appearance-presets.ts';
 import credentialsStore from '../main/provider-credentials.cjs';
 
 const commandsByGroup = {
@@ -155,17 +156,20 @@ function usage(commandName, command, syntax, standaloneCommands) {
 }
 
 function presetHelp(target) {
+  const sectionNote = 'Use --sections with a comma-separated list: ' + appearanceSections.join(', ') + '.';
   if (target === 'presets' || target === 'presets apply' || target === 'presets save') {
-    return ['', 'Appearance presets share lyric styling and title-screen styling, including the footer.',
+    return ['', 'Appearance presets share lyric styling, backdrop, title-screen styling, logo, animations, and palette.',
       'Title and subtitle text stay with the project. Legacy lyrics and title kinds select one section.',
+      ...(target === 'presets apply' ? [sectionNote] : []),
       ...(target === 'presets save' ? ['For appearance, --file reads a preset exported by KaraStudio.'] : [])];
   }
   if (target === 'presets import' || target === 'presets export') {
     const fontNote = target === 'presets export'
       ? 'Use --no-font to keep verified font references and omit embedded files.'
       : 'Use --no-font to use bundled fonts for the imported appearance sections.';
-    return ['', 'Appearance preset transfers include all available sections and custom fonts by default.',
-      'With the appearance kind, use --sections and --fonts to choose lyrics, title, or lyrics,title.', fontNote];
+    return ['', 'Appearance preset transfers include all available sections and custom fonts by default.', sectionNote,
+      'Use --fonts to choose lyrics or title fonts. Media references are relative to your home or the preset.', fontNote,
+      ...(target === 'presets export' ? ['Use --include-media to copy media beside an appearance or title preset.'] : [])];
   }
   return [];
 }
@@ -202,7 +206,8 @@ export function commandHelp({ commandName, productName, version, commands, stand
       'Use --output-dir to name the new song folder yourself.');
     if (target === 'song create') tools.push('', 'Use --project-only to save a review-ready .psj without exporting.',
       'Use --audio with --instrumental and --lead-vocal to reuse prepared stems.',
-      'Use --require-lead to prevent AI Sync from falling back to the original mix.');
+      'Use --require-lead to prevent AI Sync from falling back to the original mix.',
+      'Use --appearance to apply a preset. --backdrop overrides its main media, and --no-loop turns off looping.');
     return [commandsByGroup[target.split(' ')[0]], '', 'Usage:', '  ' + usage(commandName, target, commands[target], standaloneCommands),
       '', ...globals, ...project, ...output, ...tools, ...presetHelp(target), ...credentialHelp(target), '', 'Example:', '  ' + commandName + ' ' + (examples[target] ?? target)].join('\n');
   }

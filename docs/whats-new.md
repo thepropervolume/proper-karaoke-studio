@@ -1,5 +1,11 @@
 # What’s New in KaraStudio
 
+## 0.27.1
+
+- Save lyric and video presentation together in one appearance preset. It carries song progress and cue settings, brand colors, backdrops, title footer, logo, and animations. The song supplies its own title and subtitle.
+- Choose which sections and fonts to transfer. Appearance presets link to media by default using home-relative or preset-relative paths. Turn on **Copy linked media beside the preset** to transfer the media with it.
+- Apply the same preset to a review project with `karastudio-cli song create --appearance`. Use `presets export appearance --include-media` to copy its linked media during export.
+
 ## 0.27.0
 
 - Export using Artist - Track Name by default in the editor and CLI.

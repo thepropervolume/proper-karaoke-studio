@@ -46,9 +46,11 @@ Use **Help → Check for Updates** to check immediately. Choose and save the sta
 
 **Help → About** shows your installed version. **Help → What’s New** opens the bundled release notes. [What’s New](whats-new.md)
 
-**Lyric Appearance** and **Video Presentation** share one preset list. **Save New**, **Update Selected**, and **Save as Default** capture lyric styling and title-screen styling together. **Use Default** applies the saved default to the project you are editing. New projects start with that default. Presets can carry footer text. The main title and subtitle text come from the project.
+**Lyric Appearance** and **Video Presentation** share one preset list. **Save New**, **Update Selected**, and **Save as Default** capture lyric styling, the song progress bar and cues, brand colors, the song backdrop, title screens, overlay logo, and animations. **Apply** loads every saved section into the current project. **Use Default** loads your saved default. The project supplies its own title and subtitle text, and the preset can supply footer text.
 
-Choose **Export** to select the sections and custom fonts to include in the JSON. Choose **Import** and open a JSON file to select what to bring in. Every available option starts selected. Applying a partial preset changes only the sections it contains. Existing lyric and title-screen preset files can still be imported. A title screen set to use the lyric font inherits the project's selected lyric font. Exported presets inherit the song backdrop in place of a custom title backdrop. Use a TPV kit to carry that media between computers.
+Choose **Export** or **Import** to select which sections and custom fonts to transfer. All available sections and fonts start selected. A partial or older preset leaves sections it does not contain as they were. To fill in those sections for future use, select the preset and choose **Update Selected** from a project that contains the settings and media you want.
+
+Media links within your home directory use paths such as `~/Dropbox/Audio/Karaoke/Assets/Backdrop.mp4`. KaraStudio resolves those links from your home on Windows, macOS, and Linux. Other media links use paths relative to the exported JSON file. Turn on **Copy linked media beside the preset** to make a transferable set of the selected media, then keep the JSON and its companion folder together.
 
 Drag the divider beside the inspector to resize it. When focused, the divider also accepts the Left and Right arrows. Double-click to restore the default width. Set the app's Day or Night theme and blue, pink, or purple accent from **View** or the toolbar palette. KaraStudio remembers the selected app appearance and inspector width on this computer.
 

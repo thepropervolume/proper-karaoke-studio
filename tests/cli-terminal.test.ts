@@ -1,11 +1,12 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { after, test } from 'node:test';
 import { buildSync } from 'esbuild';
+import { loadProject, saveProject } from '../src/domain/project-file.mjs';
 
 const work = mkdtempSync(join(tmpdir(), 'karastudio-cli-'));
 const cli = join(work, 'cli.cjs');
@@ -74,6 +75,119 @@ test('an export without an explicit destination uses artist and title beside the
   assert.equal(JSON.parse(exported.stdout).output, output);
   assert.match(readFileSync(output, 'utf8'), /Follow the lights/);
   assert.match(run('export', 'lyrics', 'lrc', ...args).stderr, /Output already exists/);
+});
+
+test('song create uses every appearance section and accepts an explicit backdrop override', {
+  skip: spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status !== 0, timeout: 45_000,
+}, async () => {
+  const folder = join(work, 'branded-workflow');
+  const assets = join(folder, 'assets');
+  const presets = join(folder, 'presets');
+  mkdirSync(assets, { recursive: true });
+  mkdirSync(presets);
+  const makeMedia = (...args: string[]) => {
+    const result = spawnSync('ffmpeg', ['-v', 'error', ...args], { windowsHide: true, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  const audio = join(assets, 'source.wav');
+  const instrumental = join(assets, 'instrumental.wav');
+  const backdrop = join(assets, 'Singer Stage.mp4');
+  const titleBackground = join(assets, 'Title Stage.mp4');
+  const opening = join(assets, 'Opening.mp4');
+  const closing = join(assets, 'Closing.mp4');
+  const logo = join(assets, 'Brand.svg');
+  makeMedia('-f', 'lavfi', '-i', 'sine=duration=6', audio);
+  makeMedia('-f', 'lavfi', '-i', 'color=c=purple:s=160x90:r=6:d=1', '-pix_fmt', 'yuv420p', backdrop);
+  copyFileSync(audio, instrumental);
+  for (const target of [titleBackground, opening, closing]) copyFileSync(backdrop, target);
+  writeFileSync(logo, '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="44"><rect width="80" height="44" fill="#601ce9"/></svg>');
+
+  const profile = join(folder, 'profile');
+  const source = join(folder, 'Template.json.psj');
+  const presetFile = join(presets, 'Stage.json');
+  const lrc = join(folder, 'lyrics.lrc');
+  const invoke = (...args: string[]) => {
+    const result = run(...args, '--profile', profile, '--json');
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  writeFileSync(lrc, '[00:01.00]First line\n[00:04.00]Second line\n');
+  invoke('project', 'init', '--project', source, '--title', 'Template title', '--duration', '6');
+  const brandPalette = { colors: ['#601ce9', '#d5167a'] };
+  await saveProject(source, { ...await loadProject(source), brandPalette });
+  invoke('project', 'backdrop', backdrop, '--no-loop', '--project', source);
+  const style = join(folder, 'lyrics-style.json');
+  writeFileSync(style, JSON.stringify({
+    font: 'mono', linesPerScreen: 6, progressBar: { enabled: true, y: 17, opacity: .5 },
+    leadInCue: { enabled: false, minimumGap: 8 }, countdownBar: { enabled: true, minimumBreak: 9 },
+  }));
+  const presentation = join(folder, 'presentation.json');
+  writeFileSync(presentation, JSON.stringify({
+    titleCard: { enabled: true, title: 'Private template title', subtitle: 'Private template artist',
+      footer: 'The Proper Volume', backgroundPath: titleBackground, backgroundLoop: false },
+    logo: { path: logo, marginX: -2, width: 31 }, openingAnimation: { path: opening, speed: 1.5 },
+    closingAnimation: { path: closing, exit: 'slide-right' },
+  }));
+  invoke('project', 'style', '--file', style, '--project', source);
+  invoke('project', 'presentation', '--file', presentation, '--project', source);
+  const savedPreset = invoke('presets', 'save', 'appearance', 'Branded Stage', '--project', source);
+  invoke('presets', 'export', 'appearance', savedPreset.preset.id, '--output', presetFile);
+  const portable = readFileSync(presetFile, 'utf8');
+  assert.doesNotMatch(portable, /Private template (?:title|artist)/);
+  const reference = JSON.parse(portable).style.backdrop.backgroundPath;
+  assert.equal(isAbsolute(reference), false);
+  assert.equal(reference.startsWith('~/') ? resolve(homedir(), reference.slice(2)) : resolve(presets, reference), backdrop);
+
+  const create = (destination: string, ...overrides: string[]) => invoke('song', 'create', '--project-only',
+    '--audio', audio, '--instrumental', instrumental, '--artist', 'New Artist', '--title', 'New Song',
+    '--lyrics', lrc, '--timing', 'keep', '--appearance', presetFile, '--output-dir', join(folder, destination), ...overrides);
+  const review = await loadProject(create('review').project);
+  assert.equal(review.backgroundPath, backdrop);
+  assert.equal(review.backgroundLoop, false);
+  assert.equal(review.title, 'New Song');
+  assert.equal(review.artist, 'New Artist');
+  assert.equal(review.lyricStyle.font, 'mono');
+  assert.equal(review.lyricStyle.linesPerScreen, 6);
+  assert.equal(review.lyricStyle.progressBar.enabled, true);
+  assert.equal(review.lyricStyle.progressBar.y, 17);
+  assert.equal(review.lyricStyle.progressBar.opacity, .5);
+  assert.deepEqual(review.lyricStyle.leadInCue, { enabled: false, minimumGap: 8 });
+  assert.equal(review.lyricStyle.countdownBar.enabled, true);
+  assert.equal(review.lyricStyle.countdownBar.minimumBreak, 9);
+  assert.equal(review.videoPresentation.titleCard.backgroundPath, titleBackground);
+  assert.equal(review.videoPresentation.titleCard.backgroundLoop, false);
+  assert.equal(review.videoPresentation.titleCard.title, '');
+  assert.equal(review.videoPresentation.titleCard.subtitle, '');
+  assert.equal(review.videoPresentation.titleCard.footer, 'The Proper Volume');
+  assert.equal(review.videoPresentation.logo.path, logo);
+  assert.equal(review.videoPresentation.logo.marginX, -2);
+  assert.equal(review.videoPresentation.openingAnimation.path, opening);
+  assert.equal(review.videoPresentation.openingAnimation.speed, 1.5);
+  assert.equal(review.videoPresentation.closingAnimation.path, closing);
+  assert.equal(review.videoPresentation.closingAnimation.exit, 'slide-right');
+  assert.deepEqual(review.brandPalette, brandPalette);
+
+  const packedPreset = join(presets, 'Stage with media.json');
+  invoke('presets', 'export', 'appearance', savedPreset.preset.id, '--output', packedPreset,
+    '--sections', 'title,backdrop', '--include-media');
+  const packedStyle = JSON.parse(readFileSync(packedPreset, 'utf8')).style;
+  assert.deepEqual(Object.keys(packedStyle), ['title', 'backdrop']);
+  const packedBackdrop = resolve(dirname(packedPreset), packedStyle.backdrop.backgroundPath);
+  const packedTitle = resolve(dirname(packedPreset), packedStyle.title.backgroundPath);
+  assert.notEqual(packedBackdrop, backdrop);
+  assert.notEqual(packedTitle, titleBackground);
+  assert.deepEqual(readFileSync(packedBackdrop), readFileSync(backdrop));
+  assert.deepEqual(readFileSync(packedTitle), readFileSync(titleBackground));
+
+  const override = join(assets, 'Replacement Stage.mp4');
+  renameSync(backdrop, override);
+  const overridden = await loadProject(create('alternate review', '--backdrop', override, '--no-loop').project);
+  assert.equal(overridden.backgroundPath, override);
+  assert.equal(overridden.backgroundLoop, false);
+  assert.deepEqual(overridden.videoPresentation, review.videoPresentation);
+  assert.deepEqual(overridden.lyricStyle, review.lyricStyle);
+  const { preset: imported } = invoke('presets', 'import', 'appearance', packedPreset);
+  assert.equal(imported.style.backdrop.backgroundPath, packedBackdrop);
 });
 
 test('completion prints scripts and installs one managed stanza in a disposable profile', () => {
@@ -198,6 +312,9 @@ test('appearance transfers expose section choices in CLI help and completion', (
   assert.match(result.stdout, /all available sections and custom fonts by default/);
   assert.equal(run('__complete', 'presets', 'save', '@cursor=app').stdout, 'appearance\n');
   assert.equal(run('__complete', 'presets', 'export', 'appearance', 'Stage', '--sections', '@cursor=t').stdout, 'title\n');
+  assert.equal(run('__complete', 'presets', 'export', 'appearance', 'Stage', '--sections', '@cursor=lyrics,b').stdout, 'lyrics,backdrop\n');
+  assert.equal(run('__complete', 'presets', 'export', 'appearance', 'Stage', '@cursor=--sections=title,ti').stdout, '');
+  assert.equal(run('__complete', 'presets', 'export', 'appearance', 'Stage', '@cursor=--incl').stdout, '--include-media\n');
   assert.equal(run('__complete', 'presets', 'inspect', '@cursor=').stdout, '@file\n');
   assert.equal(run('__complete', 'song', 'create', '--appearance', '@cursor=').stdout, '@file\n');
 });

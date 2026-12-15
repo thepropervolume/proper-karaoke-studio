@@ -160,7 +160,17 @@ async function preparePresentation(updated, patch, ffmpegPath) {
   }
 }
 
-async function filePatchFor(action, defaults, file, fontDirectory) {
+function presetFontLibrary(directory, legacyDirectory) {
+  const library = directory && fonts.createFontLibrary(resolve(directory));
+  const legacy = legacyDirectory && fonts.createFontLibrary(resolve(legacyDirectory));
+  if (!library || !legacy) return library ?? legacy;
+  return {
+    importBytes: library.importBytes,
+    findByHash: async (...args) => await library.findByHash(...args) ?? legacy.findByHash(...args),
+  };
+}
+
+async function filePatchFor(action, defaults, file, fontLibrary) {
   if (!file.trim()) throw new Error('Provide a path to the JSON visual settings file.');
   const source = resolve(file);
   let value;
@@ -168,41 +178,53 @@ async function filePatchFor(action, defaults, file, fontDirectory) {
   catch (error) { throw new Error(`Could not read visual settings from "${file}". ${error.message}`, { cause: error }); }
   if (value?.schema !== appearance.portableSchema) return validatePatch(defaults, value, action, dirname(source));
 
-  const fontLibrary = fontDirectory && fonts.createFontLibrary(resolve(fontDirectory));
   const preset = appearance.parsePortableAppearance(action === 'style' ? 'lyrics' : 'title', value);
-  const { style, fontMissing } = await appearance.materializePortableAppearance(preset, fontLibrary);
+  const { style, fontMissing } = await appearance.materializePortableAppearance(preset, fontLibrary, { source });
   if (fontMissing) throw new Error('The preset font is unavailable. Export the preset with Include Font, then try again.');
   return action === 'style' ? style : { titleCard: style };
 }
 
-export async function readAppearanceBundle(file, fontDirectory) {
+export async function readAppearanceBundle(file, fontDirectory, { includeBackdrop = true, legacyFontDirectory } = {}) {
   const source = resolve(file);
   const value = await appearance.readPortableAppearanceFile(source);
-  const library = fontDirectory && fonts.createFontLibrary(resolve(fontDirectory));
+  const library = presetFontLibrary(fontDirectory, legacyFontDirectory);
   const preset = appearance.parsePortableAppearance('appearance', value);
-  const { style, fontMissing } = await appearance.materializePortableAppearance(preset, library);
+  const sections = Object.keys(preset.parts).filter(section => includeBackdrop || section !== 'backdrop');
+  if (!sections.length) return {};
+  const { style, fontMissing } = await appearance.materializePortableAppearance(preset, library, { source, sections });
   if (fontMissing) throw new Error('The preset font is unavailable. Export the preset with its custom fonts, then try again.');
   return style;
 }
 
-export function applyAppearanceBundle(project, { lyrics, title }, presetName) {
+export function applyAppearanceBundle(project, {
+  lyrics, title, backdrop, logo, openingAnimation, closingAnimation, palette,
+}, presetName) {
   const updated = { ...project };
   if (lyrics) updated.lyricStyle = presetName ? { ...lyrics, presetName } : lyrics;
-  if (title) {
+  if (palette) updated.brandPalette = palette;
+  if (backdrop) {
+    updated.backgroundPath = backdrop.backgroundPath;
+    updated.backgroundLoop = backdrop.backgroundLoop;
+  }
+  if (title || logo || openingAnimation || closingAnimation) {
     const current = project.videoPresentation?.titleCard;
-    updated.videoPresentation = normalizeVideoPresentation({ ...project.videoPresentation,
-      titleCard: { ...title, title: current?.title, subtitle: current?.subtitle },
+    updated.videoPresentation = normalizeVideoPresentation({
+      ...project.videoPresentation,
+      ...(title && { titleCard: { ...title, title: current?.title, subtitle: current?.subtitle } }),
+      ...(logo && { logo }),
+      ...(openingAnimation && { openingAnimation }),
+      ...(closingAnimation && { closingAnimation }),
     });
   }
   return updated;
 }
 
-async function visualPatch(action, project, file, assignments = [], ffmpegPath = 'ffmpeg', fontDirectory) {
+async function visualPatch(action, project, file, assignments = [], ffmpegPath = 'ffmpeg', fontLibrary) {
   const { property, defaults, normalize } = visualSettings[action];
   const current = normalize(project[property]);
   if (file === undefined && !assignments.length) return current;
   const directPatch = await validatePatch(defaults, parseAssignments(action, assignments), action, process.cwd());
-  const filePatch = file === undefined ? {} : await filePatchFor(action, defaults, file, fontDirectory);
+  const filePatch = file === undefined ? {} : await filePatchFor(action, defaults, file, fontLibrary);
   const patch = mergePatch(filePatch, directPatch);
   const updated = mergePatch(current, patch);
   if (action === 'style') await resolveFont(updated, patch, 'style', 'customFont');
@@ -212,12 +234,17 @@ async function visualPatch(action, project, file, assignments = [], ffmpegPath =
   return normalized;
 }
 
-export async function applyProjectVisuals(project, { appearanceFile, presentationFile, styleFile, ffmpegPath, fontDirectory } = {}) {
+export async function applyProjectVisuals(project, {
+  appearanceFile, presentationFile, styleFile, ffmpegPath, fontDirectory, legacyFontDirectory, includePresetBackdrop,
+} = {}) {
   const styled = appearanceFile === undefined ? project :
-    applyAppearanceBundle(project, await readAppearanceBundle(appearanceFile, fontDirectory));
+    applyAppearanceBundle(project, await readAppearanceBundle(appearanceFile, fontDirectory, {
+      includeBackdrop: includePresetBackdrop, legacyFontDirectory,
+    }));
+  const fontLibrary = presetFontLibrary(fontDirectory, legacyFontDirectory);
   const [videoPresentation, lyricStyle] = await Promise.all([
-    visualPatch('presentation', styled, presentationFile, [], ffmpegPath, fontDirectory),
-    visualPatch('style', styled, styleFile, [], ffmpegPath, fontDirectory),
+    visualPatch('presentation', styled, presentationFile, [], ffmpegPath, fontLibrary),
+    visualPatch('style', styled, styleFile, [], ffmpegPath, fontLibrary),
   ]);
   return { ...styled, videoPresentation, lyricStyle };
 }
@@ -227,7 +254,7 @@ export async function projectVisuals(action, args, ffmpegPath, fontDirectory) {
   const projectPath = projectFile(args), project = await loadProject(projectPath);
   const { property } = visualSettings[action];
   const { file, set: settings = [] } = args.options;
-  const value = await visualPatch(action, project, file, settings, args.options.ffmpeg || ffmpegPath, fontDirectory);
+  const value = await visualPatch(action, project, file, settings, args.options.ffmpeg || ffmpegPath, presetFontLibrary(fontDirectory));
   if (file !== undefined || settings.length) {
     const saved = await saveProject(projectPath, { ...project, [property]: value }, { expectedRevision: projectRevision(project) });
     return { projectPath, [action]: saved[property] };

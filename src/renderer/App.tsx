@@ -20,9 +20,10 @@ import { chooseAlignmentStem, isIsolatedAlignmentStem } from '../domain/alignmen
 import { contiguousCueSelection, cueFromPlayhead, type LyricSyncSelection } from '../domain/lyric-sync-scope';
 import { alignmentEngines } from '../domain/alignment-engines';
 import { defaultLyricStyle, lyricFonts, normalizeLyricStyle, type LyricStyle } from '../domain/lyric-style';
+import { defaultBrandPalette, type BrandPalette } from '../domain/brand-palette';
 import type { AppearanceBundle } from '../domain/appearance-presets';
 import { activeSingerCount, getLyricSinger, getStudioSinger, normalizeSingers, singerSlots, type LyricSinger, type StudioSinger } from '../domain/singers';
-import { defaultTitleCard, normalizeTitleCard, normalizeVideoPresentation, type VideoPresentation } from '../domain/video-presentation';
+import { normalizeTitleCard, normalizeVideoPresentation, type VideoPresentation } from '../domain/video-presentation';
 import { defaultVideoExportOptions, maxLyricOffsetMs, normalizeVideoExportOptions, offsetExportLyrics,
   videoQualities, videoResolutions, type VideoExportOptions } from '../domain/video-export-options';
 import { DEFAULT_LYRIC_FORMAT_OPTIONS } from '../domain/lyric-format';
@@ -42,7 +43,7 @@ import { PreferencesDialog, preferenceError, type StudioPreferenceSection } from
 import { StudioUpdateNotice, useStudioUpdates } from './StudioUpdates';
 import { useStudioShortcuts } from './useStudioShortcuts';
 import { LyricAppearance } from './LyricAppearance';
-import { AppearancePresetControls } from './AppearancePresetControls';
+import { AppearancePresetControls, paletteMemoryKey } from './AppearancePresetControls';
 import { CueSingerSelect, SingersControl } from './SingersControl';
 import { appearanceKey, readAppearance, type Appearance } from './studio-appearance';
 import { paintStudioBars } from './lyric-bars';
@@ -80,8 +81,17 @@ type Workspace = typeof workspaces[number]['id'];
 type SongBackdrop = { url: string; path: string; motion: boolean };
 type VisualSettingsDraft = {
   panel: 'lyrics' | 'presentation'; style: LyricStyle; presentation: VideoPresentation;
-  backdrop: SongBackdrop | null; loop: boolean;
+  backdrop: SongBackdrop | null; loop: boolean; palette?: BrandPalette; session: symbol;
 };
+
+async function previewSongBackdrop(path?: string | null): Promise<SongBackdrop | null> {
+  if (!path) return null;
+  // Keep the link available for Locate Files when a local preview cannot load.
+  return window.studio.registerBackground(path)
+    .then(media => ({ path, ...media }))
+    .catch(() => ({ path, url: '', motion: false }));
+}
+
 const panelWidthKey = 'tpv-studio-inspector-width';
 
 function readInspectorWidth() {
@@ -206,7 +216,7 @@ export function App() {
   const [presentationSection, setPresentationSection] = useState<VideoPresentationSection | null>('title');
   const [projectLyricStyle, setLyricStyle] = useState(defaultLyricStyle);
   const lyricStyle = visualSettingsOpen ? visualDraft.style : projectLyricStyle;
-  const [freshLyricStyle, setFreshLyricStyle] = useState(defaultLyricStyle);
+  const [freshAppearance, setFreshAppearance] = useState<AppearanceBundle>({});
   const [draftOpen, setDraftOpen] = useState(true);
   const inspectorMaximum = inspectorMax(viewportWidth);
   const inspectorWidth = Math.min(inspectorMaximum, storedInspectorWidth);
@@ -275,16 +285,18 @@ export function App() {
   const [projectBackdropLoop, setBackgroundLoop] = useState(true);
   const background = visualSettingsOpen ? visualDraft.backdrop : projectBackdrop;
   const backgroundLoop = visualSettingsOpen ? visualDraft.loop : projectBackdropLoop;
-  const [freshTitle, setFreshTitle] = useState(defaultTitleCard);
+  const [projectPalette, setProjectPalette] = useState<BrandPalette>();
+  const [fallbackPalette, setFallbackPalette] = useState(defaultBrandPalette);
   const [projectPresentation, setVideoPresentation] = useState(() => normalizeVideoPresentation());
   const videoPresentation = visualSettingsOpen ? visualDraft.presentation : projectPresentation;
   const activeAppearanceSection = visualDraft?.panel === 'presentation' ? presentationSection : lyricAppearanceSection;
   const previewMode = visualSettingsOpen ? appearancePreviewMode(activeAppearanceSection) : undefined;
   const videoPreviewOwnsPlayback = previewMode === 'full';
   const visualChangesPending = visualSettingsOpen && (visualDraft.style !== projectLyricStyle
-    || visualDraft.presentation !== projectPresentation || visualDraft.backdrop !== projectBackdrop || visualDraft.loop !== projectBackdropLoop)
-    && JSON.stringify([visualDraft.style, visualDraft.presentation, visualDraft.backdrop?.path ?? null, visualDraft.loop]) !==
-      JSON.stringify([projectLyricStyle, projectPresentation, projectBackdrop?.path ?? null, projectBackdropLoop]);
+    || visualDraft.presentation !== projectPresentation || visualDraft.backdrop !== projectBackdrop
+    || visualDraft.loop !== projectBackdropLoop || visualDraft.palette !== projectPalette)
+    && JSON.stringify([visualDraft.style, visualDraft.presentation, visualDraft.backdrop?.path ?? null, visualDraft.loop, visualDraft.palette]) !==
+      JSON.stringify([projectLyricStyle, projectPresentation, projectBackdrop?.path ?? null, projectBackdropLoop, projectPalette]);
   const [videoExportOptions, setVideoExportOptions] = useState<Pick<VideoExportOptions, 'resolution' | 'quality'>>(defaultVideoExportOptions);
   const [lyricOffset, setLyricOffset] = useState('0');
   const exportOptions = () => normalizeVideoExportOptions({ ...videoExportOptions, lyricOffsetMs: Number(lyricOffset) });
@@ -497,10 +509,7 @@ export function App() {
     const media = await Promise.all(project.stems.map(async stem => ({
       ...stem, url: await window.studio.registerMedia(stem.path).catch(() => ''),
     })));
-    const backdropPath = project.backgroundPath;
-    const image = backdropPath ? await window.studio.registerBackground(backdropPath)
-      .then(media => ({ path: backdropPath, ...media }))
-      .catch(() => ({ path: backdropPath, url: '', motion: false })) : null;
+    const image = await previewSongBackdrop(project.backgroundPath);
     const source = project.importedCdg ?? null;
     const graphics = source ? await window.studio.readCdg(source).then(bytes => new CdgPlayer(bytes)).catch(() => null) : null;
     for (const url of projectBlobUrls.current) URL.revokeObjectURL(url);
@@ -536,6 +545,7 @@ export function App() {
     setDecodedCdg(graphics);
     setBackground(image);
     setBackgroundLoop(project.backgroundLoop !== false);
+    setProjectPalette(project.brandPalette);
     setVideoPresentation(normalizeVideoPresentation(project.videoPresentation));
     setProjectFilesOpen(false);
     setProjectFilesError('');
@@ -569,14 +579,22 @@ export function App() {
       }
       try {
         const { defaultStyle } = await window.studio.listAppearancePresets('appearance');
-        const style = normalizeLyricStyle(defaultStyle.lyrics), titleCard = normalizeTitleCard(defaultStyle.title);
-        setFreshLyricStyle(style);
-        setFreshTitle(titleCard);
+        setFreshAppearance(defaultStyle);
         if (!initial) {
-          setLyricStyle(style);
-          setVideoPresentation(current => ({ ...current, titleCard }));
+          const { lyrics, title: titleCard, logo, openingAnimation, closingAnimation, backdrop, palette } = defaultStyle;
+          const image = await previewSongBackdrop(backdrop?.backgroundPath);
+          setLyricStyle(normalizeLyricStyle(lyrics));
+          setVideoPresentation(normalizeVideoPresentation({ titleCard, logo, openingAnimation, closingAnimation }));
+          setBackground(image);
+          setBackgroundLoop(backdrop?.backgroundLoop !== false);
+          setProjectPalette(palette);
         }
       } catch (cause) { setError(preferenceError(cause)); }
+      try {
+        const palettes = await window.studio.listAppearancePresets('palette');
+        const remembered = palettes.presets.find(item => item.id === localStorage.getItem(paletteMemoryKey));
+        setFallbackPalette(remembered?.style ?? palettes.defaultStyle);
+      } catch { /* The bundled colors remain available. */ }
       try {
         const entries = await window.studio.startRecovery();
         setRecoveryEntries(entries);
@@ -1340,7 +1358,8 @@ export function App() {
     if (generation.current) player.current?.pause(generation.current);
     setPlaying(false);
     setVisualDraft(current => current ? { ...current, panel }
-      : { panel, style: projectLyricStyle, presentation: projectPresentation, backdrop: projectBackdrop, loop: projectBackdropLoop });
+      : { panel, style: projectLyricStyle, presentation: projectPresentation, backdrop: projectBackdrop,
+        loop: projectBackdropLoop, palette: projectPalette, session: Symbol() });
     setWorkspace('appearance');
   };
   const showLyricAppearance = () => openVisualDraft('lyrics');
@@ -1355,17 +1374,27 @@ export function App() {
     setVisualDraft(null);
     setWorkspace(next);
   };
-  // Both panes share a draft so importing or applying a preset previews both sections and cancels as one edit.
-  const applyAppearancePreset = (style: AppearanceBundle, presetName?: string) => {
+  // Both panes share a draft so the entire preset previews and cancels as one edit.
+  const applyAppearancePreset = async (style: AppearanceBundle, presetName?: string) => {
+    const session = visualDraft?.session;
+    if (!session) return;
+    const backdrop = style.backdrop;
+    const preview = backdrop?.backgroundPath === visualDraft.backdrop?.path
+      ? visualDraft.backdrop : backdrop ? await previewSongBackdrop(backdrop.backgroundPath) : undefined;
     setVisualDraft(current => {
-      if (!current) return current;
+      if (current?.session !== session) return current;
       const { title, subtitle } = current.presentation.titleCard;
       return {
         ...current,
         style: normalizeLyricStyle({ ...(style.lyrics ?? current.style), presetName }),
-        presentation: style.title
-          ? { ...current.presentation, titleCard: normalizeTitleCard({ ...style.title, title, subtitle }) }
-          : current.presentation,
+        presentation: normalizeVideoPresentation({
+          titleCard: style.title ? normalizeTitleCard({ ...style.title, title, subtitle }) : current.presentation.titleCard,
+          logo: style.logo ?? current.presentation.logo,
+          openingAnimation: style.openingAnimation ?? current.presentation.openingAnimation,
+          closingAnimation: style.closingAnimation ?? current.presentation.closingAnimation,
+        }),
+        ...(backdrop ? { backdrop: preview ?? null, loop: backdrop.backgroundLoop } : {}),
+        palette: style.palette ?? current.palette,
       };
     });
   };
@@ -1375,9 +1404,11 @@ export function App() {
     setVideoPresentation(visualDraft.presentation);
     setBackground(visualDraft.backdrop);
     setBackgroundLoop(visualDraft.loop);
+    setProjectPalette(visualDraft.palette);
   };
   const cancelVisualDraft = () => setVisualDraft(current => current && {
-    panel: current.panel, style: projectLyricStyle, presentation: projectPresentation, backdrop: projectBackdrop, loop: projectBackdropLoop,
+    panel: current.panel, style: projectLyricStyle, presentation: projectPresentation, backdrop: projectBackdrop,
+    loop: projectBackdropLoop, palette: projectPalette, session: Symbol(),
   });
 
   // Timing captures stay reversible until Finish Timing. Recovery keeps the original cues until then.
@@ -1394,23 +1425,31 @@ export function App() {
       )),
       importedCdg: cdgPath, backgroundPath: projectBackdrop?.path ?? null, backgroundLoop: projectBackdropLoop,
       lyricStyle: projectLyricStyle, videoPresentation: projectPresentation,
+      ...(projectPalette ? { brandPalette: projectPalette } : {}),
       ...(roster.length ? { singers: roster } : {}), ...(Object.keys(drafts).length ? { wordTimingDrafts: drafts } : {}),
       ...(flags.length ? { flaggedCueIds: flags } : {}),
     };
-  }, [title, artist, duration, stems, projectLines, cdgPath, projectBackdrop?.path, projectBackdropLoop, projectLyricStyle, projectPresentation, wordTimingDrafts, singers, flaggedCueIds]);
+  }, [title, artist, duration, stems, projectLines, cdgPath, projectBackdrop?.path, projectBackdropLoop, projectLyricStyle, projectPresentation, projectPalette, wordTimingDrafts, singers, flaggedCueIds]);
   const projectChanged = useMemo(() => openedProject ? openedProject.snapshot !== JSON.stringify(currentProject)
-    : Boolean(stems.length || lines.length || singers.length || projectBackdrop || cdgPath || title || artist || JSON.stringify(projectLyricStyle) !== JSON.stringify(freshLyricStyle)
-      || JSON.stringify(projectPresentation) !== JSON.stringify(normalizeVideoPresentation({ titleCard: freshTitle }))),
-  [openedProject, currentProject, stems.length, lines.length, singers.length, projectBackdrop, cdgPath, title, artist, projectLyricStyle, freshLyricStyle, projectPresentation, freshTitle]);
+    : Boolean(stems.length || lines.length || singers.length || cdgPath || title || artist
+      || JSON.stringify(projectLyricStyle) !== JSON.stringify(normalizeLyricStyle(freshAppearance.lyrics))
+      || JSON.stringify(projectPresentation) !== JSON.stringify(normalizeVideoPresentation({
+        ...freshAppearance, titleCard: freshAppearance.title,
+      }))
+      || (projectBackdrop?.path ?? null) !== (freshAppearance.backdrop?.backgroundPath ?? null)
+      || projectBackdropLoop !== (freshAppearance.backdrop?.backgroundLoop !== false)
+      || JSON.stringify(projectPalette ?? fallbackPalette) !== JSON.stringify(freshAppearance.palette ?? fallbackPalette)),
+  [openedProject, currentProject, stems.length, lines.length, singers.length, cdgPath, title, artist,
+    projectBackdrop?.path, projectBackdropLoop, projectLyricStyle, projectPresentation, projectPalette, freshAppearance, fallbackPalette]);
   const pendingLyrics = draftPending ? lyricsDraft : null;
   const historyFlags = useMemo(() => normalizeFlaggedCueIds([...flaggedCueIds], projectLines), [flaggedCueIds, projectLines]);
   const historyReview = useMemo(() => pruneAlignmentReview(projectLines, alignmentReview), [projectLines, alignmentReview]);
   const editSnapshot = useMemo(() => ({
     title, artist, stems, duration, lines: projectLines, singers, wordTimingDrafts, lyricsDraft, draftPending,
     cdgPath, decodedCdg, backdrop: projectBackdrop, loop: projectBackdropLoop, style: projectLyricStyle,
-    presentation: projectPresentation, flags: historyFlags, review: historyReview,
+    presentation: projectPresentation, palette: projectPalette, flags: historyFlags, review: historyReview,
   }), [title, artist, stems, duration, projectLines, singers, wordTimingDrafts, lyricsDraft, draftPending,
-    cdgPath, decodedCdg, projectBackdrop, projectBackdropLoop, projectLyricStyle, projectPresentation, historyFlags, historyReview]);
+    cdgPath, decodedCdg, projectBackdrop, projectBackdropLoop, projectLyricStyle, projectPresentation, projectPalette, historyFlags, historyReview]);
   const history = useProjectHistory(editSnapshot, snapshot => {
     setTitle(snapshot.title);
     setArtist(snapshot.artist);
@@ -1425,10 +1464,11 @@ export function App() {
     setBackgroundLoop(snapshot.loop);
     setLyricStyle(snapshot.style);
     setVideoPresentation(snapshot.presentation);
+    setProjectPalette(snapshot.palette);
     setFlaggedCueIds(new Set(snapshot.flags));
     setAlignmentReview(snapshot.review);
     setVisualDraft(current => current && {
-      panel: current.panel, style: snapshot.style, presentation: snapshot.presentation, backdrop: snapshot.backdrop, loop: snapshot.loop,
+      ...current, style: snapshot.style, presentation: snapshot.presentation, backdrop: snapshot.backdrop, loop: snapshot.loop, palette: snapshot.palette,
     });
     if (stemRef.current !== snapshot.stems) void loadStems(snapshot.stems, snapshot.duration, true);
     else setDuration(snapshot.duration);
@@ -1439,7 +1479,7 @@ export function App() {
       a.lines === b.lines && a.singers === b.singers && a.wordTimingDrafts === b.wordTimingDrafts &&
       a.lyricsDraft === b.lyricsDraft && a.draftPending === b.draftPending && a.cdgPath === b.cdgPath &&
       a.decodedCdg === b.decodedCdg && a.backdrop === b.backdrop && a.loop === b.loop && a.style === b.style &&
-      a.presentation === b.presentation && a.flags.length === b.flags.length && a.flags.every((id, i) => id === b.flags[i]) &&
+      a.presentation === b.presentation && a.palette === b.palette && a.flags.length === b.flags.length && a.flags.every((id, i) => id === b.flags[i]) &&
       a.review.size === b.review.size && [...a.review].every(([id, line]) => b.review.get(id) === line)
     ),
   });
@@ -1537,7 +1577,8 @@ export function App() {
       const presentation = normalizeVideoPresentation(saved.project.videoPresentation);
       setLyricStyle(style);
       setVideoPresentation(presentation);
-      setVisualDraft(current => current && { ...current, style, presentation });
+      setProjectPalette(saved.project.brandPalette);
+      setVisualDraft(current => current && { ...current, style, presentation, palette: saved.project.brandPalette });
       setSingers(saved.project.singers ?? []);
       setOpenedProject({ file: saved.file, revision: saved.revision, snapshot: JSON.stringify(saved.project) });
       setStatus('Saved ' + basename(saved.file) + '.');
@@ -1793,12 +1834,12 @@ export function App() {
   const previewHeading = visualSettingsOpen && visualDraft
     ? visualDraft.panel === 'lyrics' ? 'Lyric Appearance' : 'Video Presentation' : 'Singer Preview';
   const { title: _presetTitle, subtitle: _presetSubtitle, ...titleStyle } = videoPresentation.titleCard;
-  const presetControls = <AppearancePresetControls kind="appearance" value={{ lyrics: lyricStyle, title: titleStyle }}
-    onChange={applyAppearancePreset}
-    onDefaultSaved={style => {
-      setFreshLyricStyle(normalizeLyricStyle(style.lyrics));
-      setFreshTitle(normalizeTitleCard(style.title));
-    }} />;
+  const { logo, openingAnimation: opening, closingAnimation: closing } = videoPresentation;
+  const palette = (visualSettingsOpen ? visualDraft.palette : projectPalette) ?? fallbackPalette;
+  const presetControls = <AppearancePresetControls kind="appearance" value={{
+    lyrics: lyricStyle, title: titleStyle, logo, openingAnimation: opening, closingAnimation: closing, palette,
+    backdrop: { backgroundPath: background?.path ?? null, backgroundLoop },
+  }} onChange={applyAppearancePreset} onDefaultSaved={setFreshAppearance} />;
   const appearanceNavigation = <nav className="appearance-navigation" aria-label="Appearance settings">
     <button type="button" aria-pressed={visualDraft?.panel === 'lyrics'} onClick={showLyricAppearance}>Lyric Appearance</button>
     <button type="button" aria-pressed={visualDraft?.panel === 'presentation'} onClick={showVideoPresentation}>Video Presentation</button>
@@ -1985,6 +2026,7 @@ export function App() {
           section={lyricAppearanceSection} changeSection={setLyricAppearanceSection} navigation={appearanceNavigation} dirty={visualChangesPending}
           change={style => setVisualDraft(current => current && { ...current, style })} presets={presetControls}
           close={cancelVisualDraft} save={saveVisualDraft}
+          brandPalette={palette} setBrandPalette={palette => setVisualDraft(current => current && { ...current, palette })}
           showHighlight={!editableSingers.length} backdrop={visualDraft.backdrop ?? undefined}
           busy={busy} loop={visualDraft.loop} chooseBackdrop={() => void chooseBackground(true)}
           changeLoop={loop => setVisualDraft(current => current && { ...current, loop })}

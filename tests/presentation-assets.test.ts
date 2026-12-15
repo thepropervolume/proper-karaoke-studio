@@ -43,10 +43,10 @@ test('title backgrounds and footer fonts travel with a TPV kit and are restored 
   const { preset } = await original.save({ kind: 'title', name: 'Credits', style: videoPresentation.titleCard });
   const presetFile = join(folder, 'title.tpv-preset.json');
   await original.export('title', preset.id, presetFile, true);
-  assert.ok(!(await readFile(presetFile, 'utf8')).includes('title.png'));
+  assert.match(JSON.parse(await readFile(presetFile, 'utf8')).style.backgroundPath, /(^|\/)title\.png$/);
   const imported = await library('new').import('title', presetFile);
   assert.equal(imported.fontMissing, false);
-  assert.equal(imported.preset.style.backgroundSource, 'song');
-  assert.equal(imported.preset.style.backgroundPath, null);
+  assert.equal(imported.preset.style.backgroundSource, 'custom');
+  assert.deepEqual(await readFile(imported.preset.style.backgroundPath), pixels);
   assert.deepEqual(await readFile(imported.preset.style.footerCustomFont.path), await readFile(sourceFont));
 });

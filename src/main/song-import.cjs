@@ -32,7 +32,7 @@ async function createImportFolder({ directory, parentDirectory, artist, title })
 }
 
 async function importSong(input, { download = downloadSongRecording, probe = probeAudio } = {}) {
-  const { signal, onProgress, ffmpegPath, ytDlpPath, lyricStyle, videoPresentation } = input;
+  const { signal, onProgress, ffmpegPath, ytDlpPath, lyricStyle, videoPresentation, backgroundPath, backgroundLoop, brandPalette } = input;
   const url = validateSongUrl(input.url);
   if (Boolean(input.directory) === Boolean(input.parentDirectory)) throw new Error('Choose a destination for the imported song.');
   if (signal?.aborted) throw Object.assign(new Error('Song import canceled.'), { code: 'ABORT_ERR' });
@@ -48,6 +48,7 @@ async function importSong(input, { download = downloadSongRecording, probe = pro
     // After the WAV has committed, finish saving its editable project even if Cancel was clicked late.
     onProgress?.('Saving project…');
     await saveProject(project, { schema: projectSchema, version: 1, title, artist, durationSeconds, lyricStyle, videoPresentation,
+      backgroundPath, backgroundLoop, brandPalette,
       stems: [originalSongStem(recording.audio, durationSeconds)], lyrics: [] }, { createOnly: true });
     return { directory, project, audio: recording.audio, title, artist, durationSeconds, suggestedDetails };
   } catch (error) {

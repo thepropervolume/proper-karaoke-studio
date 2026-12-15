@@ -7,7 +7,7 @@ import { defaultLyricStyle, lyricFonts } from '../domain/lyric-style.ts';
 import { loadProject, projectRevision, saveProject } from '../domain/project-file.mjs';
 import { resolveProjectMedia } from '../domain/project-media.mjs';
 import { DEFAULT_STUDIO_SHORTCUTS, STUDIO_SHORTCUT_ACTIONS, parseStudioShortcuts } from '../domain/studio-shortcuts.ts';
-import { defaultTitleCard } from '../domain/video-presentation.ts';
+import { defaultTitleCard, defaultVideoPresentation } from '../domain/video-presentation.ts';
 import appearance from '../main/appearance-presets.cjs';
 import fonts from '../main/lyric-fonts.cjs';
 import recent from '../main/recent-projects.cjs';
@@ -21,7 +21,6 @@ const defaultAppearance = {
   appearance: { lyrics: defaultLyricStyle, title: defaultTitleCard },
   lyrics: defaultLyricStyle, title: defaultTitleCard, palette: defaultBrandPalette,
 };
-const appearanceSections = ['lyrics', 'title'];
 const profileSettingsFiles = ['appearance-presets.json', 'keybindings.json', 'settings.json', 'settings-defaults.json', 'recent-projects.json'];
 
 export function desktopProfileDirectory(options = {}, {
@@ -85,8 +84,14 @@ function selectedPreset(library, selector) {
 
 function projectStyle(project, kind) {
   if (kind === 'lyrics') return project.lyricStyle;
-  const { title, subtitle, ...cardStyle } = project.videoPresentation.titleCard;
-  return kind === 'appearance' ? { lyrics: project.lyricStyle, title: cardStyle } : cardStyle;
+  const { titleCard, logo, openingAnimation, closingAnimation } = project.videoPresentation;
+  const { title, subtitle, ...cardStyle } = titleCard;
+  if (kind !== 'appearance') return cardStyle;
+  return {
+    lyrics: project.lyricStyle, title: cardStyle, logo, openingAnimation, closingAnimation,
+    backdrop: { backgroundPath: project.backgroundPath ?? null, backgroundLoop: project.backgroundLoop !== false },
+    palette: project.brandPalette ?? defaultBrandPalette,
+  };
 }
 
 async function readPresetStyle(kind, args, profile, options) {
@@ -110,15 +115,16 @@ function appearanceSelection(kind, options) {
     usage('Use --sections and --fonts with the appearance preset kind.');
   }
   if (noFont && fonts !== undefined) usage('Choose --fonts or --no-font.');
-  const sectionsFor = (value, option) => {
+  const sectionsFor = (value, option, available) => {
     if (value === undefined) return undefined;
     const items = value.split(',').map(item => item.trim());
-    if (items.some(item => !appearanceSections.includes(item)) || new Set(items).size !== items.length) {
-      usage(`Choose lyrics, title, or lyrics,title for --${option}.`);
+    if (items.some(item => !available.includes(item)) || new Set(items).size !== items.length) {
+      usage(`Choose a comma-separated list from ${available.join(', ')} for --${option}.`);
     }
     return items;
   };
-  return { sections: sectionsFor(sections, 'sections'), fonts: noFont ? [] : sectionsFor(fonts, 'fonts') };
+  return { sections: sectionsFor(sections, 'sections', appearance.sections),
+    fonts: noFont ? [] : sectionsFor(fonts, 'fonts', appearance.fontSections) };
 }
 
 async function presetCommand(action, args, profile, options) {
@@ -156,23 +162,35 @@ async function presetCommand(action, args, profile, options) {
       usage('Choose one of --preset, --file, --from-project, or --reset.');
     }
     if (preset === undefined && file === undefined && !fromProject && !reset) return { kind, defaultStyle: library.defaultStyle };
-    const style = reset ? defaultAppearance[kind] : preset !== undefined
+    const { logo, openingAnimation, closingAnimation } = defaultVideoPresentation;
+    const resetStyle = kind === 'appearance' ? {
+      ...defaultAppearance.appearance, logo, openingAnimation, closingAnimation,
+      backdrop: { backgroundPath: null, backgroundLoop: true },
+      palette: defaultBrandPalette,
+    } : defaultAppearance[kind];
+    const style = reset ? resetStyle : preset !== undefined
       ? selectedPreset(library, textOption(preset, '--preset')).style : await readPresetStyle(kind, args, profile, options);
     return { kind, defaultStyle: (await store.saveDefault({ kind, style })).defaultStyle };
   }
   if (action === 'export') {
     count(args, 2, 'presets export');
     const selection = appearanceSelection(kind, args.options);
+    if (args.options['include-media']) {
+      if (kind !== 'appearance' && kind !== 'title') usage('Use --include-media with the appearance or title preset kind.');
+      selection.includeMedia = true;
+    }
     const preset = selectedPreset(library, selector);
     const overwrite = args.options.force === true;
     const output = await outputPath(args.options.output, profile.directory, overwrite);
     const { style } = preset;
     const assets = [style.customFont?.path, style.footerCustomFont?.path, style.backgroundPath,
-      style.lyrics?.customFont?.path, style.title?.footerCustomFont?.path, style.title?.backgroundPath].filter(Boolean);
+      style.lyrics?.customFont?.path, style.title?.footerCustomFont?.path, style.title?.backgroundPath,
+      style.backdrop?.backgroundPath, style.logo?.path, style.openingAnimation?.path, style.closingAnimation?.path].filter(Boolean);
     const destination = pathKey(await existingPath(output));
     const assetPaths = await Promise.all(assets.map(existingPath));
     if (assetPaths.some(asset => pathKey(asset) === destination)) usage('Choose an output different from the preset’s fonts and media.');
-    await store.export(kind, preset.id, output, kind === 'appearance' ? selection : args.options['no-font'] !== true, overwrite);
+    const choice = kind === 'appearance' ? selection : { includeMedia: selection.includeMedia, includeFont: args.options['no-font'] !== true };
+    await store.export(kind, preset.id, output, choice, overwrite);
     return { kind, name: preset.name, output };
   }
   if (action !== 'apply') usage('Choose a supported presets command.');
@@ -186,6 +204,7 @@ async function presetCommand(action, args, profile, options) {
   const sections = selection.sections ?? Object.keys(bundle);
   if (sections.some(section => !Object.hasOwn(bundle, section))) usage('This preset does not contain the requested appearance section.');
   const selectedBundle = Object.fromEntries(sections.map(section => [section, bundle[section]]));
+  await appearance.validateAppearanceAssets(selectedBundle);
   const file = projectFile(args);
   const project = await loadProject(file, { fontRoots: [profile.fontDirectory] });
   const updated = applyAppearanceBundle(project, selectedBundle, preset?.name);

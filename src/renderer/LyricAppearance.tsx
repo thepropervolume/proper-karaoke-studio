@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { defaultBrandPalette, maxBrandColors, normalizeHexColor, type BrandPalette } from '../domain/brand-palette';
+import { maxBrandColors, normalizeHexColor, type BrandPalette } from '../domain/brand-palette';
 import { defaultLyricStyle, lyricFonts, lyricLetterSpacing, lyricLineCounts, type CustomLyricFont, type LyricBarStyle, type LyricStyle } from '../domain/lyric-style';
 import { HelpTip } from './HelpTip';
 import { AppearancePresetControls } from './AppearancePresetControls';
@@ -86,8 +86,9 @@ function BarControls<Style extends LyricBarStyle>({ title, description, value, d
 }
 
 export function LyricAppearance({ value, change, close, save, backdrop, loop, changeLoop, chooseBackdrop, clearBackdrop, busy, presets,
-  section, changeSection, navigation, dirty, showHighlight = true }: {
+  section, changeSection, navigation, dirty, showHighlight = true, brandPalette, setBrandPalette }: {
   value: LyricStyle; change(next: LyricStyle): void; close(): void; save(): void;
+  brandPalette: BrandPalette; setBrandPalette(next: BrandPalette): void;
   backdrop?: { path: string; url?: string; motion?: boolean };
   loop: boolean; changeLoop(value: boolean): void; chooseBackdrop(): void; clearBackdrop(): void; busy: boolean;
   presets: ReactNode; navigation?: ReactNode; dirty?: boolean; showHighlight?: boolean;
@@ -96,7 +97,6 @@ export function LyricAppearance({ value, change, close, save, backdrop, loop, ch
   const [fonts, setFonts] = useState<CustomLyricFont[]>([]);
   const [fontBusy, setFontBusy] = useState(false);
   const [error, setError] = useState('');
-  const [brandPalette, setBrandPalette] = useState<BrandPalette>(defaultBrandPalette);
   const swatches = useId();
   useEffect(() => { void window.studio.listLyricFonts().then(setFonts).catch(cause => setError(preferenceError(cause))); }, []);
   const selected = value.font === 'custom' && value.customFont ? value.customFont.path : value.font;
@@ -199,17 +199,17 @@ export function LyricAppearance({ value, change, close, save, backdrop, loop, ch
       </AppearanceDisclosure>
       <AppearanceDisclosure {...disclosure} value="brandPalette">
         <div className="stack bar-settings">
-          <AppearancePresetControls kind="palette" value={brandPalette} onChange={setBrandPalette} restoreStyle={setBrandPalette} />
+          <AppearancePresetControls kind="palette" value={brandPalette} onChange={setBrandPalette} />
           <div className="preferences-fields">{brandPalette.colors.map((color, index) => (
             <div key={index} className="row brand-palette-entry">
               <ColorControl label={'Brand Color ' + (index + 1)} hint="Available in lyric and bar color pickers." value={color} alpha={false}
-                change={next => setBrandPalette(current => ({ colors: current.colors.map((value, at) => at === index ? next : value) }))} />
+                change={next => setBrandPalette({ colors: brandPalette.colors.map((value, at) => at === index ? next : value) })} />
               <button type="button" className="field-reset" aria-label={'Remove brand color ' + (index + 1)}
-                onClick={() => setBrandPalette(current => ({ colors: current.colors.filter((_, at) => at !== index) }))}>Remove</button>
+                onClick={() => setBrandPalette({ colors: brandPalette.colors.filter((_, at) => at !== index) })}>Remove</button>
             </div>
           ))}</div>
           <button type="button" disabled={brandPalette.colors.length >= maxBrandColors}
-            onClick={() => setBrandPalette(current => ({ colors: [...current.colors, '#ffffff'] }))}>Add Color</button>
+            onClick={() => setBrandPalette({ colors: [...brandPalette.colors, '#ffffff'] })}>Add Color</button>
         </div>
       </AppearanceDisclosure>
       </div>
