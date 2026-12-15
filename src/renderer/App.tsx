@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react';
 import { KaraFunPlayer as KaraokePlayer, type KaraFunPlayerEvent as KaraokePlayerEvent, type KaraFunStemSource as KaraokeStemSource } from '../shared/from-booth/display/karafun-player';
 import { paintKaraFunLyrics } from '../shared/from-booth/display/karafun-lyrics';
 import { newLyricLines, toPortableKitProject, toRenderTiming, type LyricLine, type StudioProject, type StudioRole, type StudioStem } from '../domain/project';
@@ -8,6 +8,7 @@ import { canonicalTimingMarker, displayTimingMarker, editLyricTimingText, lyricT
 import { DEFAULT_SYLLABLE_MARKER } from '../domain/syllable-marker';
 import { suggestLyricSyllables } from '../domain/lyric-syllables';
 import { shiftLyricTimings } from '../domain/shift-lyrics';
+import { mapCueTime, type WaveformTimingEdit } from '../domain/waveform-timing';
 import { separatedStemRole } from '../domain/separated-stem-role';
 import { parseLyricsFile, toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats';
 import { formatLyricText, readLyricVersions, type LyricFormatOptions, type LyricVersion } from '../domain/lyric-format';
@@ -33,7 +34,10 @@ import { StudioIcon, type StudioIconName } from './StudioIcon';
 import { WorkspaceSeparator, defaultInspectorWidth, inspectorMax, minInspectorWidth } from './WorkspaceSeparator';
 import { VoiceRecorder } from './VoiceRecorder';
 import { SongUrlImportDialog } from './SongUrlImportDialog';
-import { StemSeparationProgress } from './StemSeparationProgress';
+import { ProcessingProgress, StemSeparationProgress } from './StemSeparationProgress';
+import { StudioTooltip } from './StudioTooltip';
+import { useProjectHistory } from './useProjectHistory';
+import { appearancePreviewMode, appearanceSectionLabel, type LyricAppearanceSection, type VideoPresentationSection } from './appearance-sections';
 import { PreferencesDialog, preferenceError, type StudioPreferenceSection } from './PreferencesDialog';
 import { StudioUpdateNotice, useStudioUpdates } from './StudioUpdates';
 import { useStudioShortcuts } from './useStudioShortcuts';
@@ -70,6 +74,7 @@ const versionLabel = (version: LyricVersion, index: number) => [
 const workspaces = [
   { id: 'audio', label: 'Audio Stems', icon: 'audio' },
   { id: 'lyrics', label: 'Lyrics', icon: 'lyrics' },
+  { id: 'appearance', label: 'Appearance', icon: 'palette' },
   { id: 'export', label: 'Export', icon: 'export' },
 ] as const;
 type Workspace = typeof workspaces[number]['id'];
@@ -88,11 +93,52 @@ function readInspectorWidth() {
   return defaultInspectorWidth;
 }
 
-function IconButton({ icon, label, hint = label, onClick, disabled, className = '' }: {
-  icon: StudioIconName; label: string; hint?: string; onClick(): void; disabled?: boolean; className?: string;
+function IconButton({ icon, label, hint = label, onClick, disabled, disabledReason, marked, className = '' }: {
+  icon: StudioIconName; label: string; hint?: string; onClick(): void; disabled?: boolean; disabledReason?: string;
+  marked?: boolean; className?: string;
 }) {
-  return <button type="button" className={'icon-button ' + className} aria-label={label} data-tip={hint}
-    disabled={disabled} onClick={onClick}><StudioIcon name={icon} /></button>;
+  const button = <button type="button" className={'icon-button ' + className} aria-label={label}
+    data-tip={disabled ? undefined : hint} disabled={disabled} onClick={onClick}>
+    <StudioIcon name={icon} />
+    {marked && <span className="media-selected" aria-hidden="true"><StudioIcon name="check" /></span>}
+  </button>;
+  return disabled && disabledReason ? <span className="disabled-button-target" tabIndex={0}
+    aria-description={disabledReason} data-tip={disabledReason}>{button}</span> : button;
+}
+
+function TrackName({ title, artist, disabled, titleInput, onTitle, onArtist }: {
+  title: string; artist: string; disabled: boolean; titleInput: RefObject<HTMLButtonElement | null>;
+  onTitle(value: string): void; onArtist(value: string): void;
+}) {
+  const [editing, setEditing] = useState<'title' | 'artist'>();
+  const [value, setValue] = useState('');
+  const artistButton = useRef<HTMLButtonElement>(null);
+  const begin = (field: 'title' | 'artist') => { setValue(field === 'title' ? title : artist); setEditing(field); };
+  const finish = (field: 'title' | 'artist') => {
+    if (disabled) { setEditing(undefined); return; }
+    if (field === 'title') onTitle(value.trim());
+    else onArtist(value.trim());
+    setEditing(undefined);
+  };
+  const editor = (field: 'title' | 'artist') => {
+    const label = field === 'title' ? 'Song title' : 'Artist';
+    return editing === field ? <input type="text" aria-label={label} autoFocus
+      value={value} disabled={disabled}
+      onFocus={event => event.target.select()} onChange={event => setValue(event.target.value)}
+      onBlur={() => finish(field)} onKeyDown={event => {
+        if (event.key !== 'Enter' && event.key !== 'Escape') return;
+        event.preventDefault();
+        if (event.key === 'Enter') finish(field);
+        else setEditing(undefined);
+        requestAnimationFrame(() => (field === 'title' ? titleInput : artistButton).current?.focus());
+      }} />
+      : <button className={'track-name-button ' + field} type="button" disabled={disabled} ref={field === 'title' ? titleInput : artistButton}
+        onClick={() => begin(field)} aria-label={'Edit ' + label.toLowerCase()}
+        data-tip={(field === 'title' ? title : artist) || 'Edit ' + label.toLowerCase()}>
+        {field === 'title' ? title || 'Untitled Project' : artist || 'Add artist'}
+      </button>;
+  };
+  return <div className="track-name">{editor('title')}<span className="track-byline"><em>by</em>{editor('artist')}</span></div>;
 }
 
 const timingSpeeds = [1, 0.85, 0.75, 0.6, 0.5] as const;
@@ -142,9 +188,13 @@ export function App() {
   const [timingSpeed, setTimingSpeed] = useState<TimingSpeed>(1);
   const linesRef = useRef<LyricLine[]>([]);
   const canvas = useRef<HTMLCanvasElement | null>(null), stemRef = useRef<StudioStem[]>([]);
+  // Dropped files remain playable if their removal is undone during this project.
+  const projectBlobUrls = useRef(new Set<string>());
+  const resetProjectHistory = useRef(() => {});
   const [stems, setStems] = useState<StudioStem[]>([]);
   const separationJob = useRef('');
   const [separationProgress, setSeparationProgress] = useState<(StudioSeparationProgress & { started: number }) | null>(null);
+  const [syncProgress, setSyncProgress] = useState<{ message: string; flagged?: boolean } | null>(null);
   const [separationResult, setSeparationResult] = useState<{ files: string[]; roles?: Record<string, StudioRole>; outputDirectory: string; adapter: SeparatorAdapter } | null>(null);
   const [workspace, setWorkspace] = useState<Workspace>('audio');
   const [appearance, setAppearance] = useState(readAppearance);
@@ -152,8 +202,11 @@ export function App() {
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [visualDraft, setVisualDraft] = useState<VisualSettingsDraft | null>(null);
+  const visualSettingsOpen = workspace === 'appearance' && visualDraft !== null;
+  const [lyricAppearanceSection, setLyricAppearanceSection] = useState<LyricAppearanceSection | null>('lyricStyle');
+  const [presentationSection, setPresentationSection] = useState<VideoPresentationSection | null>('title');
   const [projectLyricStyle, setLyricStyle] = useState(defaultLyricStyle);
-  const lyricStyle = visualDraft?.style ?? projectLyricStyle;
+  const lyricStyle = visualSettingsOpen ? visualDraft.style : projectLyricStyle;
   const [freshLyricStyle, setFreshLyricStyle] = useState(defaultLyricStyle);
   const [draftOpen, setDraftOpen] = useState(true);
   const inspectorMaximum = inspectorMax(viewportWidth);
@@ -191,9 +244,8 @@ export function App() {
   const [shiftScope, setShiftScope] = useState<'all' | 'line' | 'selection'>('line');
   const [cueSelection, setCueSelection] = useState(new Set<string>());
   const cueSelectionAnchor = useRef<string | undefined>(undefined);
-  const [undoShift, setUndoShift] = useState<{ before: LyricLine[]; drafts: WordTimingDrafts; after: LyricLine[]; afterDrafts: WordTimingDrafts }>();
   const [expandedWordCues, setExpandedWordCues] = useState<Set<string>>(() => new Set());
-  const [timelineCue, setTimelineCue] = useState<{ id: string; focusInput?: boolean }>();
+  const [timelineCue, setTimelineCue] = useState<{ id: string; focusInput?: boolean; edge?: TimingField; wordIndex?: number }>();
   const inspectorRef = useRef<HTMLElement>(null);
   const timelineCueRef = useRef<HTMLElement>(null);
   const [draftPending, setDraftPending] = useState(false);
@@ -216,17 +268,22 @@ export function App() {
   const [voiceRecorderOpen, setVoiceRecorderOpen] = useState(false);
   const [songImportOpen, setSongImportOpen] = useState(false);
   const songImportReturnFocus = useRef<HTMLElement | null>(null);
-  const songTitleInput = useRef<HTMLInputElement>(null);
+  const songTitleInput = useRef<HTMLButtonElement>(null);
   const [cdgPath, setCdgPath] = useState<string | null>(null);
   const [decodedCdg, setDecodedCdg] = useState<CdgPlayer | null>(null);
   const [projectBackdrop, setBackground] = useState<SongBackdrop | null>(null);
   const [projectBackdropLoop, setBackgroundLoop] = useState(true);
-  const background = visualDraft ? visualDraft.backdrop : projectBackdrop;
-  const backgroundLoop = visualDraft?.loop ?? projectBackdropLoop;
+  const background = visualSettingsOpen ? visualDraft.backdrop : projectBackdrop;
+  const backgroundLoop = visualSettingsOpen ? visualDraft.loop : projectBackdropLoop;
   const [freshTitle, setFreshTitle] = useState(defaultTitleCard);
   const [projectPresentation, setVideoPresentation] = useState(() => normalizeVideoPresentation());
-  const videoPresentation = visualDraft?.presentation ?? projectPresentation;
-  const visualSettingsOpen = visualDraft !== null;
+  const videoPresentation = visualSettingsOpen ? visualDraft.presentation : projectPresentation;
+  const activeAppearanceSection = visualDraft?.panel === 'presentation' ? presentationSection : lyricAppearanceSection;
+  const previewMode = visualSettingsOpen ? appearancePreviewMode(activeAppearanceSection) : undefined;
+  const visualChangesPending = visualSettingsOpen && (visualDraft.style !== projectLyricStyle
+    || visualDraft.presentation !== projectPresentation || visualDraft.backdrop !== projectBackdrop || visualDraft.loop !== projectBackdropLoop)
+    && JSON.stringify([visualDraft.style, visualDraft.presentation, visualDraft.backdrop?.path ?? null, visualDraft.loop]) !==
+      JSON.stringify([projectLyricStyle, projectPresentation, projectBackdrop?.path ?? null, projectBackdropLoop]);
   const [videoExportOptions, setVideoExportOptions] = useState<Pick<VideoExportOptions, 'resolution' | 'quality'>>(defaultVideoExportOptions);
   const [lyricOffset, setLyricOffset] = useState('0');
   const exportOptions = () => normalizeVideoExportOptions({ ...videoExportOptions, lyricOffsetMs: Number(lyricOffset) });
@@ -297,7 +354,7 @@ export function App() {
       reviewAudition.current = null;
       window.clearInterval(timer);
       void player.current?.dispose();
-      for (const stem of stemRef.current) if (stem.file) URL.revokeObjectURL(stem.url);
+      for (const url of projectBlobUrls.current) URL.revokeObjectURL(url);
       if (background?.url.startsWith('blob:')) URL.revokeObjectURL(background.url);
     };
   }, []);
@@ -324,7 +381,11 @@ export function App() {
     // Wait until the workspace and its expanded timing fields have been rendered.
     const reviewInset = reviewPanelRef.current ? reviewPanelRef.current.offsetHeight + 8 : 0;
     inspector.scrollTop += row.getBoundingClientRect().top - inspector.getBoundingClientRect().top - reviewInset;
-    if (timelineCue?.focusInput) row.querySelector<HTMLInputElement>('.cue-text')?.focus({ preventScroll: true });
+    if (timelineCue?.focusInput) {
+      const selector = timelineCue.edge
+        ? `[data-timing-edge="${timelineCue.edge}"][data-word-index="${timelineCue.wordIndex ?? ''}"]` : '.cue-text';
+      row.querySelector<HTMLInputElement>(selector)?.focus({ preventScroll: timelineCue.edge === undefined });
+    }
   }, [timelineCue]);
   useLayoutEffect(() => {
     if (timing) captureBar.current?.focus({ preventScroll: true });
@@ -376,7 +437,7 @@ export function App() {
     const observer = new ResizeObserver(paint);
     if (canvas.current) observer.observe(canvas.current);
     return () => observer.disconnect();
-  }, [renderTiming, position, countIn, previewFont, lyricStyle, lyricPreviewFont.status]);
+  }, [renderTiming, position, countIn, previewFont, lyricStyle, lyricPreviewFont.status, previewMode, cdgPlayer]);
 
   const loadStems = useCallback(async (next: StudioStem[], projectDuration?: number, preservePosition = false) => {
     const previousPosition = preservePosition ? player.current?.snapshot()?.position ?? 0 : 0;
@@ -428,7 +489,10 @@ export function App() {
       .catch(() => ({ path: backdropPath, url: '', motion: false })) : null;
     const source = project.importedCdg ?? null;
     const graphics = source ? await window.studio.readCdg(source).then(bytes => new CdgPlayer(bytes)).catch(() => null) : null;
-    for (const stem of stemRef.current) if (stem.file) URL.revokeObjectURL(stem.url);
+    for (const url of projectBlobUrls.current) URL.revokeObjectURL(url);
+    projectBlobUrls.current.clear();
+    resetProjectHistory.current();
+    setVisualDraft(null);
     setTitle(project.title);
     setArtist(project.artist);
     setLines(project.lyrics);
@@ -442,7 +506,6 @@ export function App() {
     setCueSelection(new Set());
     cueSelectionAnchor.current = undefined;
     setAlignmentStemOverride('');
-    setUndoShift(undefined);
     setExpandedWordCues(new Set());
     setTimelineCue(undefined);
     setLyricFormatOverride(null);
@@ -536,13 +599,18 @@ export function App() {
     if (!files?.length) return;
     const additions: StudioStem[] = [];
     for (const file of Array.from(files)) {
+      const url = URL.createObjectURL(file);
       try {
-        const url = URL.createObjectURL(file), durationSeconds = await mediaDuration(url);
+        const durationSeconds = await mediaDuration(url);
+        projectBlobUrls.current.add(url);
         additions.push({
           id: crypto.randomUUID(), name: file.name, role: 'other', voice: '',
           path: window.studio.getPathForFile(file), url, file, durationSeconds, volume: 1,
         });
-      } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+      } catch (cause) {
+        URL.revokeObjectURL(url);
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
     }
     if (additions.length) await loadStems([...stemRef.current, ...additions]);
   };
@@ -554,8 +622,6 @@ export function App() {
     if (generation.current) player.current?.setStemVolumes(generation.current, Object.fromEntries(next.map((stem, index) => [index + 1, stem.volume])));
   };
   const removeStem = (id: string) => {
-    const removed = stemRef.current.find(stem => stem.id === id);
-    if (removed?.file) URL.revokeObjectURL(removed.url);
     void loadStems(stemRef.current.filter(stem => stem.id !== id));
   };
   const togglePlay = async () => {
@@ -625,7 +691,6 @@ export function App() {
   function shiftCues(ids: ReadonlySet<string>, delta: number, limit?: number) {
     const result = shiftLyricTimings(lines, wordTimingDrafts, ids, delta, limit);
     if (!result.delta) { setStatus('The selected cues are already at the timing limit.'); return; }
-    setUndoShift({ before: lines, drafts: wordTimingDrafts, after: result.lines, afterDrafts: result.drafts });
     setLines(result.lines);
     setWordTimingDrafts(result.drafts);
     setStatus(`Shifted ${ids.size === 1 ? 'one cue' : ids.size + ' cues'} ${Math.round(Math.abs(result.delta) * 1000) / 1000} s ${result.delta < 0 ? 'earlier' : 'later'}.`);
@@ -734,8 +799,10 @@ export function App() {
     const discoverLeadForProject = !alignmentStemOverride && !isolatedVocal ? openedProject?.file : undefined;
     const lyricsAtStart = JSON.stringify(lines);
     cancelReviewAudition();
-    setBusy(true); setError(''); setStatus('Preparing ' + aligner.label + '…');
-    const stopProgress = window.studio.onAlignmentProgress(progress => setStatus(progress.message));
+    const message = 'Preparing ' + aligner.label + '…';
+    history.endGroup();
+    setBusy(true); setError(''); setStatus(message); setSyncProgress({ message });
+    const stopProgress = window.studio.onAlignmentProgress(progress => { setStatus(progress.message); setSyncProgress(progress); });
     try {
       const result = await window.studio.alignLyrics({
         audioPath: source.path,
@@ -769,7 +836,7 @@ export function App() {
     } catch (cause) {
       setError(preferenceError(cause));
       setStatus('Lyric synchronization did not finish. Existing lyric text and timing were kept.');
-    } finally { stopProgress(); setBusy(false); }
+    } finally { stopProgress(); setSyncProgress(null); setBusy(false); }
   };
   const clearResolvedFlags = (ids: readonly string[]) => {
     if (!ids.some(id => flaggedCueIds.has(id))) return;
@@ -786,8 +853,13 @@ export function App() {
     const isolatedVocal = isIsolatedAlignmentStem(alignmentSource);
     const lyricsAtStart = JSON.stringify(lines);
     cancelReviewAudition();
-    setBusy(true); setError(''); setStatus('Finding the audio for flagged cues…');
-    const stopProgress = window.studio.onAlignmentProgress(progress => setStatus(progress.message));
+    const message = 'Finding the audio for flagged cues…';
+    history.endGroup();
+    setBusy(true); setError(''); setStatus(message); setSyncProgress({ message, flagged: true });
+    const stopProgress = window.studio.onAlignmentProgress(progress => {
+      setStatus(progress.message);
+      setSyncProgress({ message: progress.message, flagged: true });
+    });
     try {
       const result = await window.studio.alignFlaggedLyrics({
         audioPath: alignmentSource.path, language: settings.alignmentLanguage, cues: lines, ids, isolatedVocal,
@@ -815,7 +887,7 @@ export function App() {
     } catch (cause) {
       setError(preferenceError(cause));
       setStatus('Flagged cue synchronization stopped. Existing timings were kept.');
-    } finally { stopProgress(); setBusy(false); }
+    } finally { stopProgress(); setSyncProgress(null); setBusy(false); }
   };
   const tapTiming = () => {
     const session = timingSessionRef.current;
@@ -1247,14 +1319,25 @@ export function App() {
     finally { setBusy(false); }
   };
   const openVisualDraft = (panel: VisualSettingsDraft['panel']) => {
-    setVisualDraft({ panel, style: projectLyricStyle, presentation: projectPresentation, backdrop: projectBackdrop, loop: projectBackdropLoop });
-  };
-  const showLyricAppearance = () => openVisualDraft('lyrics');
-  const showVideoPresentation = () => {
+    if (busy || timing) return;
     cancelCountIn();
     if (generation.current) player.current?.pause(generation.current);
     setPlaying(false);
-    openVisualDraft('presentation');
+    setVisualDraft(current => current ? { ...current, panel }
+      : { panel, style: projectLyricStyle, presentation: projectPresentation, backdrop: projectBackdrop, loop: projectBackdropLoop });
+    setWorkspace('appearance');
+  };
+  const showLyricAppearance = () => openVisualDraft('lyrics');
+  const showVideoPresentation = () => openVisualDraft('presentation');
+  const selectWorkspace = (next: Workspace) => {
+    if (next === workspace) return;
+    if (next === 'appearance') {
+      openVisualDraft(visualDraft?.panel ?? 'lyrics');
+      return;
+    }
+    if (visualChangesPending && !window.confirm('Leave Appearance and discard its unsaved changes?')) return;
+    setVisualDraft(null);
+    setWorkspace(next);
   };
   // Both panes share a draft so importing or applying a preset previews both sections and cancels as one edit.
   const applyAppearancePreset = (style: AppearanceBundle, presetName?: string) => {
@@ -1276,8 +1359,10 @@ export function App() {
     setVideoPresentation(visualDraft.presentation);
     setBackground(visualDraft.backdrop);
     setBackgroundLoop(visualDraft.loop);
-    setVisualDraft(null);
   };
+  const cancelVisualDraft = () => setVisualDraft(current => current && {
+    panel: current.panel, style: projectLyricStyle, presentation: projectPresentation, backdrop: projectBackdrop, loop: projectBackdropLoop,
+  });
 
   // Timing captures stay reversible until Finish Timing. Recovery keeps the original cues until then.
   const projectLines = timingSession?.frames[0].lines ?? lines;
@@ -1302,6 +1387,47 @@ export function App() {
       || JSON.stringify(projectPresentation) !== JSON.stringify(normalizeVideoPresentation({ titleCard: freshTitle }))),
   [openedProject, currentProject, stems.length, lines.length, singers.length, projectBackdrop, cdgPath, title, artist, projectLyricStyle, freshLyricStyle, projectPresentation, freshTitle]);
   const pendingLyrics = draftPending ? lyricsDraft : null;
+  const historyFlags = useMemo(() => normalizeFlaggedCueIds([...flaggedCueIds], projectLines), [flaggedCueIds, projectLines]);
+  const historyReview = useMemo(() => pruneAlignmentReview(projectLines, alignmentReview), [projectLines, alignmentReview]);
+  const editSnapshot = useMemo(() => ({
+    title, artist, stems, duration, lines: projectLines, singers, wordTimingDrafts, lyricsDraft, draftPending,
+    cdgPath, decodedCdg, backdrop: projectBackdrop, loop: projectBackdropLoop, style: projectLyricStyle,
+    presentation: projectPresentation, flags: historyFlags, review: historyReview,
+  }), [title, artist, stems, duration, projectLines, singers, wordTimingDrafts, lyricsDraft, draftPending,
+    cdgPath, decodedCdg, projectBackdrop, projectBackdropLoop, projectLyricStyle, projectPresentation, historyFlags, historyReview]);
+  const history = useProjectHistory(editSnapshot, snapshot => {
+    setTitle(snapshot.title);
+    setArtist(snapshot.artist);
+    setLines(snapshot.lines);
+    setSingers(snapshot.singers);
+    setWordTimingDrafts(snapshot.wordTimingDrafts);
+    setLyricsDraft(snapshot.lyricsDraft);
+    setDraftPending(snapshot.draftPending);
+    setCdgPath(snapshot.cdgPath);
+    setDecodedCdg(snapshot.decodedCdg);
+    setBackground(snapshot.backdrop);
+    setBackgroundLoop(snapshot.loop);
+    setLyricStyle(snapshot.style);
+    setVideoPresentation(snapshot.presentation);
+    setFlaggedCueIds(new Set(snapshot.flags));
+    setAlignmentReview(snapshot.review);
+    setVisualDraft(current => current && {
+      panel: current.panel, style: snapshot.style, presentation: snapshot.presentation, backdrop: snapshot.backdrop, loop: snapshot.loop,
+    });
+    if (stemRef.current !== snapshot.stems) void loadStems(snapshot.stems, snapshot.duration, true);
+    else setDuration(snapshot.duration);
+  }, {
+    track: !projectTransition && !timing,
+    equals: (a, b) => a === b || (
+      a.title === b.title && a.artist === b.artist && a.stems === b.stems && a.duration === b.duration &&
+      a.lines === b.lines && a.singers === b.singers && a.wordTimingDrafts === b.wordTimingDrafts &&
+      a.lyricsDraft === b.lyricsDraft && a.draftPending === b.draftPending && a.cdgPath === b.cdgPath &&
+      a.decodedCdg === b.decodedCdg && a.backdrop === b.backdrop && a.loop === b.loop && a.style === b.style &&
+      a.presentation === b.presentation && a.flags.length === b.flags.length && a.flags.every((id, i) => id === b.flags[i]) &&
+      a.review.size === b.review.size && [...a.review].every(([id, line]) => b.review.get(id) === line)
+    ),
+  });
+  resetProjectHistory.current = history.reset;
 
   useEffect(() => {
     if (projectTransition) return;
@@ -1380,14 +1506,18 @@ export function App() {
     } finally { setProjectTransition(false); }
   };
   const saveProject = async (saveAs = false): Promise<StudioProjectOrigin | undefined> => {
-    if (saveAs && separationJob.current) return;
+    if (visualChangesPending || busy || timing || (saveAs && separationJob.current) || (!saveAs && !projectChanged && !draftPending)) return;
     if (draftPending) { setError('Build cues from the new lyric text before saving the project.'); return; }
     setBusy(true); setError('');
     try {
       const saved = await window.studio.saveProject(currentProject, saveAs ? undefined : openedProject ?? undefined);
       if (!saved) return;
-      setLyricStyle(normalizeLyricStyle(saved.project.lyricStyle));
-      setVideoPresentation(normalizeVideoPresentation(saved.project.videoPresentation));
+      history.withoutRecording();
+      const style = normalizeLyricStyle(saved.project.lyricStyle);
+      const presentation = normalizeVideoPresentation(saved.project.videoPresentation);
+      setLyricStyle(style);
+      setVideoPresentation(presentation);
+      setVisualDraft(current => current && { ...current, style, presentation });
       setSingers(saved.project.singers ?? []);
       setOpenedProject({ file: saved.file, revision: saved.revision, snapshot: JSON.stringify(saved.project) });
       setStatus('Saved ' + basename(saved.file) + '.');
@@ -1461,8 +1591,8 @@ export function App() {
   };
 
   const editorInert = projectTransition || recoveryOpen || voiceRecorderOpen || songImportOpen || settingsOpen || appearanceOpen || projectFilesOpen;
-  const menuEnabled = !editorInert && !visualSettingsOpen && !busy && !timing;
-  const helpEnabled = settingsLoaded && !projectTransition && !recoveryOpen && !voiceRecorderOpen && !songImportOpen && !appearanceOpen && !visualSettingsOpen && !projectFilesOpen;
+  const menuEnabled = !editorInert && !visualChangesPending && !busy && !timing;
+  const helpEnabled = settingsLoaded && !projectTransition && !recoveryOpen && !voiceRecorderOpen && !songImportOpen && !appearanceOpen && !visualChangesPending && !projectFilesOpen;
   const hasStems = stems.length > 0, hasLyrics = lines.length > 0, hasCdg = Boolean(cdgPath), canStyle = !cdgPlayer;
   const openPreferences = (section: StudioPreferenceSection = 'tools') => { setSettingsSection(section); setSettingsOpen(true); };
   const pickAudio = () => { void window.studio.chooseAudioFiles().then(addLocalPaths).catch(cause => setError(preferenceError(cause))); };
@@ -1485,6 +1615,7 @@ export function App() {
     });
   };
   const pickLyrics = () => {
+    setVisualDraft(null);
     setWorkspace('lyrics');
     setBusy(true);
     void window.studio.chooseLyricFile().then(file => { if (file) importLyrics(file); })
@@ -1511,6 +1642,8 @@ export function App() {
       case 'open-recent': if (file) void openProject(file); break;
       case 'save': void saveProject(); break;
       case 'save-as': void saveProject(true); break;
+      case 'undo-project': if (history.undo()) setStatus('Undid the last project edit.'); break;
+      case 'redo-project': if (history.redo()) setStatus('Redid the last project edit.'); break;
       case 'import-url': showSongUrlImport(); break;
       case 'preferences': openPreferences(); break;
       case 'appearance': setAppearanceOpen(true); break;
@@ -1543,18 +1676,20 @@ export function App() {
   }, [externalProject, menuEnabled, separationProgress, projectChanged, draftPending, applyOpenedProject]);
   useEffect(() => {
     void window.studio.updateMenu({ editing: menuEnabled, help: helpEnabled, stems: hasStems, lyrics: hasLyrics, cdg: hasCdg, styling: canStyle,
+      save: projectChanged && !draftPending, undo: history.canUndo, redo: history.canRedo,
       projectSwitch: !separationProgress, theme: appearance.theme, accent: appearance.accent }).catch(() => { /* Toolbar actions remain available. */ });
-  }, [menuEnabled, helpEnabled, hasStems, hasLyrics, hasCdg, canStyle, separationProgress, appearance.theme, appearance.accent]);
+  }, [menuEnabled, helpEnabled, hasStems, hasLyrics, hasCdg, canStyle, projectChanged, draftPending,
+    history.canUndo, history.canRedo, separationProgress, appearance.theme, appearance.accent]);
   const handleShortcut = useRef<(event: KeyboardEvent) => void>(() => {});
   handleShortcut.current = event => {
     if (editorInert || busy) return;
     const action = studioShortcutForEvent(shortcuts, event, timing);
     if (!action) return;
-    if (visualSettingsOpen && !['play-pause', 'restart', 'skip-backward', 'skip-forward'].includes(action)) return;
+    if (visualChangesPending && !['play-pause', 'restart', 'skip-backward', 'skip-forward'].includes(action)) return;
     if (action === 'split-line' && (workspace !== 'lyrics' || !selectedCue)) return;
     event.preventDefault();
     switch (action) {
-      case 'open': case 'save': case 'save-as': case 'preferences': case 'keybindings':
+      case 'open': case 'save': case 'save-as': case 'undo-project': case 'redo-project': case 'preferences': case 'keybindings':
       case 'appearance': case 'lyrics-style': case 'export-mp4': case 'export-kit': case 'export-cdg': case 'export-lrc':
         menuAction.current(action); break;
       case 'play-pause': if (stems.some(stem => stem.url)) void togglePlay(); break;
@@ -1626,8 +1761,16 @@ export function App() {
   const selectedSingerCueCount = singersOpen && multipleSingers ? lines.filter(line => cueSelection.has(line.id)).length : 0;
   const projectTitle = title.trim() || 'Untitled Project';
   const fileName = openedProject ? basename(openedProject.file) : undefined;
-  const projectActionsDisabled = busy || timing;
-  const projectSwitchDisabled = projectActionsDisabled || Boolean(separationProgress);
+  const projectBlocked = visualChangesPending ? 'Save or cancel the Appearance changes first.'
+    : timing ? 'Finish or cancel the timing session first.' : busy ? 'Wait for the current operation to finish.' : undefined;
+  const projectSwitchReason = projectBlocked ?? (separationProgress ? 'Wait for stem separation to finish.' : undefined);
+  const saveDisabledReason = projectBlocked ?? (draftPending ? 'Build cues from the lyric draft before saving the project.'
+    : projectChanged ? undefined : 'There are no changes to save.');
+  const projectSwitchDisabled = Boolean(projectSwitchReason);
+  const waveformRelevant = workspace === 'audio' || workspace === 'lyrics';
+  const backdropName = background?.path ? basename(background.path) : '';
+  const previewHeading = visualSettingsOpen && visualDraft
+    ? visualDraft.panel === 'lyrics' ? 'Lyric Appearance' : 'Video Presentation' : 'Singer Preview';
   const { title: _presetTitle, subtitle: _presetSubtitle, ...titleStyle } = videoPresentation.titleCard;
   const presetControls = <AppearancePresetControls kind="appearance" value={{ lyrics: lyricStyle, title: titleStyle }}
     onChange={applyAppearancePreset}
@@ -1635,31 +1778,95 @@ export function App() {
       setFreshLyricStyle(normalizeLyricStyle(style.lyrics));
       setFreshTitle(normalizeTitleCard(style.title));
     }} />;
+  const appearanceNavigation = <nav className="appearance-navigation" aria-label="Appearance settings">
+    <button type="button" aria-pressed={visualDraft?.panel === 'lyrics'} onClick={showLyricAppearance}>Lyric Appearance</button>
+    <button type="button" aria-pressed={visualDraft?.panel === 'presentation'} onClick={showVideoPresentation}>Video Presentation</button>
+  </nav>;
+
+  const showCueMenu = (line: LyricLine, textEditing = false) => {
+    if (busy || timing) return;
+    const index = lines.indexOf(line);
+    if (index === -1) return;
+    const playhead = currentPlayhead();
+    const draft = wordTimingDrafts[line.id];
+    const canSplit = !draft && !line.words.length && Boolean(line.text.trim());
+    const splitLine = Boolean(planLyricLineSplit(line, playhead, draft));
+    const flag = flaggedCueIds.has(line.id) ? 'clear' : line.text.trim() ? 'mark' : undefined;
+    if (!canSplit && !splitLine && !flag && !canSyncLyrics) return;
+    const selection = Boolean(cueSelection.size > 1 && selectedSyncScope && cueSelection.has(line.id));
+    setSelectedCueId(line.id);
+    void window.studio.timingContextMenu({ kind: 'cue-line', split: canSplit, splitLine, flag, sync: canSyncLyrics, selection, textEditing })
+      .then(action => {
+        if (action === 'split-words') splitCue(line.id);
+        if (action === 'split-line') splitCueAtPlayhead(line, playhead);
+        if (action === 'toggle-flag') toggleCueFlag(line.id);
+        if (action === 'sync-cue') void alignLyrics({ startIndex: index, endIndex: index });
+        if (action === 'sync-selection' && selectedSyncScope) void alignLyrics(selectedSyncScope);
+        if (action === 'sync-to-end') syncCueToEnd(index);
+      }).catch(cause => setError(preferenceError(cause)));
+  };
+  const commitWaveformTiming = (before: LyricLine, after: LyricLine, edit: WaveformTimingEdit) => {
+    if (busy || timing || !linesRef.current.includes(before)) return;
+    history.endGroup();
+    setLines(current => current.map(line => line === before ? after : line));
+    if (edit.wordIndex === undefined && wordTimingDrafts[before.id]) {
+      setWordTimingDrafts(current => ({
+        ...current,
+        [before.id]: current[before.id].map(word => ({
+          startSeconds: word.startSeconds === undefined ? undefined : mapCueTime(before, after, word.startSeconds),
+          endSeconds: word.endSeconds === undefined ? undefined : mapCueTime(before, after, word.endSeconds),
+        })),
+      }));
+    }
+  };
 
   return <div className="app-shell" data-theme={appearance.theme} data-accent={appearance.accent}
-    style={{ '--inspector-width': inspectorWidth + 'px' } as CSSProperties}>
-    <header className="topbar" inert={editorInert || visualSettingsOpen}>
+    style={{ '--inspector-width': inspectorWidth + 'px' } as CSSProperties}
+    onFocusCapture={event => { if ((event.target as HTMLElement).matches('[data-history-edit]')) history.beginGroup(); }}
+    onBlurCapture={event => { if ((event.target as HTMLElement).matches('[data-history-edit]')) history.endGroup(); }}
+    onPointerDownCapture={event => {
+      if ((event.target as HTMLElement).closest('[data-history-drag], .syllable-divider')) history.beginGroup();
+    }}
+    onPointerUp={event => {
+      if ((event.target as HTMLElement).closest('[data-history-drag], .syllable-divider')) requestAnimationFrame(history.endGroup);
+    }}
+    onPointerCancel={event => {
+      if ((event.target as HTMLElement).closest('[data-history-drag], .syllable-divider')) requestAnimationFrame(history.endGroup);
+    }}>
+    <header className="topbar" inert={editorInert}>
       <div className="studio-brand" role="img" aria-label="KaraStudio">
         <img src={appearance.theme === 'day' ? markLight : markDark} alt="" />
         <strong aria-hidden="true">KaraStudio</strong>
       </div>
       <div className="topbar-identity">
-        <strong title={fileName || projectTitle}>{projectTitle}</strong>
+        <TrackName title={title} artist={artist} disabled={Boolean(projectBlocked)} titleInput={songTitleInput}
+          onTitle={setTitle} onArtist={setArtist} />
         <span className="version-pill" aria-label="Application version">v{version}</span>
         {(updates?.status === 'available' || updates?.status === 'downloaded') && <button type="button" className="update-badge"
           aria-label={`KaraStudio ${updates.version} ${updates.status === 'downloaded' ? 'ready' : 'available'}`} onClick={() => openPreferences('updates')}>
           {updates.status === 'downloaded' ? 'Update Ready' : 'Update Available'}</button>}
       </div>
+      <div className="history-actions" aria-label="Project history">
+        <IconButton icon="undo" label="Undo" hint={shortcutHint('Undo project edit', 'undo-project')}
+          disabled={Boolean(projectBlocked) || !history.canUndo} disabledReason={projectBlocked ?? 'Nothing to undo.'}
+          onClick={() => menuAction.current('undo-project')} />
+        <IconButton icon="redo" label="Redo" hint={shortcutHint('Redo project edit', 'redo-project')}
+          disabled={Boolean(projectBlocked) || !history.canRedo} disabledReason={projectBlocked ?? 'Nothing to redo.'}
+          onClick={() => menuAction.current('redo-project')} />
+      </div>
       <div className="topbar-status" role="status">
         <span className={'status-dot' + (playing ? ' live' : '')} aria-hidden="true" />
-        <span>{playing ? 'Playing' : busy ? 'Working…' : projectChanged || draftPending ? 'Unsaved changes' : fileName ? 'Saved' : 'Ready'}</span>
+        <span>{playing ? 'Playing' : busy ? 'Working…' : projectChanged || draftPending || visualChangesPending ? 'Unsaved changes' : fileName ? 'Saved' : 'Ready'}</span>
       </div>
       <div className="topbar-actions">
-        <IconButton icon="folder" label="Open Project" hint={shortcutHint('Open Project', 'open')} disabled={projectSwitchDisabled} onClick={() => void openProject()} />
-        <IconButton icon="save" label="Save Project" hint={shortcutHint('Save Project', 'save')} disabled={projectActionsDisabled} onClick={() => void saveProject()} />
-        {openedProject && <IconButton icon="copy" label="Save As" hint={shortcutHint('Save As', 'save-as')} disabled={projectSwitchDisabled} onClick={() => void saveProject(true)} />}
+        <IconButton icon="folder" label="Open Project" hint={shortcutHint('Open Project', 'open')} disabled={projectSwitchDisabled} disabledReason={projectSwitchReason} onClick={() => void openProject()} />
+        <IconButton icon="save" label="Save Project" hint={shortcutHint('Save Project', 'save')} disabled={Boolean(saveDisabledReason)}
+          disabledReason={saveDisabledReason} onClick={() => void saveProject()} />
+        {openedProject && <IconButton icon="copy" label="Save As" hint={shortcutHint('Save As', 'save-as')}
+          disabled={projectSwitchDisabled || draftPending} disabledReason={projectSwitchReason ?? (draftPending ? saveDisabledReason : undefined)}
+          onClick={() => void saveProject(true)} />}
         <span className="toolbar-divider" aria-hidden="true" />
-        <IconButton icon="palette" label="Appearance" className="accent-button" onClick={() => setAppearanceOpen(true)} />
+        <IconButton icon="palette" label="App Theme" className="accent-button" onClick={() => setAppearanceOpen(true)} />
         <IconButton icon="settings" label="Preferences" hint={shortcutHint('Preferences', 'preferences')} onClick={() => openPreferences()} />
       </div>
     </header>
@@ -1671,13 +1878,20 @@ export function App() {
         <button type="button" disabled={projectSwitchDisabled} onClick={() => { setProjectFilesError(''); setProjectFilesOpen(true); }}>Review Files</button>
       </aside>}
     </div>
-    <main className="studio-workspace" inert={editorInert}>
-      <nav className="sidebar" aria-label="Workspace" inert={visualSettingsOpen}>
+    <main className="studio-workspace" data-workspace={workspace} inert={editorInert}>
+      <nav className="sidebar" aria-label="Workspace">
         <div className="eyebrow">Workspace</div>
-        {workspaces.map(item => <button type="button" key={item.id} className={'nav-item' + (workspace === item.id ? ' active' : '')}
-          aria-current={workspace === item.id ? 'page' : undefined} aria-controls="editor-panel" onClick={() => setWorkspace(item.id)}>
-          <StudioIcon name={item.icon} /><span>{item.label}</span>
-        </button>)}
+        {workspaces.map(item => {
+          const progress = item.id === 'audio' ? separationProgress?.message : item.id === 'lyrics' ? syncProgress?.message : undefined;
+          const fraction = item.id === 'audio' ? separationProgress?.progress : undefined;
+          return <button type="button" key={item.id} className={'nav-item' + (workspace === item.id ? ' active' : '')}
+            data-processing={Boolean(progress) || undefined}
+            data-tip={progress ? fraction === undefined ? progress : progress + ' · ' + Math.round(fraction * 100) + '% for the current step.' : undefined}
+            aria-current={workspace === item.id ? 'page' : undefined} aria-controls="editor-panel" onClick={() => selectWorkspace(item.id)}>
+            <StudioIcon name={item.icon} /><span>{item.label}</span>
+            {progress && <><span className="workspace-spinner" aria-hidden="true" /><ProcessingProgress label={progress} value={fraction} compact /></>}
+          </button>;
+        })}
         <div className="sidebar-project">
           <div className="eyebrow">Project</div>
           <button type="button" className="nav-item" disabled={projectSwitchDisabled} onClick={() => void showRecovery()}>
@@ -1689,24 +1903,30 @@ export function App() {
 
       <section className="panel preview-panel" aria-labelledby="preview-title">
         <div className="page-heading">
-          <div><div className="eyebrow">Project</div><h1 id="preview-title">Singer Preview</h1></div>
-          <div className="toolbar" inert={visualSettingsOpen}>
+          <div>
+            <div className="eyebrow">{visualSettingsOpen ? previewHeading : 'Project'}</div>
+            <h1 id="preview-title">{visualSettingsOpen ? appearanceSectionLabel(activeAppearanceSection) || 'Singer Preview' : previewHeading}</h1>
+          </div>
+          {!visualSettingsOpen && <div className="toolbar">
             <IconButton icon="palette" label="Lyric Appearance" disabled={!canStyle || busy || timing} onClick={showLyricAppearance} />
             <IconButton icon="film" label="Video Presentation" disabled={busy || timing} onClick={showVideoPresentation} />
             {background?.motion && <label className="row backdrop-loop" data-tip="Repeat the muted backdrop for the length of the song.">
               <input type="checkbox" checked={backgroundLoop} onChange={event => setBackgroundLoop(event.target.checked)} /> Loop
             </label>}
             {background && <button type="button" className="quiet" disabled={busy} onClick={() => { setBackground(null); setBackgroundLoop(true); }}
-              data-tip="Use the project’s background color.">Remove Background</button>}
-            <IconButton icon="image" label="Choose Background" hint="Choose a background image, GIF, or muted MP4" disabled={!canStyle || busy} onClick={() => void chooseBackground()} />
-          </div>
-        </div>
-        <div className="project-fields" inert={visualSettingsOpen}>
-          <label className="field-label">Song Title<input ref={songTitleInput} aria-label="Song title" placeholder="Untitled song" value={title} onChange={event => setTitle(event.target.value)} /></label>
-          <label className="field-label">Artist<input aria-label="Artist" placeholder="Artist name" value={artist} onChange={event => setArtist(event.target.value)} /></label>
+              data-tip={'Remove ' + (backdropName || 'the current backdrop') + ' and use the project’s background color.'}>Remove Background</button>}
+            <IconButton icon="image" label={background ? 'Change Background' : 'Choose Background'} marked={Boolean(backdropName)}
+              hint={backdropName ? 'Current backdrop · ' + backdropName : 'Choose a video or a static image to show behind the lyrics.'}
+              disabled={!canStyle || busy} onClick={() => void chooseBackground()} />
+          </div>}
         </div>
         <div className="preview-well">
-          <div className="preview-stage" style={{ backgroundColor: lyricStyle.backgroundColor }} aria-label="Karaoke lyrics preview">
+          {previewMode ? <VideoPreview key={previewMode} mode={previewMode} value={videoPresentation} lines={videoPreviewLines} duration={previewDuration}
+            stems={stems} volume={volume} title={title} artist={artist} singers={singers} style={lyricStyle} font={previewFont}
+            footerCustomFamily={footerPreviewFont.family} backdrop={background?.url ? background : null} loop={backgroundLoop} cdg={cdgPlayer}
+            assets={{ logo: presentationLogo?.url, openingAnimation: openingAnimation?.url, closingAnimation: closingAnimation?.url,
+              titleBackground: titleBackground?.url ? { url: titleBackground.url, motion: titleBackground.motion === true } : undefined }} />
+          : <div className="preview-stage" style={{ backgroundColor: lyricStyle.backgroundColor }} aria-label="Karaoke lyrics preview">
             {cdgPlayer ? <CdgPreview player={cdgPlayer} seconds={position} playing={playing} livePosition={livePosition} /> : <>
               {background?.url && <BackdropPreview key={background.url} url={background.url} motion={background.motion}
                 looping={backgroundLoop} position={position} playing={playing} rate={timing ? timingSpeed : 1} onError={setError} />}
@@ -1719,27 +1939,25 @@ export function App() {
               </div>}
             </>}
             <PreviewLogo url={presentationLogo?.url} value={videoPresentation.logo} />
-          </div>
+          </div>}
         </div>
       </section>
 
       <WorkspaceSeparator width={inspectorWidth} maximum={inspectorMaximum} resize={resizeInspector} />
 
       <aside ref={inspectorRef} className={'panel inspector' + (visualSettingsOpen ? ' visual-inspector' : '')} id="editor-panel"
-        aria-label={visualSettingsOpen ? 'Visual settings' : workspaces.find(item => item.id === workspace)?.label}>
-        {visualDraft?.panel === 'presentation' ? <VideoPresentationDialog value={visualDraft.presentation}
+        aria-label={visualSettingsOpen ? previewHeading : workspaces.find(item => item.id === workspace)?.label}>
+        {visualSettingsOpen && visualDraft?.panel === 'presentation' ? <VideoPresentationDialog value={visualDraft.presentation}
+          section={presentationSection} changeSection={setPresentationSection} navigation={appearanceNavigation} dirty={visualChangesPending}
           change={presentation => setVisualDraft(current => current && { ...current, presentation })}
           presets={presetControls}
-          pick={asset => choosePresentationAsset(asset, true)} close={() => setVisualDraft(null)}
+          pick={asset => choosePresentationAsset(asset, true)} close={cancelVisualDraft}
           save={saveVisualDraft} songTitle={title} artist={artist}
-          missing={projectFileIssues.some(issue => ['logo', 'openingAnimation', 'closingAnimation', 'titleBackground', 'footerFont'].includes(issue.kind))}
-          preview={<VideoPreview value={visualDraft.presentation} lines={videoPreviewLines} duration={previewDuration} stems={stems} volume={volume} title={title} artist={artist} singers={singers}
-            style={lyricStyle} font={previewFont} footerCustomFamily={footerPreviewFont.family} backdrop={background?.url ? background : null} loop={backgroundLoop} cdg={cdgPlayer}
-            assets={{ logo: presentationLogo?.url, openingAnimation: openingAnimation?.url, closingAnimation: closingAnimation?.url,
-              titleBackground: titleBackground?.url ? { url: titleBackground.url, motion: titleBackground.motion === true } : undefined }} />} />
-        : visualDraft ? <LyricAppearance value={visualDraft.style}
+          missing={projectFileIssues.some(issue => ['logo', 'openingAnimation', 'closingAnimation', 'titleBackground', 'footerFont'].includes(issue.kind))} />
+        : visualSettingsOpen && visualDraft ? <LyricAppearance value={visualDraft.style}
+          section={lyricAppearanceSection} changeSection={setLyricAppearanceSection} navigation={appearanceNavigation} dirty={visualChangesPending}
           change={style => setVisualDraft(current => current && { ...current, style })} presets={presetControls}
-          close={() => setVisualDraft(null)} save={saveVisualDraft}
+          close={cancelVisualDraft} save={saveVisualDraft}
           showHighlight={!editableSingers.length} backdrop={visualDraft.backdrop ?? undefined}
           busy={busy} loop={visualDraft.loop} chooseBackdrop={() => void chooseBackground(true)}
           changeLoop={loop => setVisualDraft(current => current && { ...current, loop })}
@@ -1784,16 +2002,19 @@ export function App() {
                 <select aria-label={stem.name + ' role'} value={stem.role} onChange={event => updateStem(stem.id, { role: event.target.value as StudioRole })}>
                   {roles.map(role => <option key={role} value={role}>{role[0].toUpperCase() + role.slice(1)}</option>)}
                 </select>
-                <input aria-label={stem.name + ' voice label'} placeholder="Voice or part" value={stem.voice} onChange={event => updateStem(stem.id, { voice: event.target.value })} />
+                <input aria-label={stem.name + ' voice label'} placeholder="Voice or part" data-history-edit value={stem.voice} onChange={event => updateStem(stem.id, { voice: event.target.value })} />
               </div>
               <label className="row stem-volume muted"><span>Volume</span>
-                <input aria-label={stem.name + ' volume'} className="grow" type="range" min="0" max="1" step="0.01" value={stem.volume} onChange={event => updateStemVolume(stem.id, Number(event.target.value))} />
+                <input aria-label={stem.name + ' volume'} data-history-drag className="grow" type="range" min="0" max="1" step="0.01" value={stem.volume} onChange={event => updateStemVolume(stem.id, Number(event.target.value))} />
                 <output>{Math.round(stem.volume * 100)}%</output>
               </label>
             </article>)}
           </div>
           <div className="inspector-section">
-            <button type="button" disabled={!stems.some(stem => stem.path) || busy || timing || !!separationProgress} data-tip="Save separated audio beside this project using the model selected in Preferences." onClick={() => void separate()}>Separate a Source Track…</button>
+            <span className="processing-anchor" data-tip="Save separated audio beside this project using the model selected in Preferences.">
+              <button type="button" disabled={!stems.some(stem => stem.path) || busy || timing || !!separationProgress} onClick={() => void separate()}>Separate a Source Track…</button>
+            </span>
+            {separationProgress && <StemSeparationProgress job={separationProgress} />}
           </div>
         </>}
 
@@ -1829,6 +2050,9 @@ export function App() {
                 data-tip="Re-sync only the sections you marked for AI Sync."
                 onClick={() => void syncFlaggedCues()}>AI Sync Flagged Cues</button>
             </div>}
+            {syncProgress?.flagged && <div className="sync-progress-row">
+              <ProcessingProgress label="AI Sync Flagged Cues" /><span>{syncProgress.message}</span>
+            </div>}
           </section>}
           <div className="toolbar inspector-actions">
             <button type="button" disabled={busy || timing} onClick={pickLyrics} data-tip={shortcutHint('Import a lyrics file', 'import-lyrics')}>
@@ -1862,7 +2086,7 @@ export function App() {
                 </label>
                 <button type="button" onClick={() => setLyricVersions(null)}>Cancel</button>
               </div>}
-              <textarea rows={5} className="small-input" aria-label="Lyrics text" placeholder="Paste lyrics or import a text file" value={displayTimingMarker(lyricsDraft, splitMarker)}
+              <textarea rows={5} className="small-input" aria-label="Lyrics text" data-history-edit placeholder="Paste lyrics or import a text file" value={displayTimingMarker(lyricsDraft, splitMarker)}
                 data-tip={splitMarkerTip}
                 onChange={event => setLyricText(canonicalTimingMarker(event.target.value, splitMarker))} />
               <LyricFormatFields value={formatterOptions} onChange={setLyricFormatOverride} disabled={busy || timing} />
@@ -1895,6 +2119,9 @@ export function App() {
               <button type="button" data-tip={shortcutHint('Play from the current position and tap each word as it begins.', 'time-words')} disabled={!canStartTiming} onClick={() => void beginTiming('word')}>Time Words</button>
               <button type="button" aria-expanded={shiftOpen} aria-controls="shift-timings" disabled={!lines.length || busy || timing} onClick={() => setShiftOpen(value => !value)}>Shift Timings…</button>
             </div>
+            {syncProgress && !syncProgress.flagged && <div className="sync-progress-row">
+              <ProcessingProgress label="AI Sync" /><span>{syncProgress.message}</span>
+            </div>}
             {!timing && <TimingSpeedSelect value={timingSpeed} disabled={busy} onChange={changeTimingSpeed} />}
             {syncSectionOpen && lines.length > 0 && <div className="stack sync-scopes" id="lyric-sync-section">
               <div className="toolbar">
@@ -1928,9 +2155,6 @@ export function App() {
               <div className="toolbar">
                 <button type="button" disabled={busy || timing || !shiftIds.size || !(shiftAmount > 0 && shiftAmount <= 3600)} onClick={() => shiftCues(shiftIds, -shiftAmount)}>Earlier</button>
                 <button type="button" disabled={busy || timing || !shiftIds.size || !(shiftAmount > 0 && shiftAmount <= 3600)} onClick={() => shiftCues(shiftIds, shiftAmount)}>Later</button>
-                {undoShift?.after === lines && undoShift.afterDrafts === wordTimingDrafts && <button type="button" disabled={busy || timing} onClick={() => {
-                  setLines(undoShift.before); setWordTimingDrafts(undoShift.drafts); setUndoShift(undefined); setStatus('Restored lyric timings.');
-                }}>Undo Shift</button>}
               </div>
             </div>}
             <small className="muted">AI Sync engine · {aligner.label}</small>
@@ -1945,9 +2169,7 @@ export function App() {
               const words = line.words.length ? line.words : timingWords ? timingSession?.prepared[index].words ?? []
                 : draft ? lyricTimingTokens(line).map((text, index) => ({ text, ...draft[index] })) : [];
               const canSplit = !timing && !busy && !words.length && Boolean(line.text.trim());
-              const split = canSplit ? () => splitCue(line.id) : undefined;
               const selectCue = () => setSelectedCueId(line.id);
-              const canSyncSelection = Boolean(cueSelection.size > 1 && selectedSyncScope && cueSelection.has(line.id));
               return <article className={'cue-block' + ((timing ? index === timingTarget?.line : index === activeCue) ? ' active' : '')}
                 ref={timelineCue?.id === line.id ? timelineCueRef : undefined}
                 aria-label={flagged ? `Cue ${index + 1} marked for AI Sync` : needsReview ? `Cue ${index + 1} needs timing review` : undefined}
@@ -1958,21 +2180,8 @@ export function App() {
                   const input = event.target instanceof HTMLInputElement ? event.target : null;
                   const textEditing = input?.classList.contains('cue-text') === true;
                   if (busy || timing || input && !textEditing) return;
-                  const playhead = currentPlayhead();
-                  const splitLine = Boolean(planLyricLineSplit(line, playhead, draft));
-                  const flag = flagged ? 'clear' : line.text.trim() ? 'mark' : undefined;
-                  if (!split && !splitLine && !flag && !canSyncLyrics) return;
-                  event.preventDefault(); selectCue();
-                  void window.studio.timingContextMenu({ kind: 'cue-line', split: canSplit, splitLine, flag, sync: canSyncLyrics,
-                    selection: canSyncSelection, textEditing })
-                    .then(action => {
-                      if (action === 'split-words') split?.();
-                      if (action === 'split-line') splitCueAtPlayhead(line, playhead);
-                      if (action === 'toggle-flag') toggleCueFlag(line.id);
-                      if (action === 'sync-cue') void alignLyrics({ startIndex: index, endIndex: index });
-                      if (action === 'sync-selection' && selectedSyncScope) void alignLyrics(selectedSyncScope);
-                      if (action === 'sync-to-end') syncCueToEnd(index);
-                    }).catch(cause => setError(preferenceError(cause)));
+                  event.preventDefault();
+                  showCueMenu(line, textEditing);
                 }}>
                 {showCueSelection
                   ? <label className="cue-selection">
@@ -1984,14 +2193,15 @@ export function App() {
                     {String(index + 1).padStart(2, '0')}
                   </button>}
                 <input className="cue-text" aria-label={'Lyric line ' + (index + 1)} value={visibleLyricInputs[index]} disabled={busy || timing}
-                  data-tip={splitMarkerTip}
+                  data-tip={splitMarkerTip} data-history-edit
                   onChange={event => updateCueText(line, event.target.value)} />
                 <div className="cue-times">
                   {(['startSeconds', 'endSeconds'] as const).map(field => <input key={field}
                     aria-label={'Line ' + (index + 1) + ' ' + (field === 'startSeconds' ? 'start' : 'end')} type="number" min="0" step="0.001"
+                    data-timing-edge={field} data-word-index="" data-history-edit
                     value={timingPosition(line[field])} disabled={busy || timing}
                     onChange={event => updateLine(line.id, { [field]: event.target.valueAsNumber })}
-                    onContextMenu={event => void timingFieldMenu(event, time => updateLine(line.id, { [field]: time }), split)} />)}
+                    onContextMenu={event => void timingFieldMenu(event, time => updateLine(line.id, { [field]: time }), canSplit ? () => splitCue(line.id) : undefined)} />)}
                 </div>
                 {multipleSingers && <CueSingerSelect singers={editableSingers} value={getLyricSinger(line)} compact
                   label={'Singer for cue ' + (index + 1)} disabled={busy || timing} change={slot => assignSinger(slot, new Set([line.id]))} />}
@@ -2029,6 +2239,7 @@ export function App() {
                       };
                       return <input key={field} aria-label={'Line ' + (index + 1) + ' word ' + (wordIndex + 1) + ' ' + (field === 'startSeconds' ? 'start' : 'end')}
                         type="number" min="0" step="0.001" value={word[field] === undefined ? '' : timingPosition(word[field])} disabled={busy || timing}
+                        data-timing-edge={field} data-word-index={wordIndex} data-history-edit
                         onChange={event => {
                           const time = event.target.valueAsNumber;
                           update(Number.isFinite(time) ? Math.max(0, time) : undefined);
@@ -2085,9 +2296,17 @@ export function App() {
       </aside>
 
       <section className="transport" aria-label="Playback and timeline">
-        {separationProgress && <StemSeparationProgress job={separationProgress} />}
-        {waveform && <WaveformTimeline overview={waveform} duration={previewDuration} position={position} lines={lines} singers={singers} highlightColor={lyricStyle.highlightColor}
-          disabled={busy || timing || visualSettingsOpen} seek={seek} moveCue={moveCue} onCueSelection={revealTimelineCue} appearance={appearance.theme + ':' + appearance.accent} />}
+        {waveform && <div hidden={!waveformRelevant}>
+          <WaveformTimeline overview={waveform} duration={previewDuration} position={position} lines={lines} singers={singers} highlightColor={lyricStyle.highlightColor}
+            showCueTrack={workspace === 'lyrics'} selectedCueId={selectedCue?.id}
+            disabled={busy || timing || !waveformRelevant} seek={seek} moveCue={moveCue} onCueSelection={revealTimelineCue}
+            onCueTimingChange={commitWaveformTiming} onCueTimingFocus={(id, edge, wordIndex) => {
+              revealTimelineCue(id); setTimelineCue({ id, edge, wordIndex, focusInput: true });
+            }} onCueContextMenu={id => {
+              const line = lines.find(cue => cue.id === id);
+              if (line) { revealTimelineCue(id); showCueMenu(line); }
+            }} appearance={appearance.theme + ':' + appearance.accent} />
+        </div>}
         {timingSession && <div ref={captureBar} className="capture-bar row" role="group" aria-label="Manual lyric timing" tabIndex={-1}>
           <span className="status-dot live" aria-hidden="true" />
           <span className="grow">Capturing {timingSession.mode} timing</span>
@@ -2180,5 +2399,6 @@ export function App() {
       shortcuts={shortcuts} onSaveShortcuts={saveShortcuts} close={() => setSettingsOpen(false)} onSave={(value, scope) => {
       setSettings(value); setSettingsOpen(false); setStatus(scope === 'session' ? 'Preferences saved.' : 'Preferences and reset defaults saved.');
     }} />}
+    <StudioTooltip />
   </div>;
 }

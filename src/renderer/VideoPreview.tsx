@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toRenderTiming, type LyricLine, type StudioStem } from '../domain/project';
 import type { StudioSinger } from '../domain/singers';
 import { lyricFonts, type LyricStyle } from '../domain/lyric-style';
-import { titleCardLayout, videoCountdownBar, videoTimeline,
+import { defaultVideoPresentation, titleCardLayout, videoCountdownBar, videoTimeline,
   type VideoAnimation, type VideoLogo, type VideoPresentation } from '../domain/video-presentation';
-import { videoLogoIntervals, videoScenesAt } from '../domain/video-scene-transitions';
+import { videoLogoIntervals, videoScenes, videoScenesAt } from '../domain/video-scene-transitions';
 import { KaraFunPlayer } from '../shared/from-booth/display/karafun-player';
 import { paintKaraFunLyrics } from '../shared/from-booth/display/karafun-lyrics';
 import { BackdropPreview } from './BackdropPreview';
 import { CdgPreview } from './CdgPreview';
 import type { CdgPlayer } from '../domain/cdg';
 import { paintStudioBars } from './lyric-bars';
+import { appearanceSectionLabel, type AppearancePreviewMode } from './appearance-sections';
+import { lyricAppearanceDemo } from './appearance-preview-demo';
 
 export function PreviewLogo({ url, value }: { url?: string; value: VideoLogo }) {
   if (!url) return null;
@@ -22,8 +24,9 @@ export function PreviewLogo({ url, value }: { url?: string; value: VideoLogo }) 
   }} />;
 }
 
-function AnimationPreview({ url, settings, elapsed, playing, opacity, translateX, report }: {
-  url: string; settings: VideoAnimation; elapsed: number; playing: boolean; opacity: number; translateX: number; report(error: string): void;
+function AnimationPreview({ url, settings, elapsed, playing, opacity, translateX, silent, report }: {
+  url: string; settings: VideoAnimation; elapsed: number; playing: boolean; opacity: number; translateX: number;
+  silent: boolean; report(error: string): void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const sync = () => {
@@ -38,7 +41,7 @@ function AnimationPreview({ url, settings, elapsed, playing, opacity, translateX
     if (!playing) element.pause();
   };
   useEffect(sync, [elapsed, playing, settings.speed, url]);
-  return <video className="presentation-clip" ref={video} src={url} muted={settings.muted} playsInline preload="auto"
+  return <video className="presentation-clip" ref={video} src={url} muted={silent || settings.muted} playsInline preload="auto"
     aria-label="Animation preview" onLoadedMetadata={sync} onError={() => report('KaraStudio could not decode the animation preview.')}
     style={{ opacity, transform: `translateX(${translateX}%)` }} />;
 }
@@ -48,28 +51,93 @@ type Props = {
   style: LyricStyle; font: string; footerCustomFamily: string; value: VideoPresentation; singers: StudioSinger[];
   assets: { logo?: string; openingAnimation?: string; closingAnimation?: string; titleBackground?: { url: string; motion: boolean } };
   backdrop: { url: string; motion: boolean } | null; loop: boolean; cdg: CdgPlayer | null;
+  mode?: AppearancePreviewMode;
 };
+type AnimationLoop = 'clip' | 'enter' | 'exit';
 const labelTime = (time: number) => Math.floor(time / 60) + ':' + (time % 60).toFixed(1).padStart(4, '0');
 
 /** The presentation clock leaves the editor playhead on the original audio timeline. */
-export function VideoPreview({ lines, duration, stems, volume, title, artist, style, font, footerCustomFamily, value, singers, assets, backdrop, loop, cdg }: Props) {
-  const plan = useMemo(() => videoTimeline(lines, duration, value, style), [lines, duration, value, style]);
-  const lyrics = useMemo(() => toRenderTiming(lines, duration, style, singers), [lines, duration, style, singers]);
+export function VideoPreview({ lines, duration, stems, volume, title, artist, style, font, footerCustomFamily, value, singers,
+  assets, backdrop, loop, cdg, mode = 'full' }: Props) {
+  const demo = useMemo(() => lyricAppearanceDemo(mode, lines, style), [mode, lines, style]);
+  const renderLines = demo?.lines ?? lines;
+  const renderDuration = demo?.duration ?? duration;
+  const presentation = useMemo(() => {
+    if (demo) return { ...defaultVideoPresentation, logo: value.logo };
+    if (mode === 'title' && !value.titleCard.enabled) return { ...value, titleCard: { ...value.titleCard, enabled: true } };
+    return value;
+  }, [demo, mode, value]);
+  const plan = useMemo(() => videoTimeline(renderLines, renderDuration, presentation, style),
+    [renderLines, renderDuration, presentation, style]);
+  const lyrics = useMemo(() => toRenderTiming(renderLines, renderDuration, style, singers),
+    [renderLines, renderDuration, style, singers]);
   const openingCountdown = useMemo(() => videoCountdownBar(plan, style), [plan, style]);
-  const [position, setPosition] = useState(0), [playing, setPlaying] = useState(false);
+  const animation = mode === 'openingAnimation' || mode === 'closingAnimation' ? mode : null;
+  const animationClip = animation ? presentation[animation] : null;
+  const [animationLoop, setAnimationLoop] = useState<AnimationLoop>('clip');
+  const previousClip = useRef(animationClip);
+  const scenePlan = useMemo(() => animation ? videoScenes(plan, presentation) : [], [animation, plan, presentation]);
+  const sceneIndex = scenePlan.findIndex(scene => scene.kind === animation);
+  const focusedScene = scenePlan[sceneIndex];
+  const followingScene = scenePlan[sceneIndex + 1];
+  let animationStart = Math.max(0, (focusedScene?.visibleStart ?? 0) - .25);
+  let animationEnd = Math.min(plan.duration, focusedScene ? focusedScene.visibleEnd + .35 : plan.duration);
+  if (focusedScene && animationLoop === 'enter') {
+    animationEnd = Math.min(animationEnd, (focusedScene.entrance?.end ?? focusedScene.start) + 1);
+  } else if (focusedScene && animationLoop === 'exit') {
+    // Include the scene being revealed. The export may apply the selected exit
+    // before the boundary or the neighboring entrance after it.
+    animationStart = Math.max(animationStart, Math.min(focusedScene.end - .45, (followingScene?.entrance?.start ?? focusedScene.end) - .45));
+  }
+  const missingAnimation = Boolean(animation && (!assets[animation] || !focusedScene));
+  const sample = Boolean(demo || animation);
+  const start = demo?.start ?? animationStart;
+  const end = demo?.end ?? animationEnd;
+  const rate = demo?.speed ?? 1;
+  const [position, setPosition] = useState(start);
+  const [playing, setPlaying] = useState(() =>
+    sample && !missingAnimation && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [error, setError] = useState('');
   const [audioReady, setAudioReady] = useState(false);
-  const clock = useRef(0), active = useRef(false), pending = useRef(false);
+  const clock = useRef(start), active = useRef(playing), pending = useRef(false);
   const audio = useRef<{ player: KaraFunPlayer; id: string } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const hasAudio = duration > 0 && stems.some(stem => stem.url);
-  const at = Math.min(position, plan.duration);
-  const scenes = videoScenesAt(plan, value, at);
-  const showLogo = videoLogoIntervals(scenes, value.logo).some(({ start, end }) => at >= start && at < end);
+  const hasAudio = mode === 'full' && duration > 0 && stems.some(stem => stem.url);
+  const titleScene = plan.openingTitle ?? plan.closingTitle;
+  const at = mode === 'title' && titleScene
+    ? (titleScene.start + titleScene.end) / 2
+    : Math.max(start, Math.min(position, sample ? Math.max(start, end - .0001) : plan.duration));
+  const scenes = missingAnimation ? [] : videoScenesAt(plan, presentation, at);
+  const showLogo = videoLogoIntervals(scenes, presentation.logo).some(({ start, end }) => at >= start && at < end);
   const song = scenes.find(scene => scene.kind === 'song');
   const showSong = Boolean(song);
   const songAt = song ? song.mediaStart + song.elapsed : at;
-  const songPosition = Math.max(0, Math.min(duration, songAt - plan.audioStart));
+  const songPosition = Math.max(0, Math.min(renderDuration, songAt - plan.audioStart));
+
+  useLayoutEffect(() => {
+    const previous = previousClip.current;
+    previousClip.current = animationClip;
+    if (!animationClip || !previous) return;
+    if (animationClip.path !== previous.path) setAnimationLoop('clip');
+    else if (animationClip.enter !== previous.enter) setAnimationLoop('enter');
+    else if (animationClip.exit !== previous.exit) setAnimationLoop('exit');
+    else if (animationClip.transitionDuration !== previous.transitionDuration && animationLoop === 'clip') {
+      setAnimationLoop(animationClip.enter === 'cut' ? 'exit' : 'enter');
+    }
+  }, [animationClip, animationLoop]);
+
+  useLayoutEffect(() => {
+    if (mode === 'full' || mode === 'title') return;
+    // Start the edited transition again as soon as its speed or duration changes.
+    clock.current = start;
+    setPosition(start);
+  }, [mode, start, end, animationClip?.enter, animationClip?.exit, animationClip?.transitionDuration, animationClip?.speed, animationClip?.path]);
+
+  useEffect(() => {
+    if (!sample || missingAnimation || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    active.current = true;
+    setPlaying(true);
+  }, [mode, sample, missingAnimation]);
 
   useEffect(() => {
     if (!hasAudio) return;
@@ -101,7 +169,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
   }
   const toggle = () => {
     if (playing) { pause(); return; }
-    if (clock.current >= plan.duration) seek(0);
+    if (clock.current >= end) seek(start);
     active.current = true;
     setPlaying(true);
     const session = audio.current;
@@ -111,11 +179,12 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
     }
   };
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || missingAnimation || end <= start) return;
     let frame = 0, previous = performance.now();
     const tick = (now: number) => {
       if (!active.current) return;
-      const next = Math.min(plan.duration, clock.current + (now - previous) / 1000);
+      const elapsed = clock.current + (now - previous) / 1000 * rate;
+      const next = sample && elapsed >= end ? start + (elapsed - start) % (end - start) : Math.min(end, elapsed);
       previous = now;
       clock.current = next;
       setPosition(next);
@@ -133,19 +202,19 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
           }).catch(cause => setError(String(cause))).finally(() => { pending.current = false; });
         }
       }
-      if (next < plan.duration) frame = requestAnimationFrame(tick);
+      if (sample || next < end) frame = requestAnimationFrame(tick);
       else pause();
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, plan]);
+  }, [playing, plan, sample, missingAnimation, start, end, rate]);
 
   useEffect(() => {
     const layer = canvas.current;
     if (!showSong || !layer) return;
     const paint = () => {
       const hasSong = songAt >= plan.audioStart;
-      paintKaraFunLyrics(layer, lyrics, Math.min(duration, songAt - plan.audioStart), {
+      paintKaraFunLyrics(layer, lyrics, Math.min(renderDuration, songAt - plan.audioStart), {
         fontFamily: `"${font}", sans-serif`, respectPageColors: true, outlineColor: style.outlineColor,
       });
       if (hasSong) paintStudioBars(layer, openingCountdown ? lyrics.bars.filter((bar, index) => bar.start !== 0 || index === 0 && style.progressBar.enabled) : lyrics.bars, songPosition);
@@ -155,9 +224,9 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
     const observer = new ResizeObserver(paint);
     observer.observe(layer);
     return () => observer.disconnect();
-  }, [showSong, songPosition, songAt, duration, lyrics, font, style, openingCountdown, plan.audioStart]);
+  }, [showSong, songPosition, songAt, renderDuration, lyrics, font, style, openingCountdown, plan.audioStart]);
 
-  const card = value.titleCard;
+  const card = presentation.titleCard;
   const titleLayout = titleCardLayout(card, title, artist);
   const titlePosition = {
     left: titleLayout.x / titleLayout.width * 100 + '%', width: '86%',
@@ -169,52 +238,74 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
   const footerFont = card.footerFont === 'lyrics' ? font : card.footerFont === 'custom'
     ? footerCustomFamily
     : lyricFonts[card.footerFont].family;
-  return <div className="stack">
-    <div className="preview-stage presentation-preview" aria-label="Exported video preview">
-      {scenes.map(scene => {
-        const { kind, opacity, translateX } = scene;
-        const transform = `translateX(${translateX}%)`;
-        const key = kind + scene.start;
-        const moving = playing && at >= scene.mediaStart && scene.elapsed < scene.end - scene.start;
-        if (kind === 'black') return <div key={key} className="presentation-black" style={{ opacity, transform }} />;
-        if (kind === 'song') return <div key={key} className="presentation-song" style={{ backgroundColor: style.backgroundColor, opacity, transform }}>
-          {cdg ? <CdgPreview player={cdg} seconds={songPosition} playing={false} livePosition={() => songPosition} /> : <>
-            {backdrop?.url && <BackdropPreview url={backdrop.url} motion={backdrop.motion} looping={loop} position={songPosition}
-              playing={moving && at >= plan.audioStart} onError={setError} />}
-            <canvas ref={canvas} />
-          </>}
-        </div>;
-        if (kind === 'openingTitle' || kind === 'closingTitle') {
-          const visualTime = scene.mediaStart + scene.elapsed;
-          const titlePositionSeconds = card.backgroundSource === 'song' ? Math.max(0, visualTime - plan.audioStart) : scene.elapsed;
-          const titlePlaying = moving && (card.backgroundSource !== 'song' || at >= plan.audioStart);
-          return <div key={key} className="presentation-title" style={{ backgroundColor: card.backgroundSource === 'song' ? style.backgroundColor : '#000',
-            textAlign: card.align, fontFamily: `"${titleFont}", sans-serif`, opacity, transform }}>
-            {titleBackdrop && <BackdropPreview url={titleBackdrop.url} motion={titleBackdrop.motion} looping={titleLoop}
-              position={titlePositionSeconds} playing={titlePlaying} onError={setError} />}
-            <div className="presentation-title-tint" aria-hidden="true" style={{ backgroundColor: card.backgroundColor, opacity: card.backgroundOpacity }} />
-            <strong style={{ ...titlePosition, color: card.textColor, top: titleLayout.titleY / 10.8 + '%',
-              fontSize: card.titleSize / 19.2 + 'cqw' }}>{titleLayout.title}</strong>
-            {titleLayout.subtitle && <span style={{ ...titlePosition, color: card.subtitleColor, top: titleLayout.subtitleY / 10.8 + '%',
-              fontSize: card.subtitleSize / 19.2 + 'cqw' }}>{titleLayout.subtitle}</span>}
-            {titleLayout.footer && <span className="presentation-title-footer" style={{ color: card.footerColor,
-              left: titleLayout.footerX / 19.2 + '%', top: titleLayout.footerY / 10.8 + '%', fontFamily: `"${footerFont}", sans-serif`,
-              fontSize: card.footerSize / 19.2 + 'cqw' }}>{titleLayout.footer}</span>}
+  const stageLabel = mode === 'full' ? 'Exported video preview'
+    : appearanceSectionLabel(mode) + ' preview';
+  return <div className="appearance-media-preview">
+    <div className="appearance-media-frame">
+      <div className="preview-stage presentation-preview" aria-label={stageLabel}>
+        {missingAnimation && <div className="preview-empty">
+          <strong>{animationClip?.path ? 'Animation preview unavailable' : 'Choose an animation video'}</strong>
+        </div>}
+        {scenes.map(scene => {
+          const { kind, opacity, translateX } = scene;
+          const transform = `translateX(${translateX}%)`;
+          const key = kind + scene.start;
+          const moving = playing && at >= scene.mediaStart && scene.elapsed < scene.end - scene.start;
+          if (kind === 'black') return <div key={key} className="presentation-black" style={{ opacity, transform }} />;
+          if (kind === 'song') return <div key={key} className="presentation-song" style={{ backgroundColor: style.backgroundColor, opacity, transform }}>
+            {cdg && !demo ? <CdgPreview player={cdg} seconds={songPosition} playing={false} livePosition={() => songPosition} /> : <>
+              {backdrop?.url && <BackdropPreview url={backdrop.url} motion={backdrop.motion} looping={loop} position={songPosition}
+                playing={moving && at >= plan.audioStart} onError={setError} />}
+              <canvas ref={canvas} />
+            </>}
           </div>;
-        }
-        const url = assets[kind];
-        return url && <AnimationPreview key={key + url} url={url} settings={value[kind]} {...scene} playing={moving} report={setError} />;
-      })}
-      {showLogo && <PreviewLogo url={assets.logo} value={value.logo} />}
+          if (kind === 'openingTitle' || kind === 'closingTitle') {
+            const visualTime = scene.mediaStart + scene.elapsed;
+            const titlePositionSeconds = card.backgroundSource === 'song' ? Math.max(0, visualTime - plan.audioStart) : scene.elapsed;
+            const titlePlaying = moving && (card.backgroundSource !== 'song' || at >= plan.audioStart);
+            return <div key={key} className="presentation-title" style={{ backgroundColor: card.backgroundSource === 'song' ? style.backgroundColor : '#000',
+              textAlign: card.align, fontFamily: `"${titleFont}", sans-serif`, opacity, transform }}>
+              {titleBackdrop && <BackdropPreview url={titleBackdrop.url} motion={titleBackdrop.motion} looping={titleLoop}
+                position={titlePositionSeconds} playing={titlePlaying} onError={setError} />}
+              <div className="presentation-title-tint" aria-hidden="true" style={{ backgroundColor: card.backgroundColor, opacity: card.backgroundOpacity }} />
+              <strong style={{ ...titlePosition, color: card.textColor, top: titleLayout.titleY / 10.8 + '%',
+                fontSize: card.titleSize / 19.2 + 'cqw' }}>{titleLayout.title}</strong>
+              {titleLayout.subtitle && <span style={{ ...titlePosition, color: card.subtitleColor, top: titleLayout.subtitleY / 10.8 + '%',
+                fontSize: card.subtitleSize / 19.2 + 'cqw' }}>{titleLayout.subtitle}</span>}
+              {titleLayout.footer && <span className="presentation-title-footer" style={{ color: card.footerColor,
+                left: titleLayout.footerX / 19.2 + '%', top: titleLayout.footerY / 10.8 + '%', fontFamily: `"${footerFont}", sans-serif`,
+                fontSize: card.footerSize / 19.2 + 'cqw' }}>{titleLayout.footer}</span>}
+            </div>;
+          }
+          const url = assets[kind];
+          return url && <AnimationPreview key={key + url} url={url} settings={presentation[kind]} {...scene} playing={moving}
+            silent={mode !== 'full'} report={setError} />;
+        })}
+        {showLogo && <PreviewLogo url={assets.logo} value={presentation.logo} />}
+      </div>
     </div>
-    <div className="row presentation-transport">
-      <button type="button" className="primary" disabled={!plan.duration || hasAudio && !audioReady} onClick={toggle}>{playing ? 'Pause' : 'Play Preview'}</button>
-      <span>{labelTime(at)}</span>
-      <input className="grow" aria-label="Video preview position" type="range" min={0} max={plan.duration || 1} step={0.01} value={at}
-        disabled={!plan.duration} onChange={event => seek(event.target.valueAsNumber)} />
-      <span>{labelTime(plan.duration)}</span>
+    <div className="appearance-media-footer">
+      {mode === 'full' && <div className="row presentation-transport">
+        <button type="button" className="primary" disabled={!plan.duration || hasAudio && !audioReady} onClick={toggle}>{playing ? 'Pause' : 'Play Preview'}</button>
+        <span>{labelTime(at)}</span>
+        <input className="grow" aria-label="Video preview position" type="range" min={0} max={plan.duration || 1} step={0.01} value={at}
+          disabled={!plan.duration} onChange={event => seek(event.target.valueAsNumber)} />
+        <span>{labelTime(plan.duration)}</span>
+      </div>}
+      {sample && !missingAnimation && <div className="row presentation-transport">
+        <button type="button" onClick={toggle}>{playing ? 'Pause Preview' : 'Play Preview'}</button>
+        {animation && <select aria-label="Animation preview range" value={animationLoop}
+          onChange={event => setAnimationLoop(event.target.value as AnimationLoop)}>
+          <option value="clip">Full Clip</option><option value="enter">Entrance</option><option value="exit">Exit</option>
+        </select>}
+        <p className="appearance-media-status">{animation ? 'Preview audio is muted'
+          : mode === 'progress' && !style.progressBar.enabled ? 'Song progress bar is off'
+          : mode === 'countdown' && !style.countdownBar.enabled ? 'Countdown bar is off'
+          : 'Looping example'}</p>
+      </div>}
+      {mode === 'title' && !value.titleCard.enabled && <p className="appearance-media-status">Title screens are off in the export.</p>}
+      {mode === 'full' && plan.audioStart > 0 && <p className="muted">Song audio starts at {labelTime(plan.audioStart)} to leave room for the opening and count-in.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </div>
-    {plan.audioStart > 0 && <p className="muted">Song audio starts at {labelTime(plan.audioStart)} to leave room for the opening and count-in.</p>}
-    {error && <p className="error" role="alert">{error}</p>}
   </div>;
 }

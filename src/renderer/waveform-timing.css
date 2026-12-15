@@ -1,0 +1,96 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+.waveform-track {
+  --waveform-selection: #64e2f7;
+  --waveform-selection-ink: #062031;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  container-type: inline-size;
+  cursor: crosshair;
+  isolation: isolate;
+  overflow: hidden;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+.app-shell[data-theme="day"] .waveform-track {
+  --waveform-selection: #197192;
+  --waveform-selection-ink: #fff;
+}
+.waveform-timeline .waveform-track canvas {
+  border: 0;
+  border-radius: 0;
+  cursor: inherit;
+  pointer-events: none;
+}
+.waveform-timing-block {
+  background: var(--cue-singer-color, var(--waveform-cue));
+  border-radius: 3px;
+  box-shadow: inset -1px 0 var(--waveform-bg), inset 0 -1px var(--waveform-bg);
+  cursor: pointer;
+  left: 0;
+  overflow: hidden;
+  position: absolute;
+}
+.waveform-track[data-editable] .waveform-timing-block { cursor: grab; }
+.waveform-timing-block:hover,
+.waveform-timing-block:focus-visible {
+  outline: 1px solid var(--text);
+  outline-offset: -2px;
+}
+.waveform-timing-block[data-selected] {
+  background: var(--waveform-selection);
+  outline: 1px solid var(--waveform-selection-ink);
+  outline-offset: -2px;
+  z-index: 1;
+}
+.waveform-word-block {
+  background: color-mix(in srgb, var(--waveform-selection) 42%, var(--waveform-bg));
+  border-block-start: 1px solid var(--waveform-selection);
+  color: var(--text);
+  align-items: center;
+  display: flex;
+  justify-content: center;
+}
+.waveform-word-text {
+  display: block;
+  font-size: 10px;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  padding-inline: 3px;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.waveform-block-edge {
+  cursor: ew-resize;
+  inset-block: 0;
+  position: absolute;
+  width: min(7px, 28%);
+}
+.waveform-block-edge[data-timing-edge="start"] { left: 0; }
+.waveform-block-edge[data-timing-edge="end"] { right: 0; }
+.waveform-timing-block:hover .waveform-block-edge,
+.waveform-timing-block[data-selected] .waveform-block-edge {
+  background: color-mix(in srgb, var(--waveform-selection-ink) 26%, transparent);
+}
+.waveform-timing-block[data-target] {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+  z-index: 2;
+}
+.waveform-playhead {
+  background: var(--text);
+  inset-block: 0;
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  width: 2px;
+  z-index: 3;
+}
+.waveform-track[data-dragging],
+.waveform-track[data-dragging] .waveform-timing-block { cursor: grabbing; }
+.waveform-track[data-zoom-cursor="in"],
+.waveform-track[data-zoom-cursor="in"] * { cursor: zoom-in; }
+.waveform-track[data-zoom-cursor="out"],
+.waveform-track[data-zoom-cursor="out"] * { cursor: zoom-out; }

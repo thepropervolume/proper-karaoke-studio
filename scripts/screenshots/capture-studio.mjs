@@ -203,10 +203,12 @@ try {
   const button = (label, context = 'document') => ui('(() => { const label=' + JSON.stringify(label) +
     '; const match=[...' + context + '.querySelectorAll("button")].find(button=>!button.disabled && ' +
     '(button.getAttribute("aria-label")===label || button.textContent.trim()===label)); if (!match) return false; match.click(); return true; })()');
+  // Keep compatibility with already published installers as well as the editable header.
+  const titleSelector = '.track-name-button.title, .topbar-identity strong';
   const screenshots = [];
   async function capture(file, theme) {
     const observed = await ui('({version:document.querySelector(".version-pill").textContent, theme:document.querySelector(".app-shell").dataset.theme,' +
-      ' width:innerWidth, height:innerHeight, title:document.querySelector(".topbar-identity strong").textContent })');
+      ' width:innerWidth, height:innerHeight, title:document.querySelector(' + JSON.stringify(titleSelector) + ').textContent.trim() })');
     assert.deepEqual(observed, { version: 'v' + version, theme, width, height, title: sampleTitle });
     await ui('document.fonts.ready.then(() => true)');
     await delay(180);
@@ -217,7 +219,7 @@ try {
     screenshots.push({ file, theme, bytes });
   }
 
-  await until(() => ui('document.querySelector(".topbar-identity strong")?.textContent === ' + JSON.stringify(sampleTitle) +
+  await until(() => ui('document.querySelector(' + JSON.stringify(titleSelector) + ')?.textContent.trim() === ' + JSON.stringify(sampleTitle) +
     ' && !!document.querySelector(".waveform-timeline canvas")'), 'synthetic project and audio waveform');
   const setContentSize = '(() => { const { BrowserWindow } = process.mainModule.require("electron"); const window = BrowserWindow.getAllWindows()' +
     '.find(item => item.webContents.getURL().endsWith("/dist/index.html")); window.setContentSize(' + width + ', ' + height + '); return window.getContentSize(); })()';

@@ -28,6 +28,7 @@ const sectionLabels = {
   lyrics: { label: 'Lyric Appearance', font: 'Custom lyric font' },
   title: { label: 'Title Screen Appearance', font: 'Custom footer font' },
 };
+const nameKey = (name: string) => name.trim().normalize('NFC').toLowerCase();
 
 function getExportOptions(style: AppearanceBundle): TransferOptions {
   const sections: AppearanceSection[] = [];
@@ -170,8 +171,15 @@ export function AppearancePresetControls(props: Props) {
 
   const selected = library?.presets.find(preset => preset.id === id);
   const disabled = working || !library;
-  const changed = props.kind === 'appearance' && selected && presetName.toLowerCase() === selected.name.toLowerCase() &&
-    !('colors' in selected.style) && appearanceChanged(selected.style, props.value);
+  const takenName = library?.presets.find(preset => nameKey(preset.name) === nameKey(name));
+  const styleChanged = Boolean(selected && (props.kind === 'appearance' && !('colors' in selected.style)
+    ? appearanceChanged(selected.style, props.value)
+    : JSON.stringify(selected.style) !== JSON.stringify(props.value)));
+  const changed = props.kind === 'appearance' && selected && nameKey(presetName) === nameKey(selected.name) && styleChanged;
+  const renamed = selected && name.trim().normalize('NFC') !== selected.name;
+  const duplicate = takenName && takenName.id !== selected?.id;
+  const saveNewDisabled = disabled || !nameKey(name) || Boolean(takenName);
+  const updateDisabled = disabled || !selected || !nameKey(name) || Boolean(duplicate) || (!styleChanged && !renamed);
   function apply(style: AppearanceStyles[typeof kind], preset?: PresetItem) {
     setId(preset?.id ?? '');
     setName(preset?.name ?? '');
@@ -275,7 +283,7 @@ export function AppearancePresetControls(props: Props) {
         <button type="button" disabled={disabled} onClick={() => void run(saveDefault)}>Save as Default</button>
       </div>
     </div>
-    <div className="row">
+    <div className="appearance-preset-picker">
       <select aria-label={kind === 'appearance' ? 'Appearance preset' : 'Palette preset'} disabled={disabled} value={id} onChange={event => {
         const next = event.target.value;
         setId(next);
@@ -294,12 +302,18 @@ export function AppearancePresetControls(props: Props) {
         void run(() => startExport(button));
       }}>Export…</button>
     </div>
-    <div className="row">
+    <div className="appearance-preset-editor">
       <input type="text" aria-label="Preset name" placeholder="Preset name" disabled={disabled} maxLength={80}
-        className={changed ? 'preset-changed' : undefined} title={changed ? 'Appearance has changed since this preset was applied.' : undefined}
+        className={'appearance-preset-name' + (changed ? ' preset-changed' : '')}
+        data-tip={changed ? 'Appearance has changed since this preset was applied.' : undefined}
         value={name} onChange={event => setName(event.target.value)} />
-      <button type="button" disabled={disabled || !name.trim()} onClick={() => void run(() => save())}>Save New</button>
-      <button type="button" disabled={disabled || !selected || !name.trim()} onClick={() => void run(() => save(id))}>Update Selected</button>
+      <span data-tip={takenName ? 'A preset already uses this name. Choose a different name to save a new preset.' : undefined}>
+        <button type="button" disabled={saveNewDisabled} onClick={() => void run(() => save())}>Save New</button>
+      </span>
+      <span data-tip={duplicate ? 'Another preset already uses this name.'
+        : selected && !styleChanged && !renamed ? 'The selected preset already matches these settings.' : undefined}>
+        <button type="button" disabled={updateDisabled} onClick={() => void run(() => save(id))}>Update Selected</button>
+      </span>
     </div>
     {notice && <div className="muted" role="status">{notice}</div>}
     {error && <div className="error" role="alert">{error}</div>}

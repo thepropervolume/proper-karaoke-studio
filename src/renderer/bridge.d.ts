@@ -37,10 +37,12 @@ declare global {
   type StudioRecoveryDraft = { project: StudioProject; origin: StudioProjectOrigin | null; lyricsDraft: string | null };
   type StudioRecoveryEntry = { id: string; savedAt: number; title: string; artist: string; sourceFile: string | null };
   type StudioMenuAction = 'open' | 'open-recent' | 'open-external' | 'save' | 'save-as' | 'import-url' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style' | 'video-presentation'
+    | 'undo-project' | 'redo-project'
     | 'theme-day' | 'theme-night' | 'accent-blue' | 'accent-pink' | 'accent-purple'
     | 'export-mp4' | 'export-kit' | 'export-cdg' | 'export-cdg-original' | 'export-lrc' | 'export-srt' | 'export-json';
   type StudioMenuState = {
     editing: boolean; help: boolean; projectSwitch: boolean; stems: boolean; lyrics: boolean; cdg: boolean; styling: boolean;
+    save: boolean; undo: boolean; redo: boolean;
     theme: 'day' | 'night'; accent: 'blue' | 'pink' | 'purple';
   };
   type StudioUpdateStatus = {

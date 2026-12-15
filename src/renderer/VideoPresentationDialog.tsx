@@ -4,6 +4,8 @@ import { logoCorners, logoMarginLimit, normalizeVideoPresentation, videoTransiti
 import { HelpTip } from './HelpTip';
 import { preferenceError } from './PreferencesDialog';
 import { VisualSettingsPanel } from './VisualSettingsPanel';
+import { AppearanceDisclosure } from './AppearanceDisclosure';
+import type { VideoPresentationSection } from './appearance-sections';
 
 const nameOf = (file: string | null) => file?.split(/[\\/]/).at(-1);
 type Animation = 'openingAnimation' | 'closingAnimation';
@@ -18,9 +20,15 @@ function NumberField({ name, value, min, max, step = 1, change, hint }: {
   return <div className="field-label">
     <div className="row"><label htmlFor={id}>{name}</label>{hint && <HelpTip label={name}>{hint}</HelpTip>}</div>
     <input id={id} type="number" min={min} max={max} step={step} value={draft ?? value}
-      onChange={event => setDraft(event.target.value)}
+      onChange={event => {
+        setDraft(event.target.value);
+        const next = event.target.valueAsNumber;
+        if (Number.isFinite(next) && next >= min && next <= max && next !== value) change(next);
+      }}
       onBlur={event => {
-        if (Number.isFinite(event.target.valueAsNumber)) change(Math.min(max, Math.max(min, event.target.valueAsNumber)));
+        const next = event.target.valueAsNumber;
+        const clamped = Math.min(max, Math.max(min, next));
+        if (Number.isFinite(next) && clamped !== value) change(clamped);
         setDraft(undefined);
       }}
       onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
@@ -35,13 +43,13 @@ function ColorField({ label, value, change, allowAlpha = false }: {
     <div className="color-control">
       <input type="color" aria-label={label} value={value} onChange={event => change(event.target.value)} />
       <input type="text" aria-label={label + ' hex code'} value={draft ?? value} maxLength={allowAlpha ? 9 : 7}
-        onChange={event => setDraft(event.target.value)}
-        onBlur={event => {
+        onChange={event => {
           const hex = event.target.value;
+          setDraft(hex);
           if (/^#[0-9a-f]{6}$/i.test(hex)) change(hex);
           else if (allowAlpha && /^#[0-9a-f]{8}$/i.test(hex)) change(hex.slice(0, 7), Number.parseInt(hex.slice(7), 16) / 255);
-          setDraft(undefined);
         }}
+        onBlur={() => setDraft(undefined)}
         onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
     </div>
   </div>;
@@ -62,19 +70,13 @@ function Transitions({ value, change }: {
   </div>;
 }
 
-function PresentationSection({ title, children, expanded }: { title: string; children: ReactNode; expanded?: boolean }) {
-  return <details className="workspace-details" open={expanded}>
-    <summary>{title}</summary>
-    <div className="stack detail-content">{children}</div>
-  </details>;
-}
-
-export function VideoPresentationDialog({ value, change, save, close, pick, preview, songTitle, artist, presets, missing }: {
+export function VideoPresentationDialog({ value, change, save, close, pick, songTitle, artist, presets, missing,
+  section, changeSection, navigation, dirty }: {
   value: VideoPresentation; change(value: VideoPresentation): void; save(): void; close(): void;
-  pick(asset: PresentationAsset): Promise<void>; preview: ReactNode; songTitle: string; artist: string;
-  presets: ReactNode; missing: boolean;
+  pick(asset: PresentationAsset): Promise<void>; songTitle: string; artist: string;
+  presets: ReactNode; missing: boolean; navigation?: ReactNode; dirty?: boolean;
+  section: VideoPresentationSection | null; changeSection(section: VideoPresentationSection | null): void;
 }) {
-  const [section, setSection] = useState<'title' | 'logo' | 'clips' | 'preview'>('title');
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
   const [fonts, setFonts] = useState<CustomLyricFont[]>([]);
@@ -109,16 +111,13 @@ export function VideoPresentationDialog({ value, change, save, close, pick, prev
     finally { setPicking(false); }
   };
 
-  return <VisualSettingsPanel title="Video Presentation" busy={picking} onSave={save} onCancel={close}>
-    <nav className="preferences-nav toolbar" aria-label="Video presentation sections">
-      {([['title', 'Title Screens'], ['logo', 'Overlay Logo'], ['clips', 'Animations'], ['preview', 'Preview Video']] as const)
-        .map(([id, label]) => <button type="button" key={id} aria-pressed={section === id} disabled={picking} onClick={() => setSection(id)}>{label}</button>)}
-    </nav>
+  const disclosure = { section, changeSection };
+  return <VisualSettingsPanel title="Video Presentation" busy={picking} dirty={dirty} onSave={save} onCancel={close} navigation={navigation}>
     {error && <p role="alert" className="error">{error}</p>}
     {missing && <p className="error" role="status">A presentation file is missing. Restore it or select a replacement.</p>}
-    {section === 'title' && <div className="stack">
-      {presets}
-      <div className="settings-group">
+    {presets}
+    <div className="appearance-accordion">
+      <AppearanceDisclosure {...disclosure} value="title">
         <label className="row"><input type="checkbox" checked={titleCard.enabled} onChange={event => title({ enabled: event.target.checked })} /> Show Title Screens</label>
         <div className="presentation-fields">
           <label className="field-label">Placement<select value={titleCard.placement} onChange={event => title({ placement: event.target.value as typeof titleCard.placement })}>
@@ -130,8 +129,8 @@ export function VideoPresentationDialog({ value, change, save, close, pick, prev
           <label className="field-label">Title<input maxLength={200} placeholder={songTitle || 'Song title'} value={titleCard.title} onChange={event => title({ title: event.target.value })} /></label>
           <label className="field-label">Subtitle<input maxLength={200} placeholder={artist || 'Artist'} value={titleCard.subtitle} onChange={event => title({ subtitle: event.target.value })} /></label>
         </div>
-      </div>
-      <PresentationSection title="Text Style & Layout">
+      </AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="titleText">
         <div className="presentation-fields">
           <label className="field-label">Text Alignment<select value={titleCard.align} onChange={event => title({ align: event.target.value as typeof titleCard.align })}>
             <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
@@ -146,8 +145,8 @@ export function VideoPresentationDialog({ value, change, save, close, pick, prev
           <ColorField label="Subtitle Color" value={titleCard.subtitleColor} change={subtitleColor => title({ subtitleColor })} />
         </div>
         <label className="row"><input type="checkbox" checked={titleCard.allCaps} onChange={event => title({ allCaps: event.target.checked })} /> All Caps</label>
-      </PresentationSection>
-      <PresentationSection title="Title Screen Background">
+      </AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="titleBackground">
         <div className="presentation-fields">
           <label className="field-label">Source<select value={titleCard.backgroundSource} onChange={event => title({ backgroundSource: event.target.value as TitleCardStyle['backgroundSource'] })}>
             <option value="song">Use Main Backdrop</option><option value="custom">Custom Image or Video</option><option value="solid">Color Only</option>
@@ -158,15 +157,16 @@ export function VideoPresentationDialog({ value, change, save, close, pick, prev
             hint="Set 0% to show the backdrop and 100% for solid color. The hex field also accepts #RRGGBBAA." />
         </div>
         {titleCard.backgroundSource === 'custom' && <div className="toolbar">
-          <button type="button" disabled={picking} onClick={() => void choose('titleBackground')}>{titleCard.backgroundPath ? 'Change Backdrop…' : 'Choose Backdrop…'}</button>
+          <button type="button" disabled={picking} onClick={() => void choose('titleBackground')}
+            data-tip="Choose a video or a still image to show behind the title screen.">{titleCard.backgroundPath ? 'Change Backdrop…' : 'Choose Backdrop…'}</button>
           {titleCard.backgroundPath && <>
             <span className="muted" title={titleCard.backgroundPath}>{nameOf(titleCard.backgroundPath)}</span>
             <button type="button" disabled={picking} onClick={() => title({ backgroundPath: null })}>Remove</button>
             <label className="row"><input type="checkbox" checked={titleCard.backgroundLoop} onChange={event => title({ backgroundLoop: event.target.checked })} /> Loop Video</label>
           </>}
         </div>}
-      </PresentationSection>
-      <PresentationSection title="Footer">
+      </AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="titleFooter">
         <label className="field-label">Footer Text<input placeholder="Optional credit" value={titleCard.footer} maxLength={200}
           onChange={event => title({ footer: event.target.value })} /></label>
         <div className="presentation-fields">
@@ -182,10 +182,9 @@ export function VideoPresentationDialog({ value, change, save, close, pick, prev
           <ColorField label="Footer Color" value={titleCard.footerColor} change={footerColor => title({ footerColor })} />
         </div>
         <div className="toolbar"><button type="button" disabled={picking} onClick={() => void addFooterFont()}>Add Font…</button></div>
-      </PresentationSection>
-      <PresentationSection title="Transitions"><Transitions value={titleCard} change={title} /></PresentationSection>
-    </div>}
-    {section === 'logo' && <div className="stack">
+      </AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="titleTransitions"><Transitions value={titleCard} change={title} /></AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="logo">
       <div className="toolbar">
         <button type="button" disabled={picking} onClick={() => void choose('logo')}>{logo.path ? 'Change Logo…' : 'Choose Logo…'}</button>
         {logo.path && <><span className="muted" title={logo.path}>{nameOf(logo.path)}</span><button type="button" disabled={picking} onClick={() => logoStyle({ path: null })}>Remove</button></>}
@@ -203,12 +202,10 @@ export function VideoPresentationDialog({ value, change, save, close, pick, prev
       </div>
       <label className="row"><input type="checkbox" checked={logo.showOnAnimations}
         onChange={event => logoStyle({ showOnAnimations: event.target.checked })} /> Show on Opening and Closing Animations</label>
-    </div>}
-    {section === 'clips' && <div className="stack">
+      </AppearanceDisclosure>
       {(['openingAnimation', 'closingAnimation'] as const).map(key => {
         const clip = value[key];
-        return <PresentationSection title={key === 'openingAnimation' ? 'Opening Animation' : 'Closing Animation'} key={key}
-          expanded={key === 'openingAnimation'}>
+        return <AppearanceDisclosure {...disclosure} value={key} key={key}>
           <div className="toolbar">
             <button type="button" disabled={picking} onClick={() => void choose(key)}>{clip.path ? 'Change Video…' : 'Choose Video…'}</button>
             {clip.path && <><span className="muted" title={clip.path}>{nameOf(clip.path)}</span>
@@ -221,9 +218,9 @@ export function VideoPresentationDialog({ value, change, save, close, pick, prev
             <label className="row"><input type="checkbox" checked={clip.muted} onChange={event => animation(key, { muted: event.target.checked })} /> Remove Animation Audio</label>
           </div>
           <Transitions value={clip} change={update => animation(key, update)} />
-        </PresentationSection>;
+        </AppearanceDisclosure>;
       })}
-    </div>}
-    {section === 'preview' && preview}
+      <AppearanceDisclosure {...disclosure} value="preview"><p className="muted">Play or scrub the full video in the main preview.</p></AppearanceDisclosure>
+    </div>
   </VisualSettingsPanel>;
 }

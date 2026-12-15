@@ -5,7 +5,7 @@ const { dirname } = require('node:path');
 const { DEFAULT_STUDIO_SHORTCUTS, parseStudioShortcuts } = require('../domain/studio-shortcuts.ts');
 
 const serialize = value => JSON.stringify(value, null, 2) + '\n';
-const { 'split-line': _splitLine, ...legacyDefaults } = DEFAULT_STUDIO_SHORTCUTS;
+const { 'split-line': _splitLine, 'undo-project': _undoProject, 'redo-project': _redoProject, ...legacyDefaults } = DEFAULT_STUDIO_SHORTCUTS;
 const previousFactoryFile = serialize({ ...legacyDefaults, 'tap-timing': ['Space'] });
 
 function ensureJsonFile(file, value) {
