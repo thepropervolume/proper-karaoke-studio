@@ -1,7 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { access, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -97,7 +97,7 @@ test('song creation aligns on the lead, retains the stems, and saves an exportab
 });
 
 test('a project-only workflow reuses the supplied stems and saves a named, branded review project', { skip: !hasFfmpeg }, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'tpv-song-review-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'tpv-song-review-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const audio = join(root, 'Original.wav');
   const instrumental = join(root, 'Accompaniment.wav');
