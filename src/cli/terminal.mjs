@@ -17,7 +17,7 @@ const commandsByGroup = {
   recent: 'Manage recent desktop projects.',
   recovery: 'List, restore, and discard recovery drafts.',
   shortcuts: 'Edit desktop keyboard shortcuts.',
-  integrations: 'Manage provider entries and verify environment credentials.',
+  integrations: 'Inspect provider credential sources and verify connections.',
   completion: 'Print or install shell completion for the current user.',
   update: 'Check for signed KaraStudio releases.',
 };
@@ -88,6 +88,7 @@ const examples = {
   'update status': 'update status',
   'update download': 'update download --output KaraStudio.AppImage',
   'integrations verify': 'integrations verify vultr',
+  'integrations credential-file': 'integrations credential-file vultr --create',
 };
 
 export const globalOptions = {
@@ -122,6 +123,7 @@ const credentialHelpTargets = {
   'song create': Object.keys(credentialsStore.credentialProviders),
   integrations: [...separationCredentials, ...alignmentCredentials],
   'integrations list': [...separationCredentials, ...alignmentCredentials],
+  'integrations credential-file': Object.keys(credentialsStore.credentialProviders),
   'integrations verify': [...separationCredentials, ...alignmentCredentials],
 };
 
@@ -129,7 +131,9 @@ function credentialHelp(target) {
   const ids = target ? credentialHelpTargets[target] : Object.keys(credentialsStore.credentialProviders);
   if (!ids) return [];
   return ['', 'Provider credentials',
-    '  Set environment variables or use a one-line file in ~/.config/tpv-ktools.',
+    '  The CLI uses a valid one-line credential file before environment variables.',
+    '  The desktop editor uses manually saved credentials ahead of both.',
+    '  The default file directory is ~/.config/tpv-ktools.',
     '  $XDG_CONFIG_HOME/tpv-ktools takes precedence when set to an absolute path.',
     '  KARASTUDIO_CREDENTIALS_DIR selects a different credential directory.',
     ...ids.map(id => {

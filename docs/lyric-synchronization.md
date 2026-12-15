@@ -14,7 +14,7 @@ Local engines process your files on your computer. KaraStudio installs managed C
 
 1. **Vultr Aligner 1.** Open **Compute → Serverless Inference** in the [Vultr console](https://console.vultr.com/inference/). Create an inference subscription if you need one. Open the subscription, go to **Overview**, and copy its **API Key**. See [Vultr’s key instructions](https://docs.vultr.com/products/compute/serverless-inference/management/connection).
 2. **AudioShake.** Open **Settings → API Keys** in the [AudioShake dashboard](https://dashboard.audioshake.ai/) and create a key. AudioShake detects the language automatically. See the [AudioShake quickstart](https://developer.audioshake.ai/quickstart).
-3. In KaraStudio, open **Preferences → Integrations**. Use **Add Credentials**, then **Verify Credentials**, on the service’s row. Verification checks the key without uploading a song or submitting an alignment.
+3. In KaraStudio, open **Preferences → Integrations**. The priority is a key saved in the app, a valid credential file, then an environment variable inherited when KaraStudio starts. The info icon shows paths and variable names, and the file icon opens the credential file. Use **Verify Credentials** to test the selected source without uploading a song or submitting an alignment. A green check marks the verified credential. For Vultr, the check uses [the Serverless Inference health endpoint](https://api.vultrinference.com/docs/reference/get-cluster-status).
 
 The same providers can use environment or profile credentials. See [the CLI credential reference](cli.md#provider-credentials) for exact variable and file names.
 

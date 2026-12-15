@@ -23,7 +23,7 @@ async function fixture(t: TestContext, extension = '.wav') {
 
 test('connection tests use authenticated read-only endpoints and redact response details', async () => {
   for (const [engine, url, header, expected] of [
-    ['vultr', 'https://api.vultrinference.com/v1/usage', 'authorization', 'Bearer ' + key],
+    ['vultr', 'https://api.vultrinference.com/v1/health', 'authorization', 'Bearer ' + key],
     ['audioshake', 'https://api.audioshake.ai/tasks?take=1', 'x-api-key', key],
   ]) {
     const connected = await testCloudAlignmentConnection(engine, key, {
@@ -33,7 +33,7 @@ test('connection tests use authenticated read-only endpoints and redact response
         assert.equal(init.redirect, 'error');
         assert.equal(new Headers(init.headers).get(header), expected);
         assert.equal(init.body, undefined);
-        const privateResponse = engine === 'vultr' ? { usage: { private: key } } : [{ private: key }];
+        const privateResponse = engine === 'vultr' ? { status: 'ok', private: key } : [{ private: key }];
         return Response.json(privateResponse);
       },
     });
@@ -52,8 +52,19 @@ test('Vultr names the selected credential source when it rejects the key', async
   ] as const) {
     await assert.rejects(testCloudAlignmentConnection('vultr', key, {
       credentialSource, fetchImpl: async () => new Response('{"error":"Invalid API key"}', { status: 401 }),
-    }), (error: unknown) => error instanceof Error && expected.test(error.message) && !error.message.includes(key));
+    }), (error: unknown) => error instanceof Error && expected.test(error.message)
+      && /Serverless Inference subscription/.test(error.message)
+      && !error.message.includes('takes precedence') && !error.message.includes(key));
   }
+});
+
+test('Vultr verification requires the authenticated health response', async () => {
+  await assert.rejects(testCloudAlignmentConnection('vultr', key, {
+    fetchImpl: async () => Response.json({ data: [] }),
+  }), /unexpected connection test response/);
+  await assert.rejects(testCloudAlignmentConnection('vultr', key, {
+    fetchImpl: async () => Response.json({ status: 'down' }, { status: 503 }),
+  }), /temporarily unavailable/);
 });
 
 test('Vultr submits exact supplied lyrics for music alignment once and returns confidence', async t => {

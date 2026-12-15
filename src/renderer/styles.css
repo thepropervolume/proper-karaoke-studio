@@ -215,6 +215,7 @@ a { color: var(--accent); }
   overflow-wrap: anywhere;
   pointer-events: none;
 }
+.studio-tooltip[data-multiline='true'] { max-width: min(360px, calc(100vw - 16px)); white-space: pre-line; }
 
 .studio-workspace {
   display: grid;
@@ -589,9 +590,27 @@ option[data-model-ready="true"] { color: var(--muted); }
 .preferences-details[open] summary { margin-bottom: 8px; }
 .preferences-details[open] label + label { margin-top: 8px; }
 .preferences-integration { padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+.preferences-integration.integration-connected {
+  border-color: color-mix(in srgb, var(--success) 64%, var(--line));
+  background: color-mix(in srgb, var(--success) 4%, var(--panel));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--success) 20%, transparent);
+}
 .preferences-integration h3, .preferences-card .stack > .row > h3 { margin: 0; }
 .preferences-integration p { margin: 8px 0; }
 .preferences-integration .toolbar { flex-wrap: wrap; }
+.integration-heading, .integration-heading-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.integration-heading { justify-content: space-between; }
+.integration-heading-title { min-width: 0; }
+.integration-heading-title h3 { overflow-wrap: anywhere; }
+.integration-heading-title .help-trigger { min-width: 23px; width: 23px; min-height: 23px; font-size: 13px; }
+.integration-file-button { flex: 0 0 27px; width: 27px; min-height: 27px; padding: 0; color: var(--muted); }
+.integration-file-button[data-active='true'] { color: var(--accent); }
+.integration-file-button:hover:not(:disabled) { color: var(--text); }
+.integration-file-button svg { width: 16px; height: 16px; }
+.integration-status { margin-inline-start: auto; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.integration-connected .integration-status { color: var(--success); }
+.integration-check { flex: 0 0 19px; display: grid; place-items: center; width: 19px; height: 19px; border: 1px solid currentColor; border-radius: 4px; }
+.integration-check svg { width: 14px; height: 14px; stroke-width: 2.5; }
 .preference-actions { justify-content: flex-end; }
 .inspector.visual-inspector { padding: 0; overflow: hidden; }
 .visual-settings-panel { min-height: 0; flex: 1; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }

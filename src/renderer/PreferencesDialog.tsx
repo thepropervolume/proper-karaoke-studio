@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { separatorModels } from '../domain/studio-options.json';
 import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isLocalAlignmentEngine, type AlignmentEngine } from '../domain/alignment-engines';
 import type { StudioModelLibrary } from '../domain/model-library';
@@ -7,6 +7,7 @@ import { DEFAULT_SYLLABLE_MARKER, isSyllableMarker } from '../domain/syllable-ma
 import { HelpTip } from './HelpTip';
 import { ModelsPanel } from './ModelsPanel';
 import { SplitAction } from './SplitAction';
+import { StudioIcon } from './StudioIcon';
 import { StudioShortcutPreferences } from './StudioShortcutPreferences';
 import { StudioUpdates } from './StudioUpdates';
 
@@ -321,19 +322,31 @@ function IntegrationsPanel() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const operation = useRef(false);
+  const listRequest = useRef(0);
 
   useEffect(() => {
     let active = true;
-    void window.studio.listIntegrations().then(value => { if (active) setIntegrations(value); })
-      .catch(cause => { if (active) setError(preferenceError(cause)); });
-    return () => { active = false; };
+    const refresh = () => {
+      if (operation.current) return;
+      const request = ++listRequest.current;
+      void window.studio.listIntegrations()
+        .then(value => { if (active && request === listRequest.current) setIntegrations(value); })
+        .catch(cause => { if (active && request === listRequest.current) setError(preferenceError(cause)); });
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { active = false; window.removeEventListener('focus', refresh); };
   }, []);
 
   async function perform(action: () => Promise<void>) {
+    if (operation.current) return;
+    operation.current = true;
+    listRequest.current++;
     setError(''); setNotice(''); setBusy(true);
     try { await action(); }
     catch (cause) { setError(preferenceError(cause)); }
-    finally { setBusy(false); }
+    finally { operation.current = false; setBusy(false); }
   }
 
   return <div className="stack">
@@ -368,25 +381,64 @@ type IntegrationRowProps = {
   perform(action: () => Promise<void>): Promise<void>;
 };
 
+const credentialSourceLabels = {
+  desktop: 'Saved in KaraStudio',
+  profile: 'Credential file',
+  environment: 'Environment',
+} as const;
+
+function credentialHelp({ credentialFile, credentialVariables }: StudioIntegration) {
+  const choices = ['Save the credentials here in KaraStudio.'];
+  if (credentialFile) choices.push('Put ' + credentialFile.format + ' in ' + credentialFile.path + '. Blank or invalid files are skipped.');
+  if (credentialVariables.length) choices.push('Set ' + credentialVariables.join(' and ') + ' before starting KaraStudio.');
+  return 'Credential priority (highest first)\n' + choices.map((choice, index) => (index + 1) + '. ' + choice).join('\n');
+}
+
 function IntegrationRow({ integration, busy, onUpdate, onNotice, perform }: IntegrationRowProps) {
   const [editing, setEditing] = useState(false);
   const [appKey, setAppKey] = useState('');
   const [secret, setSecret] = useState('');
-  const { id, kind, configured, storageAvailable, automaticSource } = integration;
+  const { id, kind, configured, storageAvailable, credentialSource, credentialFile, connected } = integration;
   const dango = kind === 'dango';
   const provider = kind !== 'custom';
   const alignment = kind === 'vultr' || kind === 'audioshake';
   const keyLabel = dango ? 'App Secret' : 'API Key';
   const closeEditor = () => { setAppKey(''); setSecret(''); setEditing(false); };
+  const source = credentialSource && credentialSourceLabels[credentialSource];
 
-  return <article className="preferences-integration">
-    <div className="row spaced"><h3>{integration.name}</h3>
-      <span className="muted">{automaticSource === 'environment' ? 'Environment credentials detected'
-        : automaticSource === 'profile' ? 'Profile credentials detected' : configured ? 'Credentials saved' : 'No credentials saved'}</span></div>
+  async function verify() {
+    if (kind === 'custom') return;
+    try {
+      const result = await window.studio.verifyIntegration(kind);
+      onNotice(result.message ?? integration.name + ' accepted the credentials.');
+    } finally {
+      // The verified badge is owned by the app process and reflects the active credential.
+      const current = await window.studio.listIntegrations().catch(() => null);
+      if (current) onUpdate(current);
+    }
+  }
+
+  return <article className={connected ? 'preferences-integration integration-connected' : 'preferences-integration'}>
+    <div className="integration-heading">
+      <div className="integration-heading-title">
+        <h3>{integration.name}</h3>
+        <HelpTip label={integration.name + ' credentials'} symbol="i">{credentialHelp(integration)}</HelpTip>
+        {credentialFile && <button type="button" className="integration-file-button" data-active={credentialSource === 'profile'} disabled={busy}
+          aria-label={'Open ' + integration.name + ' credential file'} data-tip={'Edit ' + credentialFile.path + ' in your default text editor. KaraStudio creates the file if missing.'}
+          onClick={() => void perform(async () => {
+            await window.studio.openIntegrationCredentialFile(id);
+            onNotice(provider ? 'Save the credential file in your editor, then select Verify Credentials.' : 'Save the credential file in your editor.');
+          })}><StudioIcon name="textFile" /></button>}
+      </div>
+      <span className="integration-status">
+        {connected ? 'Connected' + (source ? ' · ' + source : '') : source ?? 'No credentials'}
+        {connected && <span className="integration-check"><StudioIcon name="check" /></span>}
+      </span>
+    </div>
     <p className="muted">{alignment ? 'Cloud lyric synchronization. KaraStudio uploads the selected audio and supplied lyrics with your approval. Charges may apply.'
       : provider ? 'Cloud stem separation. Uploads require your approval and may incur a charge.'
       : 'Custom entry for storing credentials securely.'}</p>
-    {!storageAvailable && <p className="muted">Unlock your system keyring to manage saved credentials.</p>}
+    {!storageAvailable && <p className="muted">Unlock your system keyring to manage manually saved credentials.</p>}
     {editing ? <form className="stack" onSubmit={event => {
       event.preventDefault();
       void perform(async () => {
@@ -404,10 +456,7 @@ function IntegrationRow({ integration, busy, onUpdate, onNotice, perform }: Inte
       </div>
     </form> : <div className="toolbar">
       <button type="button" disabled={busy || !storageAvailable} onClick={() => setEditing(true)}>{configured ? 'Replace Credentials' : 'Add Credentials'}</button>
-      {provider && (automaticSource || configured) && <button type="button" disabled={busy || !automaticSource && !storageAvailable} onClick={() => void perform(async () => {
-        const result = await window.studio.verifyIntegration(kind);
-        onNotice(result.message ?? integration.name + ' accepted the credentials.');
-      })}>Verify Credentials</button>}
+      {provider && credentialSource && <button type="button" disabled={busy} onClick={() => void perform(verify)}>Verify Credentials</button>}
       {configured && <button type="button" disabled={busy} onClick={() => void perform(async () => onUpdate(await window.studio.removeIntegrationKey(id)))}>Remove Credentials</button>}
       {integration.website && <button type="button" disabled={busy} onClick={() => void perform(() => window.studio.openIntegrationWebsite(id))}>{alignment ? 'Get an API Key' : 'Open Website'}</button>}
       {!provider && <button type="button" disabled={busy} onClick={() => void perform(async () => onUpdate(await window.studio.removeIntegration(id)))}>Remove Integration</button>}

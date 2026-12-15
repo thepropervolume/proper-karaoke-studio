@@ -22,7 +22,9 @@ const { testCloudAlignmentConnection } = require('./cloud-alignment.cjs');
 const { discoverModels } = require('./separator-models.cjs');
 const { createIntegrationCatalog } = require('./integration-catalog.cjs');
 const { createIntegrationSecrets } = require('./integration-secrets.cjs');
-const { credentialStatus, providerCredential } = require('./provider-credentials.cjs');
+const { createIntegrationConnections } = require('./integration-connections.cjs');
+const { credentialStatus, ensureCredentialFile, providerCredential } = require('./provider-credentials.cjs');
+const { openCredentialEditor } = require('./credential-editor.cjs');
 const { checkDangoConnection, normalizeDangoCredentials, separateWithDango } = require('./dango-separator.cjs');
 const { createStudioMenu } = require('./studio-menu.cjs');
 const { createRecentProjects } = require('./recent-projects.cjs');
@@ -133,35 +135,58 @@ async function registerBackdrop(value, ffmpegPath, extensions = BACKGROUND_EXTEN
 function registerIntegrations(directory) {
   const secrets = createIntegrationSecrets({ directory: path.join(directory, 'keys'), safeStorage });
   const catalog = createIntegrationCatalog({ directory, secrets });
+  const connections = createIntegrationConnections();
   const dangoId = 'dango-ai';
+  const credentialContext = entry => ({ readDesktop: catalog.readKey, customProvider: entry?.kind === 'custom' ? entry : undefined });
   const detectable = async entries => Promise.all(entries.map(async entry => {
-    const { environmentConfigured, profileConfigured } = await credentialStatus(entry.id);
-    const automaticSource = environmentConfigured ? 'environment' : !entry.configured && profileConfigured ? 'profile' : null;
-    return { ...entry, automaticSource };
+    const context = credentialContext(entry);
+    const status = await credentialStatus(entry.id, context);
+    const credentialSource = entry.configured ? 'desktop' : status.profileConfigured ? 'profile'
+      : status.environmentConfigured ? 'environment' : null;
+    const connected = await connections.connected(entry.id, () => providerCredential(entry.id, context));
+    return { ...entry, credentialSource, connected, credentialFile: status.profileFile, credentialVariables: status.variables };
   }));
   handleEditor('studio:list-integrations', async () => detectable(await catalog.list()));
   handleEditor('studio:add-integration', async (_event, input) => detectable(await catalog.add(input)));
-  handleEditor('studio:remove-integration', async (_event, id) => detectable(await catalog.remove(id)));
-  async function resolveCredentials(adapter) {
+  handleEditor('studio:remove-integration', async (_event, id) => {
+    const entries = await catalog.remove(id);
+    connections.reset(id);
+    return detectable(entries);
+  });
+  function providerId(adapter) {
     if (adapter !== 'dango' && !isCloudAlignmentEngine(adapter) && !Object.hasOwn(cloudSeparators, adapter)) {
       throw new Error('Choose a supported cloud provider.');
     }
-    return providerCredential(adapter === 'dango' ? dangoId : adapter, { readDesktop: catalog.readKey });
+    return adapter === 'dango' ? dangoId : adapter;
   }
+  const resolveCredentials = adapter => providerCredential(providerId(adapter), credentialContext());
   async function credentials(adapter) { return (await resolveCredentials(adapter)).value; }
+  function verify(adapter) {
+    return connections.verify(providerId(adapter), () => resolveCredentials(adapter), ({ value: key, source }) => {
+      if (isCloudAlignmentEngine(adapter)) return testCloudAlignmentConnection(adapter, key, { credentialSource: source });
+      return adapter === 'dango' ? checkDangoConnection(key) : cloudSeparators[adapter].verify(key);
+    });
+  }
 
   handleEditor('studio:save-integration-key', async (_event, input) => {
     const key = input?.id === dangoId
       ? JSON.stringify(normalizeDangoCredentials({ appKey: input.appKey, appSecret: input.key }))
       : Object.hasOwn(cloudSeparators, input?.id) ? cloudSeparators[input.id].normalizeKey(input.key) : input?.key;
-    return detectable(await catalog.setKey(input?.id, key));
+    const entries = await catalog.setKey(input?.id, key);
+    connections.reset(input.id);
+    return detectable(entries);
   });
-  handleEditor('studio:remove-integration-key', async (_event, id) => detectable(await catalog.removeKey(id)));
-  handleEditor('studio:verify-dango', async () => checkDangoConnection(await credentials('dango')));
-  handleEditor('studio:verify-integration', async (_event, adapter) => {
-    const { value: key, source } = await resolveCredentials(adapter);
-    if (isCloudAlignmentEngine(adapter)) return testCloudAlignmentConnection(adapter, key, { credentialSource: source });
-    return adapter === 'dango' ? checkDangoConnection(key) : cloudSeparators[adapter].verify(key);
+  handleEditor('studio:remove-integration-key', async (_event, id) => {
+    const entries = await catalog.removeKey(id);
+    connections.reset(id);
+    return detectable(entries);
+  });
+  handleEditor('studio:verify-dango', async () => verify('dango'));
+  handleEditor('studio:verify-integration', async (_event, adapter) => verify(adapter));
+  handleEditor('studio:open-integration-credential-file', async (_event, id) => {
+    const entry = (await catalog.list()).find(integration => integration.id === id);
+    if (!entry) throw new Error('Unknown integration.');
+    await openCredentialEditor(await ensureCredentialFile(id, credentialContext(entry)), file => shell.openPath(file));
   });
   handleEditor('studio:integration-website', async (_event, id) => {
     const entry = (await catalog.list()).find(integration => integration.id === id);

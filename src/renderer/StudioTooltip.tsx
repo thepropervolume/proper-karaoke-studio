@@ -93,5 +93,5 @@ export function StudioTooltip() {
     };
   }, [tip]);
 
-  return tip ? <div className="studio-tooltip" ref={bubble} role="tooltip">{tip.text}</div> : null;
+  return tip ? <div className="studio-tooltip" data-multiline={tip.text.includes('\n')} ref={bubble} role="tooltip">{tip.text}</div> : null;
 }

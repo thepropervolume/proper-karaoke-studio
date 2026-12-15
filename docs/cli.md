@@ -307,7 +307,9 @@ You can apply selected sections with `presets apply appearance ... --sections ly
 
 ## Provider credentials
 
-Set the environment variables in the table or keep the corresponding one-line credential file in `~/.config/tpv-ktools/`. KaraStudio checks an absolute `$XDG_CONFIG_HOME/tpv-ktools/` first when available. Set `KARASTUDIO_CREDENTIALS_DIR` to an absolute folder to choose the credential directory explicitly. Keep these files private to your account, such as mode `0600` on Linux and macOS. The desktop editor checks for a complete environment credential, then keys saved in **Preferences → Integrations**, then the credential directory. The headless CLI checks for a complete environment credential, then the credential directory. KaraStudio uses both Dango values from the same source.
+In the desktop editor, the credential saved in **Preferences → Integrations** has highest priority, followed by a valid credential file, then the environment variable. Each integration's info icon lists its file, format, and environment variables. The file icon opens that file in a text editor and creates an empty one if needed. Empty, whitespace-only, and unreadable or malformed files do not count as configured. KaraStudio uses both Dango values from the same source.
+
+The headless CLI uses the valid file first and the environment second. Desktop-saved credentials belong to the app's encrypted key store. The default directory is `~/.config/tpv-ktools/`. When `$XDG_CONFIG_HOME` is absolute, KaraStudio looks in `$XDG_CONFIG_HOME/tpv-ktools/` first. Set `KARASTUDIO_CREDENTIALS_DIR` to an absolute path to use that directory exclusively. Keep credential files private to your account, such as mode `0600` on Linux and macOS.
 
 | Provider | Environment variables | Profile credential file | File contents |
 | --- | --- | --- | --- |
@@ -318,7 +320,7 @@ Set the environment variables in the table or keep the corresponding one-line cr
 | AudioShake | `AUDIOSHAKE_API_KEY` | `audioshake.credentials` | API key |
 | Genius via ktools | `GENIUS_ACCESS_TOKEN` or legacy `APIKEY_GENIUSLYRICS_ACCESSTOKEN` | `genius.credentials` | Access token |
 
-`karastudio-cli integrations list` reports which sources are present. `karastudio-cli integrations verify vultr` makes a connection check using the discovered credential. Cloud stem separation and alignment still require `--approve-cloud` before uploading. The CLI also lists credential names in `--help`. On systems with `man`, open the [man page](karastudio-cli.1) from the repository with `man -l docs/karastudio-cli.1`.
+`karastudio-cli integrations list` reports the source the CLI will use without showing the key. Run `karastudio-cli integrations credential-file vultr` to see the path and expected format. Add `--create` to create the file if needed. `karastudio-cli integrations verify vultr` checks the selected key against Vultr's health endpoint. Cloud stem separation and alignment require `--approve-cloud` before uploading. See `--help` or the [man page](karastudio-cli.1) for provider names and file formats.
 
 ## Shell completion
 

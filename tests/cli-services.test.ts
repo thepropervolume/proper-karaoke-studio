@@ -42,35 +42,49 @@ test('CLI integration metadata uses the desktop catalog and reports credentials 
   await assert.rejects(run('add', ['Private'], { website: 'https://example.com/?api_key=example' }), /public website/);
 });
 
-test('CLI verifies environment credentials through the connection check and keeps provider fields private', async () => {
+test('CLI verifies environment credentials through the connection check and keeps provider fields private', async t => {
+  const directory = await scratch(t);
+  const env = { KARASTUDIO_CREDENTIALS_DIR: directory };
   const args = { positional: ['vultr'], options: {} };
   const fetches: string[] = [];
   const mockFetch = async (url: string, request: RequestInit) => {
     fetches.push(url);
     assert.equal(new Headers(request.headers).get('Authorization'), 'Bearer sample-inference-key');
     assert.equal(request.method, 'GET');
-    return Response.json({ usage: true, private: 'sample-inference-key' });
+    return Response.json({ status: 'ok', private: 'sample-inference-key' });
   };
-  await assert.rejects(integrationCommand('verify', args, { env: {}, home: join(tmpdir(), 'karastudio-no-test-profile'), fetchImpl: mockFetch }), /VULTR_INFERENCE_API_KEY/);
+  await assert.rejects(integrationCommand('verify', args, { env, fetchImpl: mockFetch }), /VULTR_INFERENCE_API_KEY/);
   assert.deepEqual(fetches, []);
-  assert.deepEqual(await integrationCommand('verify', args, { env: { VULTR_INFERENCE_API_KEY: 'sample-inference-key' }, fetchImpl: mockFetch }),
+  assert.deepEqual(await integrationCommand('verify', args, { env: { ...env, VULTR_INFERENCE_API_KEY: 'sample-inference-key' }, fetchImpl: mockFetch }),
     { id: 'vultr', connected: true });
-  assert.deepEqual(fetches, ['https://api.vultrinference.com/v1/usage']);
+  assert.deepEqual(fetches, ['https://api.vultrinference.com/v1/health']);
 });
 
-test('CLI verifies Vultr with the detected profile key and never includes its value in status', async t => {
+test('CLI creates a blank credential file and only prefers it over the environment when populated', async t => {
   const directory = await scratch(t);
-  const env = { KARASTUDIO_CREDENTIALS_DIR: directory };
+  const env = { KARASTUDIO_CREDENTIALS_DIR: directory, VULTR_INFERENCE_API_KEY: 'other-existing-key' };
   const options = { profile: directory };
-  await writeFile(join(directory, 'vultr.inference.credentials'), 'instance-123:private-profile-key');
+  const file = join(directory, 'vultr.inference.credentials');
+  const pos = { positional: ['vultr'], options };
+  const list = () => integrationCommand('list', { positional: [], options }, { env });
+  assert.deepEqual(await integrationCommand('credential-file', pos, { env }), { file, format: 'api-key or id:api-key' });
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
+  assert.deepEqual(await integrationCommand('credential-file', { ...pos, options: { ...options, create: true } }, { env }),
+    { file, format: 'api-key or id:api-key' });
+  assert.equal(await readFile(file, 'utf8'), '');
+  const blank = (await list()).integrations.find(item => item.id === 'vultr');
+  assert.equal(blank.profileCredentialPresent, false);
+  assert.equal(blank.credentialSource, 'environment');
+  await writeFile(file, 'instance-123:private-profile-key');
   const status = await integrationCommand('list', { positional: [], options }, { env });
   const entry = status.integrations.find(item => item.id === 'vultr');
   assert.equal(entry.profileCredentialPresent, true);
-  assert.equal(entry.environmentConfigured, false);
-  assert.doesNotMatch(JSON.stringify(status), /private-profile-key|instance-123/);
+  assert.equal(entry.environmentConfigured, true);
+  assert.equal(entry.credentialSource, 'profile');
+  assert.doesNotMatch(JSON.stringify(status), /private-profile-key|instance-123|other-existing-key/);
   const result = await integrationCommand('verify', { positional: ['vultr'], options }, { env, fetchImpl: async (_url, request) => {
     assert.equal(new Headers(request.headers).get('Authorization'), 'Bearer private-profile-key');
-    return Response.json({ usage: true });
+    return Response.json({ status: 'ok' });
   } });
   assert.deepEqual(result, { id: 'vultr', connected: true });
 });
