@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -10,7 +10,7 @@ import appearance from '../src/main/appearance-presets.cjs';
 import fontOperations from '../src/main/lyric-fonts.cjs';
 
 async function setup(t: TestContext) {
-  const directory = await mkdtemp(join(tmpdir(), 'tpv-appearance-'));
+  const directory = await mkdtemp(join(await realpath(tmpdir()), 'tpv-appearance-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const library = (folder: string) => appearance.createAppearancePresets(join(directory, folder),
     fontOperations.createFontLibrary(join(directory, folder, 'fonts')));
