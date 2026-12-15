@@ -1,14 +1,14 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { after, test } from 'node:test';
 import { buildSync } from 'esbuild';
 import { loadProject, saveProject } from '../src/domain/project-file.mjs';
 
-const work = mkdtempSync(join(tmpdir(), 'karastudio-cli-'));
+const work = mkdtempSync(join(realpathSync(tmpdir()), 'karastudio-cli-'));
 const cli = join(work, 'cli.cjs');
 const settings = join(work, 'test-settings.json');
 buildSync({
