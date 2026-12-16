@@ -1,17 +1,19 @@
 # KaraStudio
 
-KaraStudio is a desktop authoring app from The Proper Volume for turning audio stems and timed lyrics into karaoke videos and reusable TPV kits.
+KaraStudio is a desktop karaoke authoring app from The Proper Volume. Bring a recording and lyrics, time the words, style the performance, and export a video, CD+G, or reusable TPV kit.
 
 [Download KaraStudio](https://release.thepropervolume.com/studio/)
 
-![KaraStudio editor with the singer preview, stem mixer, and waveform in Night theme](docs/screenshots/screenshot-studio-editor.png)
+![KaraStudio Appearance workspace with a brand palette and per-singer controls](docs/screenshots/screenshot-studio-editor.png)
 
 <details>
-<summary>Lyric timing and Preferences</summary>
+<summary>Cue review, singer assignment, and shortcuts</summary>
 
-![Lyric cue and word timing controls beside the waveform in Day theme](docs/screenshots/screenshot-studio-timing.png)
+![Timing Review docked below the cue sheet beside the waveform mixer](docs/screenshots/screenshot-studio-timing.png)
 
-![KaraStudio Preferences with lyric synchronization settings](docs/screenshots/screenshot-studio-preferences.png)
+![Assigning a singer to a range of lyric cues](docs/screenshots/screenshot-studio-assignment.png)
+
+![KaraStudio keyboard shortcut preferences](docs/screenshots/screenshot-studio-preferences.png)
 
 [Screenshot version, dimensions, and checksums](docs/screenshots/screenshots.json)
 
@@ -19,11 +21,12 @@ KaraStudio is a desktop authoring app from The Proper Volume for turning audio s
 
 ## Authoring workflow
 
-KaraStudio imports and mixes local stems, previews and styles lyrics, synchronizes supplied lyrics to audio, and exports MP4 videos, lyric files, and TPV kits. The desktop editor and CLI share editable project files. The `karastudio-cli` CLI can also format lyrics, separate stems, and align lyrics without an existing project.
+- **Prepare the song.** Import audio or a recording URL, record a take, or separate stems locally or through an integration. Adjust the mix beside the waveform.
+- **Time and edit lyrics.** Sync supplied lyrics to the recording, work through flagged cues, and refine words or syllables. Assign a singer to a range of cues, and undo timing and cue edits as you work.
+- **Style the performance.** Give singers separate lyric colors and apply a brand palette. Save fonts, titles, backdrops, logos, and animations as a reusable appearance preset. The preview and MP4 show where the singer changes.
+- **Export your work.** Render MP4 or CD+G, share timed lyrics or a TPV kit, and reopen the same project in the desktop editor or `karastudio-cli`.
 
-Open a project or TPV kit, time lyrics on a resizable waveform, and style the preview with custom fonts, a backdrop, and progress bars. Use WhisperX, Qwen, Vultr, or AudioShake to time supplied lyrics. Separate stems locally with UVR-compatible models or Demucs, or use Dango AI, MVSEP, or GAUDIO. KaraStudio also records vocal takes and authors CD+G graphics.
-
-The [KaraStudio workspace](docs/workspace.md) follows Booth’s visual style, with a dedicated preview, a resizable editor, and an always visible playback bar.
+[Read the workspace guide](docs/workspace.md) · [Explore the CLI](docs/cli.md) · [Set up lyric synchronization](docs/lyric-synchronization.md)
 
 ## Run from source
 
