@@ -1,5 +1,12 @@
 # What’s New in KaraStudio
 
+## 0.27.2
+
+- Edit lyrics, title screens, and video styling in one Appearance inspector. Use the pinned brand palette, pick translucent colors, and save the layout, media links, fonts, and singer fills together.
+- Give each singer separate upcoming and sung colors. The singer preview and exported MP4 mark the first line of each visible singer group.
+- Assign one singer to several cues by dragging or using keyboard ranges. Dismiss timing flags in the fixed review panel, merge adjacent cues, or delete a selected waveform cue.
+- Mute and adjust stems beside the waveform. Undo and redo cue and appearance edits, and restore mixer levels during playback.
+
 ## 0.27.1
 
 - Save lyric and video presentation together in one appearance preset. It carries song progress and cue settings, brand colors, backdrops, title footer, logo, and animations. The song supplies its own title and subtitle.
