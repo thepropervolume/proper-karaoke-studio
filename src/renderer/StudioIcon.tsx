@@ -13,6 +13,7 @@ const paths = {
   save: <><path d="M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-8h8v8" /></>,
   undo: <path d="m8 5-5 5 5 5M3 10h12a5 5 0 0 1 0 10h-3" />,
   redo: <path d="m16 5 5 5-5 5m5-5H9a5 5 0 0 0 0 10h3" />,
+  reset: <path d="M4 10a8 8 0 1 1 2 8M4 5v5h5" />,
   check: <path d="m5 12 4 4L19 6" />,
   copy: <><rect x="8" y="8" width="12" height="13" rx="1.5" /><path d="M16 5V3H3v13h2" /></>,
   audio: <><path d="M9 17V5l10-2v12" /><circle cx="6" cy="17.5" r="3" /><circle cx="16" cy="15.5" r="3" /></>,
@@ -30,6 +31,8 @@ const paths = {
   link: <path d="m10 13 4-4m-6.5 3.5-2 2a3.5 3.5 0 1 0 5 5l3-3a3.5 3.5 0 0 0 0-5m3 0 2-2a3.5 3.5 0 1 0-5-5l-3 3a3.5 3.5 0 0 0 0 5" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   volume: <><path d="M3 9h4l5-4v14l-5-4H3zM15 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" /></>,
+  volumeMuted: <path d="M3 9h4l5-4v14l-5-4H3zM16 9l5 6m0-6-5 6" />,
+  sliders: <path d="M4 7h6m4 0h6m-8-3v6M4 17h11m4 0h1m-3-3v6" />,
 } satisfies Record<string, ReactNode>;
 
 export type StudioIconName = keyof typeof paths;

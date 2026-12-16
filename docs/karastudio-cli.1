@@ -67,6 +67,20 @@ for the singing-trained English aligner.
 .B "lyrics setup --engine singing-ctc"
 prepares the managed runtime. The first sync downloads the verified 587 MB
 model. Audio and lyric text are processed locally.
+.SH EDIT LYRIC CUES
+.B lyrics merge <line> <previous|next>
+combines adjacent cues, keeps the earlier cue's singer, and carries over authored word timings.
+.B lyrics delete <line>
+removes that cue and its timing or review data.
+.B lyrics flag <line> --clear
+dismisses a saved timing flag, and
+.B lyrics flag all --clear
+dismisses all saved flags.
+.SH SINGER COLORS
+.B singers edit <slot> [--color <hex|auto>] [--upcoming-color <hex|auto>]
+sets the sung and upcoming colors independently. Use #RRGGBB or #RRGGBBAA,
+or use auto for the computed color. Color slots are included in lyric appearance
+presets. Singer names and cue assignments stay in the project.
 .SH APPEARANCE PRESETS
 .B presets save appearance
 saves lyric styling and cue bars, title screens, the backdrop, logo,

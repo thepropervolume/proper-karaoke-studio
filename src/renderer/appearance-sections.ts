@@ -1,4 +1,4 @@
-export type LyricAppearanceSection = 'lyricStyle' | 'backdrop' | 'progress' | 'leadIn' | 'countdown' | 'brandPalette';
+export type LyricAppearanceSection = 'lyricStyle' | 'singerColors' | 'backdrop' | 'progress' | 'leadIn' | 'countdown' | 'brandPalette';
 export type VideoPresentationSection = 'title' | 'titleText' | 'titleBackground' | 'titleFooter' | 'titleTransitions'
   | 'logo' | 'openingAnimation' | 'closingAnimation' | 'preview';
 export type AppearanceSectionId = LyricAppearanceSection | VideoPresentationSection;
@@ -6,6 +6,7 @@ export type AppearancePreviewMode = 'full' | 'title' | 'openingAnimation' | 'clo
 
 const sectionLabels: Record<AppearanceSectionId, string> = {
   lyricStyle: 'Typography & Colors',
+  singerColors: 'Singer Colors',
   backdrop: 'Backdrop',
   progress: 'Song Progress Bar',
   leadIn: 'Lead-In Cue',

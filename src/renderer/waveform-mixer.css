@@ -1,0 +1,140 @@
+.waveform-region {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.waveform-timeline[data-stem-mixer] {
+  grid-template-columns: clamp(160px, 20cqw, 194px) minmax(0, 1fr);
+  column-gap: 8px;
+}
+
+.waveform-timeline .waveform-actions,
+.waveform-timeline .waveform-resizer { grid-column: 1 / -1; }
+.waveform-timeline .waveform-track,
+.waveform-timeline .waveform-viewport { grid-column: -2 / -1; }
+.waveform-timeline .waveform-track { grid-row: 3; }
+.waveform-timeline .waveform-viewport { grid-row: 4; }
+
+.waveform-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.waveform-source {
+  min-width: 0;
+  max-width: min(175px, 24cqw);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.waveform-source, .waveform-mixer-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.waveform-mixer {
+  min-width: 0;
+  grid-column: 1;
+  grid-row: 3;
+}
+
+.waveform-mixer-rail {
+  height: var(--waveform-mixer-height);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--waveform-bg);
+}
+
+.waveform-mixer-heading {
+  padding: 2px 7px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.waveform-mixer-list {
+  overflow: auto;
+  padding: 1px 3px;
+}
+
+.waveform-mixer-row {
+  min-height: 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 2px 1px 4px;
+}
+
+.waveform-mixer-row + .waveform-mixer-row { border-top: 1px solid var(--line); }
+.waveform-mixer-name { font-size: 12px; font-weight: 700; }
+.waveform-mixer-row[data-muted] .waveform-mixer-name { color: var(--muted); }
+.waveform-mixer-row .icon-button {
+  width: 27px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+}
+.waveform-mixer-row .icon-button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.waveform-mixer-row .icon-button svg,
+.waveform-mixer-disclosure svg { width: 15px; height: 15px; }
+
+.waveform-mixer-volume {
+  margin: 5px;
+  inset: auto;
+  position-area: block-start span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline;
+  max-width: min(230px, calc(100vw - 16px));
+  width: 230px;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.waveform-mixer-volume label {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 700;
+}
+.waveform-mixer-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 37px;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.waveform-mixer-range input { min-width: 0; width: 100%; }
+.waveform-mixer-range output { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.waveform-timeline .waveform-mixer-disclosure { display: none; }
+
+@container (max-width: 670px) {
+  .waveform-timeline[data-stem-mixer] { grid-template-columns: minmax(0, 1fr); }
+  .waveform-timeline[data-stem-mixer] .waveform-track { grid-row: 4; }
+  .waveform-timeline[data-stem-mixer] .waveform-viewport { grid-row: 5; }
+  .waveform-timeline .waveform-mixer-disclosure { display: inline-flex; }
+  .waveform-mixer { position: relative; z-index: 4; }
+  .waveform-mixer-rail {
+    position: absolute;
+    bottom: calc(100% + 5px);
+    left: 0;
+    width: min(230px, 100%);
+    height: auto;
+    max-height: min(220px, 36dvh);
+    box-shadow: var(--shadow);
+  }
+  .waveform-mixer:not([data-open]) .waveform-mixer-rail { display: none; }
+  .waveform-source { max-width: 14cqw; }
+}

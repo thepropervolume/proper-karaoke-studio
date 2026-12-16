@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import type { LyricLine } from '../domain/project';
+import type { LyricLine, StudioStem } from '../domain/project';
 import { defaultLyricStyle } from '../domain/lyric-style';
 import { activeSingerCount, getLyricSinger, getStudioSinger, type StudioSinger } from '../domain/singers';
 import { clamp, maxWaveformZoom, panWaveform, waveformZoomSteps, zoomWaveform, type WaveformViewport } from '../domain/waveform-viewport';
 import { editWaveformTiming, type WaveformTimingEdit, type WaveformTimingField } from '../domain/waveform-timing';
 import { StudioIcon } from './StudioIcon';
+import { WaveformStemMixer } from './WaveformStemMixer';
 import './waveform-timing.css';
 
 type Props = {
-  overview: { peaks: Float32Array; duration: number };
+  overview: { peaks: Float32Array; duration: number; source: string };
   duration: number;
   position: number;
   lines: readonly LyricLine[];
@@ -16,6 +17,9 @@ type Props = {
   highlightColor?: string;
   disabled: boolean;
   appearance?: string;
+  stems: readonly StudioStem[];
+  changeStemVolume(id: string, volume: number): void;
+  toggleStemMute(id: string): void;
   seek(value: number): void;
   moveCue(id: string, seconds: number): void;
   selectedCueId?: string;
@@ -24,6 +28,7 @@ type Props = {
   onCueTimingChange?(before: LyricLine, after: LyricLine, edit: WaveformTimingEdit): void;
   onCueTimingFocus?(id: string, edge: WaveformTimingField, wordIndex?: number): void;
   onCueContextMenu?(id: string): void;
+  onCueDelete?(id: string): void;
 };
 
 type TimingGesture = {
@@ -54,8 +59,8 @@ function savedHeight() {
 }
 
 export function WaveformTimeline({ overview, duration, position, lines, singers, highlightColor = defaultLyricStyle.highlightColor,
-  disabled, seek, moveCue, appearance, selectedCueId, showCueTrack = true, onCueSelection, onCueTimingChange,
-  onCueTimingFocus, onCueContextMenu }: Props) {
+  disabled, seek, moveCue, appearance, stems, changeStemVolume, toggleStemMute, selectedCueId, showCueTrack = true, onCueSelection, onCueTimingChange,
+  onCueTimingFocus, onCueContextMenu, onCueDelete }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const resizeStart = useRef<{ pointer: number; y: number; height: number } | null>(null);
@@ -181,6 +186,7 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
     const line = lines.find(line => line.id === block?.dataset.waveformCueId);
     if (!line) { seek(clamp(at, 0, duration)); return; }
     if (line.id !== selectedCueId) selectCue(line.id);
+    block?.focus({ preventScroll: true });
     if (!onCueTimingChange) { seek(clamp(at, 0, duration)); return; }
     const edge = event.target instanceof HTMLElement ? event.target.dataset.timingEdge : undefined;
     const edit: WaveformTimingEdit = { type: edge === 'start' || edge === 'end' ? edge : 'move',
@@ -227,7 +233,8 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
     {last <= end && <span className="waveform-block-edge" data-timing-edge="end" aria-hidden="true" />}
   </>;
 
-  return <div className="waveform-timeline">
+  return <div className="waveform-timeline" data-stem-mixer={Boolean(stems.length) || undefined}
+    style={{ '--waveform-mixer-height': drawHeight + 2 + 'px' } as CSSProperties}>
     <div className="waveform-resizer" role="separator" aria-label="Resize waveform" aria-orientation="horizontal"
       aria-valuenow={drawHeight} aria-valuemin={minHeight} aria-valuemax={maximumHeight} tabIndex={0}
       onPointerDown={event => {
@@ -245,7 +252,10 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
       <span />
     </div>
     <div className="waveform-actions">
-      <span className="eyebrow">Waveform</span>
+      <span className="waveform-heading">
+        <span className="eyebrow">Waveform</span>
+        <span className="waveform-source" data-tip={'Waveform source: ' + overview.source}>{overview.source}</span>
+      </span>
       {hasCueTrack ? <div className="row waveform-cue-control">
         <select className="grow" aria-label="Waveform lyric cue" disabled={disabled} value={selected?.id ?? ''} onChange={event => {
           const line = lines.find(entry => entry.id === event.target.value);
@@ -277,6 +287,7 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
           data-tip="Zoom in. Ctrl+click or Ctrl+scroll to zoom around the pointer." onClick={() => zoomTo(zoom * 2)}><StudioIcon name="zoomIn" /></button>
       </div>
     </div>
+    <WaveformStemMixer stems={stems} disabled={disabled} changeVolume={changeStemVolume} toggleMute={toggleStemMute} />
     <div className="waveform-track" ref={track} style={{ height: drawHeight + 2 }}
       data-editable={!disabled && Boolean(onCueTimingChange) || undefined} data-dragging={draft !== null || undefined}
       data-zoom-cursor={zoomCursor || undefined}
@@ -316,7 +327,13 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
           data-waveform-cue-id={line.id} data-selected={picked || undefined}
           data-target={draft?.line.id === line.id && draft.wordIndex === undefined || undefined} style={blockStyle}
           onKeyDown={event => {
-            if (disabled || (event.key !== 'Enter' && event.key !== ' ')) return;
+            if (disabled) return;
+            if (event.key === 'Delete' && onCueDelete) {
+              event.preventDefault(); event.stopPropagation();
+              if (!event.repeat) onCueDelete(line.id);
+              return;
+            }
+            if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault(); event.stopPropagation();
             selectCue(line.id);
             onCueTimingFocus?.(line.id, 'startSeconds');
@@ -339,6 +356,6 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
         style={{ transform: 'translateX(' + (position - start) / span * 100 + 'cqw)' }} />}
     </div>
     {zoom > 1 && <input aria-label="Waveform viewport" type="range" min={0} max={duration - span} step="0.01" value={start}
-      onChange={event => setViewport(current => ({ ...current, offset: Number(event.target.value) }))} />}
+      className="waveform-viewport" onChange={event => setViewport(current => ({ ...current, offset: Number(event.target.value) }))} />}
   </div>;
 }

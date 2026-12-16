@@ -179,14 +179,16 @@ test('complete appearance transfers client controls and relative media across li
 
   const style: AppearanceBundle = {
     lyrics: { ...defaultLyricStyle, progressBar: { ...defaultLyricStyle.progressBar, enabled: true, opacity: .4 },
+      singerColors: [{ color: '#007bff88', upcomingColor: '#aaffdd66' }, null, { color: '#bf55cc99' }],
       leadInCue: { enabled: true, minimumGap: 12 }, countdownBar: { ...defaultLyricStyle.countdownBar, enabled: true, minimumBreak: 5 } },
     title: { ...defaultTitleCard, enabled: true, backgroundSource: 'custom', backgroundPath: title, backgroundLoop: false,
-      footer: 'By The Proper Volume' },
+      textColor: '#4477ef99', subtitleColor: '#ffaaff88', footer: 'By The Proper Volume', footerColor: '#ffffffaa',
+      backgroundColor: '#221133bb', backgroundOpacity: .48 },
     backdrop: { backgroundPath: backdrop, backgroundLoop: false },
     logo: { ...defaultVideoPresentation.logo, path: logo, marginX: -1, opacity: .75 },
     openingAnimation: { ...defaultVideoPresentation.openingAnimation, path: opening, duration: 6, speed: 1.5 },
     closingAnimation: { ...defaultVideoPresentation.closingAnimation, path: closing, duration: 3, muted: false },
-    palette: { colors: ['#007bff', '#601ce9'] },
+    palette: { colors: ['#007bff', '#601ce980'] },
   };
   const studio = library('original');
   const { preset } = await studio.save({ kind: 'appearance', name: 'Brand', style });
@@ -221,9 +223,13 @@ test('complete appearance transfers client controls and relative media across li
   assert.deepEqual(importedStyle.lyrics.progressBar, style.lyrics?.progressBar);
   assert.deepEqual(importedStyle.lyrics.leadInCue, style.lyrics?.leadInCue);
   assert.deepEqual(importedStyle.lyrics.countdownBar, style.lyrics?.countdownBar);
+  assert.deepEqual(importedStyle.lyrics.singerColors, style.lyrics?.singerColors);
   assert.deepEqual(importedStyle.palette, style.palette);
   assert.equal(importedStyle.backdrop.backgroundLoop, false);
   assert.equal(importedStyle.title.backgroundLoop, false);
+  assert.equal(importedStyle.title.backgroundColor, '#221133bb');
+  assert.equal(importedStyle.title.backgroundOpacity, .48);
+  assert.equal(importedStyle.title.footerColor, '#ffffffaa');
   assert.equal(importedStyle.logo.opacity, .75);
   assert.equal(importedStyle.openingAnimation.speed, 1.5);
   assert.equal(importedStyle.closingAnimation.muted, false);

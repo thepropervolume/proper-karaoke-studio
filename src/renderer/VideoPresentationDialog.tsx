@@ -1,11 +1,11 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { lyricFonts, type CustomLyricFont } from '../domain/lyric-style';
 import { logoCorners, logoMarginLimit, normalizeVideoPresentation, videoTransitions, type TitleCardStyle, type VideoAnimation, type VideoPresentation, type VideoTransition } from '../domain/video-presentation';
 import { HelpTip } from './HelpTip';
 import { preferenceError } from './PreferencesDialog';
-import { VisualSettingsPanel } from './VisualSettingsPanel';
+import { ColorControl } from './AppearanceColorControl';
 import { AppearanceDisclosure } from './AppearanceDisclosure';
-import type { VideoPresentationSection } from './appearance-sections';
+import type { AppearanceSectionId } from './appearance-sections';
 
 const nameOf = (file: string | null) => file?.split(/[\\/]/).at(-1);
 type Animation = 'openingAnimation' | 'closingAnimation';
@@ -19,7 +19,7 @@ function NumberField({ name, value, min, max, step = 1, change, hint }: {
   const [draft, setDraft] = useState<string>();
   return <div className="field-label">
     <div className="row"><label htmlFor={id}>{name}</label>{hint && <HelpTip label={name}>{hint}</HelpTip>}</div>
-    <input id={id} type="number" min={min} max={max} step={step} value={draft ?? value}
+    <input id={id} data-history-edit type="number" min={min} max={max} step={step} value={draft ?? value}
       onChange={event => {
         setDraft(event.target.value);
         const next = event.target.valueAsNumber;
@@ -32,26 +32,6 @@ function NumberField({ name, value, min, max, step = 1, change, hint }: {
         setDraft(undefined);
       }}
       onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
-  </div>;
-}
-
-function ColorField({ label, value, change, allowAlpha = false }: {
-  label: string; value: string; change(value: string, opacity?: number): void; allowAlpha?: boolean;
-}) {
-  const [draft, setDraft] = useState<string>();
-  return <div className="field-label">{label}
-    <div className="color-control">
-      <input type="color" aria-label={label} value={value} onChange={event => change(event.target.value)} />
-      <input type="text" aria-label={label + ' hex code'} value={draft ?? value} maxLength={allowAlpha ? 9 : 7}
-        onChange={event => {
-          const hex = event.target.value;
-          setDraft(hex);
-          if (/^#[0-9a-f]{6}$/i.test(hex)) change(hex);
-          else if (allowAlpha && /^#[0-9a-f]{8}$/i.test(hex)) change(hex.slice(0, 7), Number.parseInt(hex.slice(7), 16) / 255);
-        }}
-        onBlur={() => setDraft(undefined)}
-        onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
-    </div>
   </div>;
 }
 
@@ -70,12 +50,10 @@ function Transitions({ value, change }: {
   </div>;
 }
 
-export function VideoPresentationDialog({ value, change, save, close, pick, songTitle, artist, presets, missing,
-  section, changeSection, navigation, dirty }: {
-  value: VideoPresentation; change(value: VideoPresentation): void; save(): void; close(): void;
+export function VideoPresentationFields({ value, change, pick, songTitle, artist, missing, section, changeSection }: {
+  value: VideoPresentation; change(value: VideoPresentation): void;
   pick(asset: PresentationAsset): Promise<void>; songTitle: string; artist: string;
-  presets: ReactNode; missing: boolean; navigation?: ReactNode; dirty?: boolean;
-  section: VideoPresentationSection | null; changeSection(section: VideoPresentationSection | null): void;
+  missing: boolean; section: AppearanceSectionId | null; changeSection(section: AppearanceSectionId | null): void;
 }) {
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
@@ -112,11 +90,9 @@ export function VideoPresentationDialog({ value, change, save, close, pick, song
   };
 
   const disclosure = { section, changeSection };
-  return <VisualSettingsPanel title="Video Presentation" busy={picking} dirty={dirty} onSave={save} onCancel={close} navigation={navigation}>
+  return <>
     {error && <p role="alert" className="error">{error}</p>}
     {missing && <p className="error" role="status">A presentation file is missing. Restore it or select a replacement.</p>}
-    {presets}
-    <div className="appearance-accordion">
       <AppearanceDisclosure {...disclosure} value="title">
         <label className="row"><input type="checkbox" checked={titleCard.enabled} onChange={event => title({ enabled: event.target.checked })} /> Show Title Screens</label>
         <div className="presentation-fields">
@@ -126,8 +102,8 @@ export function VideoPresentationDialog({ value, change, save, close, pick, song
           <NumberField name="Display Seconds" value={titleCard.duration} min={1} max={60} step={0.1} change={duration => title({ duration })} />
         </div>
         <div className="presentation-fields">
-          <label className="field-label">Title<input maxLength={200} placeholder={songTitle || 'Song title'} value={titleCard.title} onChange={event => title({ title: event.target.value })} /></label>
-          <label className="field-label">Subtitle<input maxLength={200} placeholder={artist || 'Artist'} value={titleCard.subtitle} onChange={event => title({ subtitle: event.target.value })} /></label>
+          <label className="field-label">Title<input data-history-edit maxLength={200} placeholder={songTitle || 'Song title'} value={titleCard.title} onChange={event => title({ title: event.target.value })} /></label>
+          <label className="field-label">Subtitle<input data-history-edit maxLength={200} placeholder={artist || 'Artist'} value={titleCard.subtitle} onChange={event => title({ subtitle: event.target.value })} /></label>
         </div>
       </AppearanceDisclosure>
       <AppearanceDisclosure {...disclosure} value="titleText">
@@ -141,8 +117,8 @@ export function VideoPresentationDialog({ value, change, save, close, pick, song
           <NumberField name="Title Size" value={titleCard.titleSize} min={24} max={250} change={titleSize => title({ titleSize })} />
           <NumberField name="Subtitle Size" value={titleCard.subtitleSize} min={14} max={150} change={subtitleSize => title({ subtitleSize })} />
           <NumberField name="Vertical Position (%)" value={titleCard.vertical} min={15} max={85} change={vertical => title({ vertical })} />
-          <ColorField label="Title Color" value={titleCard.textColor} change={textColor => title({ textColor })} />
-          <ColorField label="Subtitle Color" value={titleCard.subtitleColor} change={subtitleColor => title({ subtitleColor })} />
+          <ColorControl label="Title Color" value={titleCard.textColor} change={textColor => title({ textColor })} />
+          <ColorControl label="Subtitle Color" value={titleCard.subtitleColor} change={subtitleColor => title({ subtitleColor })} />
         </div>
         <label className="row"><input type="checkbox" checked={titleCard.allCaps} onChange={event => title({ allCaps: event.target.checked })} /> All Caps</label>
       </AppearanceDisclosure>
@@ -151,10 +127,11 @@ export function VideoPresentationDialog({ value, change, save, close, pick, song
           <label className="field-label">Source<select value={titleCard.backgroundSource} onChange={event => title({ backgroundSource: event.target.value as TitleCardStyle['backgroundSource'] })}>
             <option value="song">Use Main Backdrop</option><option value="custom">Custom Image or Video</option><option value="solid">Color Only</option>
           </select></label>
-          <ColorField label="Tint Color" value={titleCard.backgroundColor} allowAlpha change={(backgroundColor, backgroundOpacity) =>
-            title({ backgroundColor, ...(backgroundOpacity === undefined ? {} : { backgroundOpacity }) })} />
-          <NumberField name="Tint Opacity (%)" value={Math.round(titleCard.backgroundOpacity * 1000) / 10} min={0} max={100} step={.1} change={opacity => title({ backgroundOpacity: opacity / 100 })}
-            hint="Set 0% to show the backdrop and 100% for solid color. The hex field also accepts #RRGGBBAA." />
+          <ColorControl label="Tint Color" hint="The tint blends over the title backdrop." value={titleCard.backgroundColor}
+            change={backgroundColor => title({ backgroundColor })} />
+          <NumberField name="Tint Strength (%)" value={Math.round(titleCard.backgroundOpacity * 1000) / 10}
+            min={0} max={100} step={.1} change={opacity => title({ backgroundOpacity: opacity / 100 })}
+            hint="Scales the tint’s own opacity." />
         </div>
         {titleCard.backgroundSource === 'custom' && <div className="toolbar">
           <button type="button" disabled={picking} onClick={() => void choose('titleBackground')}
@@ -167,7 +144,7 @@ export function VideoPresentationDialog({ value, change, save, close, pick, song
         </div>}
       </AppearanceDisclosure>
       <AppearanceDisclosure {...disclosure} value="titleFooter">
-        <label className="field-label">Footer Text<input placeholder="Optional credit" value={titleCard.footer} maxLength={200}
+        <label className="field-label">Footer Text<input data-history-edit placeholder="Optional credit" value={titleCard.footer} maxLength={200}
           onChange={event => title({ footer: event.target.value })} /></label>
         <div className="presentation-fields">
           <label className="field-label">Footer Font<select value={footerFont} onChange={event => {
@@ -179,7 +156,7 @@ export function VideoPresentationDialog({ value, change, save, close, pick, song
             {!!customFonts.length && <optgroup label="Custom Fonts">{customFonts.map(font => <option key={font.path} value={font.path}>{font.family}</option>)}</optgroup>}
           </select></label>
           <NumberField name="Footer Size" value={titleCard.footerSize} min={14} max={100} change={footerSize => title({ footerSize })} />
-          <ColorField label="Footer Color" value={titleCard.footerColor} change={footerColor => title({ footerColor })} />
+          <ColorControl label="Footer Color" value={titleCard.footerColor} change={footerColor => title({ footerColor })} />
         </div>
         <div className="toolbar"><button type="button" disabled={picking} onClick={() => void addFooterFont()}>Add Font…</button></div>
       </AppearanceDisclosure>
@@ -221,6 +198,5 @@ export function VideoPresentationDialog({ value, change, save, close, pick, song
         </AppearanceDisclosure>;
       })}
       <AppearanceDisclosure {...disclosure} value="preview"><p className="muted">Play or scrub the full video in the main preview.</p></AppearanceDisclosure>
-    </div>
-  </VisualSettingsPanel>;
+    </>;
 }

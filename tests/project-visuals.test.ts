@@ -27,12 +27,15 @@ test('CLI reads current visual settings and edits cue bars without resetting the
 
   const edited = await projectVisuals('style', args({ set: [
     'countdownBar.enabled=true', 'countdownBar.minimumBreak=8', 'countdownBar.fillColor=#00C8FF',
-    'leadInCue.enabled=false', 'leadInCue.minimumGap=3', 'progressBar.enabled=true',
+    'leadInCue.enabled=false', 'leadInCue.minimumGap=3', 'progressBar.enabled=true', 'backgroundColor=#11224480',
+    'singerColors=[null,{"color":"#5500ff40","upcomingColor":"#dd99ffab"}]',
   ] }));
   assert.deepEqual(edited.style.leadInCue, { enabled: false, minimumGap: 3 });
   assert.equal(edited.style.countdownBar.fillColor, '#00c8ff');
   assert.equal(edited.style.countdownBar.width, shown.style.countdownBar.width);
   assert.equal(edited.style.progressBar.enabled, true);
+  assert.equal(edited.style.backgroundColor, '#11224480');
+  assert.deepEqual(edited.style.singerColors, [null, { color: '#5500ff40', upcomingColor: '#dd99ffab' }]);
   assert.deepEqual((await loadProject(project)).lyricStyle, edited.style);
 });
 
@@ -57,8 +60,8 @@ test('CLI presets resolve local assets and merge title styling with direct overr
   assert.equal(title.duration, 2);
   assert.equal(title.backgroundSource, 'custom');
   assert.equal(title.backgroundPath, backdrop);
-  assert.equal(title.backgroundColor, '#101020');
-  assert.equal(title.backgroundOpacity, 128 / 255);
+  assert.equal(title.backgroundColor, '#10102080');
+  assert.equal(title.backgroundOpacity, 1);
   assert.equal(title.footerFont, 'custom');
   assert.match(title.footerCustomFont.family, /^Liberation Sans/);
   assert.deepEqual(await projectVisuals('presentation', args()), result);

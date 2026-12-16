@@ -1,6 +1,7 @@
 import { parseLrc, parseSrt, toLrc as writeLrc, toSrt as writeSrt } from '@thepropervolume/karaoke-core';
 import type { LyricLine, TimedWord } from './project';
 import { cdgSingerRasterColors } from './cdg-encode';
+import { hexColorOverBlack } from './brand-palette';
 import { layoutLyrics, lyricFontFamily, lyricFonts, normalizeLyricStyle, singerLyricColors, type LyricBar, type LyricStyle } from './lyric-style';
 import { savedLyricTimingText } from './lyric-timing-text';
 import { activeSingerCount, getStudioSinger, normalizeSinger, normalizeSingers, singerSlots, type StudioSinger } from './singers';
@@ -85,7 +86,7 @@ const titleAssHeader = (width: number, height: number, font: string, bold: numbe
   '\nScaledBorderAndShadow: yes\nWrapStyle: 0\n\n' + assStyles + 'Style: Default,' + font +
   ',64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,' + bold + ',0,1,0,0,5,134,134,0,1\n\n' + assEvents;
 const titlePosition = (align: number, x: number, y: number, size: number, color: string, value: string) =>
-  `{\\an${align}\\pos(${x},${y})\\fs${size}\\1c&H${bgr(color)}&}` + escapeAss(value);
+  `{\\an${align}\\pos(${x},${y})\\fs${size}\\1c&H${bgr(color)}&\\1a&H${assAlpha(color)}&}` + escapeAss(value);
 
 export function toTitleAss(title: string, artist: string, card: TitleCardStyle, appearance?: LyricStyle, fontSizeScale?: number) {
   const layout = titleCardLayout(card, title, artist);
@@ -113,9 +114,9 @@ type AssVideoTiming = { offset: number; openingCountdown: LyricBar | null; fontS
 
 function exportSingers(lines: readonly LyricLine[], style: LyricStyle, configured?: readonly StudioSinger[]) {
   const count = activeSingerCount(lines, configured);
-  if (!configured?.length && count === 1) return;
+  if (!configured?.length && count === 1 && !style.singerColors?.[0]) return;
   return singerSlots.slice(0, count)
-    .map(singer => getStudioSinger(singer, configured, style.highlightColor));
+    .map(singer => getStudioSinger(singer, configured, style.highlightColor, style.singerColors));
 }
 
 export function cdgLyricColors(lines: readonly LyricLine[], appearance?: LyricStyle, configured?: readonly StudioSinger[]) {
@@ -123,8 +124,45 @@ export function cdgLyricColors(lines: readonly LyricLine[], appearance?: LyricSt
   const singers = exportSingers(lines, style, configured);
   return singers?.map((_, index) => {
     const { activeColor, inactiveColor } = singerLyricColors(style, singerSlots[index], singers);
-    return { activeColor: activeColor.slice(0, 7), inactiveColor: inactiveColor.slice(0, 7) };
+    return { activeColor: hexColorOverBlack(activeColor), inactiveColor: hexColorOverBlack(inactiveColor) };
   });
+}
+
+function capsule(width: number, height: number) {
+  const radius = width / 2, control = Math.round(radius * .5523 * 10) / 10;
+  const near = radius - control, far = radius + control, bottom = height - radius;
+  return `m 0 ${radius} b 0 ${near} ${near} 0 ${radius} 0 ${far} 0 ${width} ${near} ${width} ${radius}`
+    + ` l ${width} ${bottom} b ${width} ${bottom + control} ${far} ${height} ${radius} ${height} ${near} ${height} 0 ${bottom + control} 0 ${bottom} l 0 ${radius}`;
+}
+
+function singerIndicatorEvents(entries: ReturnType<typeof layoutLyrics>['entries'], style: LyricStyle, offset: number,
+  singers: readonly StudioSinger[] | undefined, multiple: boolean) {
+  const events: string[] = [];
+  for (const { showAt, hideAt, fadeIn, fadeOut, words, singer, singerIndicator } of entries) {
+    if (!singerIndicator) continue;
+    const { x, y, width, height, strokeWidth, strokeColor, ranges } = singerIndicator;
+    const { activeColor, inactiveColor } = singerLyricColors(style, singer, singers, multiple);
+    const paintAt = words[0].startSeconds;
+    const fadedAlphaAt = (time: number) => 255 - Math.round(255 * Math.max(0,
+      Math.min(1, fadeIn > 0 ? (time - showAt) / fadeIn : 1, fadeOut > 0 ? (hideAt - time) / fadeOut : 1)));
+    for (const { startSeconds, endSeconds } of ranges) {
+      const points = [startSeconds, ...new Set([showAt + fadeIn, hideAt - fadeOut, paintAt]
+        .filter(time => time > startSeconds && time < endSeconds))].sort((a, b) => a - b);
+      points.push(endSeconds);
+      for (let i = 0; i + 1 < points.length; i++) {
+        const start = points[i], end = points[i + 1];
+        const span = 10 * (assCentiseconds(end + offset) - assCentiseconds(start + offset));
+        if (span <= 0) continue;
+        const startAlpha = fadedAlphaAt(start), endAlpha = fadedAlphaAt(end);
+        const fade = startAlpha || endAlpha ? `\\fade(${startAlpha},${endAlpha},${endAlpha},0,${span},${span},${span})` : '';
+        const color = start < paintAt ? inactiveColor : activeColor;
+        const tags = `\\an7\\pos(${x},${y})\\bord${strokeWidth / 2}\\shad0${fade}\\1c&H${bgr(color)}&\\1a&H${assAlpha(color)}&`
+          + `\\3c&H${bgr(strokeColor)}&\\3a&H${assAlpha(strokeColor)}&\\p1`;
+        events.push(assDialogue(1, start + offset, end + offset, `{${tags}}${capsule(width, height)}{\\p0}`));
+      }
+    }
+  }
+  return events;
 }
 
 export function toAss(title: string, artist: string, duration: number, lines: readonly LyricLine[], target: 'video' | 'cdg' = 'video',
@@ -159,19 +197,16 @@ export function toAss(title: string, artist: string, duration: number, lines: re
     const fade = cdg ? '' : '{\\fad(' + Math.round(fadeIn * 1000) + ',' + Math.round(fadeOut * 1000) + ')}';
     return assDialogue(0, showAt + offset, hideAt + offset, position + fade + lyrics);
   });
+  if (!cdg) events.push(...singerIndicatorEvents(entries, style, offset, singers, multiple));
   for (const { leadInCue, centerY, words, fontSize, letterSpacing, singer } of entries) {
     if (cdg || !leadInCue) continue;
     const { width: pill, height, gap, travel, startSeconds, endSeconds } = leadInCue;
-    const radius = pill / 2, control = Math.round(radius * .5523 * 10) / 10;
-    const bottom = height - radius, advance = pill + gap;
+    const advance = pill + gap;
     // A transparent copy of the line anchors the drawing to the actual shaped text width.
     // Move the whole event so the cursor's destination stays attached to that same edge.
     const x = width / 2 - advance / 2, size = assFontSize(fontSize, presentation?.fontSizeScale);
     const y = centerY + Math.round(fontSize * .1);
-    const near = radius - control, far = radius + control;
-    const path = `m 0 ${radius} b 0 ${near} ${near} 0 ${radius} 0 ${far} 0 ${pill} ${near} ${pill} ${radius}`
-      + ` l ${pill} ${bottom} b ${pill} ${bottom + control} ${far} ${height} ${radius} ${height} ${near} ${height} 0 ${bottom + control} 0 ${bottom} l 0 ${radius}`
-      + ` m ${advance} 1 l ${advance} 2 ${advance} 1`;
+    const path = capsule(pill, height) + ` m ${advance} 1 l ${advance} 2 ${advance} 1`;
     const border = Math.max(.5, pill * .1).toFixed(2);
     const { activeColor } = singerLyricColors(style, singer, singers, multiple);
     const marker = `{\\an5\\move(${x - travel},${y},${x},${y})\\fs${size}\\bord${border}\\shad0`

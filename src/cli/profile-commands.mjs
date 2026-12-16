@@ -3,7 +3,7 @@ import { lstat, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { defaultBrandPalette } from '../domain/brand-palette.ts';
-import { defaultLyricStyle, lyricFonts } from '../domain/lyric-style.ts';
+import { captureSingerAppearance, defaultLyricStyle, lyricFonts } from '../domain/lyric-style.ts';
 import { loadProject, projectRevision, saveProject } from '../domain/project-file.mjs';
 import { resolveProjectMedia } from '../domain/project-media.mjs';
 import { DEFAULT_STUDIO_SHORTCUTS, STUDIO_SHORTCUT_ACTIONS, parseStudioShortcuts } from '../domain/studio-shortcuts.ts';
@@ -83,12 +83,12 @@ function selectedPreset(library, selector) {
 }
 
 function projectStyle(project, kind) {
-  if (kind === 'lyrics') return project.lyricStyle;
+  if (kind === 'lyrics') return captureSingerAppearance(project.lyricStyle, project.singers);
   const { titleCard, logo, openingAnimation, closingAnimation } = project.videoPresentation;
   const { title, subtitle, ...cardStyle } = titleCard;
   if (kind !== 'appearance') return cardStyle;
   return {
-    lyrics: project.lyricStyle, title: cardStyle, logo, openingAnimation, closingAnimation,
+    lyrics: captureSingerAppearance(project.lyricStyle, project.singers), title: cardStyle, logo, openingAnimation, closingAnimation,
     backdrop: { backgroundPath: project.backgroundPath ?? null, backgroundLoop: project.backgroundLoop !== false },
     palette: project.brandPalette ?? defaultBrandPalette,
   };
@@ -102,7 +102,7 @@ async function readPresetStyle(kind, args, profile, options) {
     const styleFile = kind === 'lyrics' ? file : undefined;
     const presentationFile = kind === 'title' ? file : undefined;
     const styled = await applyProjectVisuals({}, { styleFile, presentationFile, fontDirectory: profile.fontDirectory, ffmpegPath: options.ffmpegPath });
-    return projectStyle(styled, kind);
+    return kind === 'lyrics' ? styled.lyricStyle : projectStyle(styled, kind);
   }
   if (kind === 'palette') usage('Provide --file with a JSON object containing a colors array.');
   const project = await loadProject(projectFile(args), { fontRoots: [profile.fontDirectory] });
@@ -165,9 +165,10 @@ async function presetCommand(action, args, profile, options) {
     const { logo, openingAnimation, closingAnimation } = defaultVideoPresentation;
     const resetStyle = kind === 'appearance' ? {
       ...defaultAppearance.appearance, logo, openingAnimation, closingAnimation,
+      lyrics: { ...defaultLyricStyle, singerColors: [] },
       backdrop: { backgroundPath: null, backgroundLoop: true },
       palette: defaultBrandPalette,
-    } : defaultAppearance[kind];
+    } : kind === 'lyrics' ? { ...defaultLyricStyle, singerColors: [] } : defaultAppearance[kind];
     const style = reset ? resetStyle : preset !== undefined
       ? selectedPreset(library, textOption(preset, '--preset')).style : await readPresetStyle(kind, args, profile, options);
     return { kind, defaultStyle: (await store.saveDefault({ kind, style })).defaultStyle };

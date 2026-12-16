@@ -4,6 +4,7 @@ import { defaultLyricStyle, layoutLyrics, singerLyricColors } from '../src/domai
 import { toRenderTiming, type LyricLine } from '../src/domain/project.ts';
 import { type LyricSinger } from '../src/domain/singers.ts';
 import { paintKaraFunLyrics } from '../src/shared/from-booth/display/karafun-lyrics.ts';
+import { planSingerIndicators } from '../src/domain/singer-change-indicators.ts';
 
 const style = { ...defaultLyricStyle, font: 'serif' as const, linesPerScreen: 2 };
 const singers = [
@@ -53,4 +54,35 @@ test('Studio keeps the configured color when the active singer has no singer-one
   paintKaraFunLyrics(canvas, timing, 2, { respectPageColors: true, primarySingerColor: '#000001' });
   assert.deepEqual(fills, [page.inactiveColor, singers[3].color]);
   assert.deepEqual(singerLyricColors(style, 1), { activeColor: style.highlightColor, inactiveColor: style.textColor });
+});
+
+test('singer marks follow visible row runs and paint the upcoming or sung ink', () => {
+  const rows = [
+    { singer: 1 as const, showAt: 0, hideAt: 2, centerY: 300, fontSize: 85 },
+    { singer: 1 as const, showAt: 0, hideAt: 3, centerY: 420, fontSize: 85 },
+    { singer: 2 as const, showAt: 0, hideAt: 5, centerY: 560, fontSize: 85 },
+    { singer: 1 as const, showAt: 0, hideAt: 5, centerY: 700, fontSize: 85 },
+  ];
+  const markers = planSingerIndicators(rows, 1920);
+  assert.deepEqual(markers.map(marker => marker?.ranges), [
+    [{ startSeconds: 0, endSeconds: 2 }], [{ startSeconds: 2, endSeconds: 3 }],
+    [{ startSeconds: 0, endSeconds: 5 }], [{ startSeconds: 0, endSeconds: 5 }],
+  ]);
+  assert.ok(markers.every(mark => !mark || mark.x + mark.width < 1920 * .035), 'marks stay outside the lead-in gutter');
+
+  const upcoming = { ...style, linesPerScreen: 4, singerColors: [{ color: '#ff000080', upcomingColor: '#ff6600a0' }, { color: '#0000ff' }] };
+  const timing = toRenderTiming([cue(1, 2, 4), cue(1, 2, 4, 'second'), cue(2, 2, 4)], 5, upcoming, singers);
+  const fills: string[] = [];
+  const context = {
+    font: '', fillStyle: '', setTransform() {}, clearRect() {}, save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, strokeText() {},
+    roundRect() {}, stroke() {}, measureText: (text: string) => ({ width: text.length * 10 }), fillText() {},
+    fill() { fills.push(this.fillStyle); },
+  };
+  const canvas = { width: 640, height: 360, getContext: () => context } as unknown as HTMLCanvasElement;
+  paintKaraFunLyrics(canvas, timing, 1.25, { respectPageColors: true });
+  assert.deepEqual(fills, ['#ff6600a0', '#ff000080', '#7373ff'], 'one mark per singer run plus the active-color approach cursor');
+  fills.length = 0;
+  paintKaraFunLyrics(canvas, timing, 2.9, { respectPageColors: true });
+  assert.deepEqual(fills, ['#ff000080', '#0000ff']);
+  assert.ok(toRenderTiming([cue(1, 2, 4)], 5, upcoming, singers).pages.every(page => !page.lines[0].singerIndicator));
 });

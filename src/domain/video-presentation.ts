@@ -1,5 +1,6 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import type { LyricLine } from '@thepropervolume/karaoke-core';
+import { normalizeHexColor } from './brand-palette';
 import { layoutLyrics, lyricFonts, lyricFrames, normalizeLyricStyle, timedBar, type CustomLyricFont, type LyricStyle } from './lyric-style';
 
 export const videoTransitions = ['cut', 'fade', 'cross-dissolve', 'slide-left', 'slide-right'] as const;
@@ -55,7 +56,7 @@ const choice = <T extends string>(value: unknown, values: readonly T[], fallback
 const numeric = (value: unknown, fallback: number, min: number, max: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const color = (value: unknown, fallback: string) =>
-  typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : fallback;
+  normalizeHexColor(value, true) ?? fallback;
 const titleText = (value: unknown) => typeof value === 'string' ? value.slice(0, 200) : '';
 
 function assetPath(value: unknown, extensions: readonly string[]) {
@@ -78,7 +79,7 @@ export function normalizeTitleCard(value?: Partial<TitleCardStyle> | null): Titl
   const tint = value?.backgroundColor;
   const rgbaTint = typeof tint === 'string' && /^#[0-9a-f]{8}$/i.test(tint);
   // Older title colors were always opaque. A new card starts with an inherited backdrop and a tint.
-  const opacity = rgbaTint ? Number.parseInt(tint.slice(7), 16) / 255
+  const opacity = rgbaTint ? 1
     : value?.backgroundSource === undefined && tint !== undefined ? 1 : defaults.backgroundOpacity;
   return {
     enabled: value?.enabled === true, placement: choice(value?.placement, ['opening', 'closing', 'both'], defaults.placement),
@@ -94,7 +95,7 @@ export function normalizeTitleCard(value?: Partial<TitleCardStyle> | null): Titl
     footerSize: numeric(value?.footerSize, defaults.footerSize, 14, 100), footerColor: color(value?.footerColor, defaults.footerColor),
     backgroundSource: choice(value?.backgroundSource, ['song', 'custom', 'solid'], defaults.backgroundSource),
     backgroundPath: assetPath(value?.backgroundPath, TITLE_BACKGROUND_EXTENSIONS), backgroundLoop: value?.backgroundLoop !== false,
-    backgroundColor: color(rgbaTint ? tint.slice(0, 7) : tint, defaults.backgroundColor),
+    backgroundColor: color(tint, defaults.backgroundColor),
     backgroundOpacity: numeric(value?.backgroundOpacity, opacity, 0, 1),
     allCaps: value?.allCaps === true, align: choice(value?.align, ['left', 'center', 'right'], defaults.align),
     vertical: numeric(value?.vertical, defaults.vertical, 15, 85),

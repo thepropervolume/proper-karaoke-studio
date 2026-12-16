@@ -1,6 +1,7 @@
 import type { LyricLine, TimedWord } from './project';
 import { normalizeHexColor } from './brand-palette';
-import { activeSingerCount, getLyricSinger, getStudioSinger, type LyricSinger, type StudioSinger } from './singers';
+import { activeSingerCount, getLyricSinger, getStudioSinger, normalizeSingerColors, type LyricSinger, type SingerAppearance, type StudioSinger } from './singers';
+import { planSingerIndicators } from './singer-change-indicators';
 
 // (Windows ascent + descent) / units per em in the three bundled bold faces.
 export const lyricFonts = {
@@ -29,6 +30,7 @@ export type LyricStyle = {
   highlightColor: string;
   outlineColor: string;
   backgroundColor: string;
+  singerColors?: (SingerAppearance | null)[];
   leadInCue: { enabled: boolean; minimumGap: number };
   progressBar: LyricBarStyle;
   countdownBar: LyricBarStyle & { minimumBreak: number };
@@ -65,12 +67,13 @@ export function safeFontFamily(value: unknown): string {
 }
 
 export function normalizeLyricStyle(value?: Partial<LyricStyle> | null): LyricStyle {
-  const color = (key: 'textColor' | 'highlightColor' | 'outlineColor' | 'backgroundColor') => hexColor(value?.[key], defaultLyricStyle[key], key !== 'backgroundColor');
+  const color = (key: 'textColor' | 'highlightColor' | 'outlineColor' | 'backgroundColor') => hexColor(value?.[key], defaultLyricStyle[key]);
   const rows = value?.linesPerScreen === 1 ? lyricLineCounts[0] : value?.linesPerScreen ?? defaultLyricStyle.linesPerScreen;
   const family = safeFontFamily(value?.customFont?.family);
   const face = safeFontFamily(value?.customFont?.exportName);
   const file = value?.customFont?.path;
   const presetName = typeof value?.presetName === 'string' ? value.presetName.trim().normalize('NFC') : '';
+  const singerColors = normalizeSingerColors(value?.singerColors);
   const customFont = family && typeof file === 'string' && file.length <= 8192 && /\.(ttf|otf)$/i.test(file)
     ? { path: file, family, ...(face ? { exportName: face } : {}) } : undefined;
   return {
@@ -84,6 +87,7 @@ export function normalizeLyricStyle(value?: Partial<LyricStyle> | null): LyricSt
     allCaps: value?.allCaps === true,
     linesPerScreen: lyricLineCounts.includes(rows) ? rows : defaultLyricStyle.linesPerScreen,
     textColor: color('textColor'), highlightColor: color('highlightColor'), outlineColor: color('outlineColor'), backgroundColor: color('backgroundColor'),
+    ...(singerColors ? { singerColors } : {}),
     leadInCue: {
       enabled: typeof value?.leadInCue?.enabled === 'boolean' ? value.leadInCue.enabled : defaultLyricStyle.leadInCue.enabled,
       minimumGap: numeric(value?.leadInCue?.minimumGap, defaultLyricStyle.leadInCue.minimumGap, .5, 120),
@@ -131,9 +135,29 @@ export function timedBar(style: LyricBarStyle, width: number, height: number, st
   return { start, end, x, y, width: w, height: h, border: Math.min(Math.max(1, Math.round(h * .055)), Math.floor((h - 1) / 2)), style };
 }
 
-export function singerLyricColors(style: Pick<LyricStyle, 'highlightColor' | 'textColor'>, singer: LyricSinger,
+/** Capture color slots only. Song-specific singer names and assignments are outside appearance. */
+export function captureSingerAppearance(style: LyricStyle, singers?: readonly StudioSinger[]): LyricStyle {
+  return { ...style, singerColors: style.singerColors ?? normalizeSingerColors(singers) ?? [] };
+}
+
+export function updateSingerAppearance(style: LyricStyle, singers: readonly StudioSinger[] | undefined, slot: LyricSinger,
+  update: Partial<SingerAppearance>): LyricStyle {
+  const captured = captureSingerAppearance(style, singers);
+  const singerColors = [...(captured.singerColors ?? [])];
+  singerColors[slot - 1] = { ...singerColors[slot - 1], ...update };
+  return normalizeLyricStyle({ ...captured, singerColors });
+}
+
+/** Legacy files without this section leave the target song's palette in place. */
+export function applyLyricAppearance(current: Partial<LyricStyle> | undefined, preset: Partial<LyricStyle>): LyricStyle {
+  return normalizeLyricStyle({ ...preset, singerColors: preset.singerColors ?? current?.singerColors });
+}
+
+export function singerLyricColors(style: Pick<LyricStyle, 'highlightColor' | 'textColor' | 'singerColors'>, singer: LyricSinger,
   singers?: readonly StudioSinger[], multiple = (singers?.length ?? 0) > 1 || singer > 1) {
-  const activeColor = singer === 1 && !singers?.[0] ? style.highlightColor : getStudioSinger(singer, singers, style.highlightColor).color;
+  const activeColor = getStudioSinger(singer, singers, style.highlightColor, style.singerColors).color;
+  const upcoming = style.singerColors?.[singer - 1]?.upcomingColor;
+  if (upcoming) return { activeColor, inactiveColor: upcoming };
   if (!multiple) return { activeColor, inactiveColor: style.textColor };
   // Carry the singer's hue before the sweep starts. The shared text color
   // lightens the upcoming words enough to distinguish them from sung words.
@@ -294,5 +318,6 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
     }
     lastPhraseEnd = group.reduce((latest, cue) => Math.max(latest, cue.end), lastPhraseEnd);
   }
-  return { width, height, side, style, entries, bars, multiple };
+  const indicators = cdg ? [] : planSingerIndicators(entries, width);
+  return { width, height, side, style, entries: entries.map((entry, index) => ({ ...entry, singerIndicator: indicators[index] })), bars, multiple };
 }

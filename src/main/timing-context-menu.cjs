@@ -9,7 +9,7 @@ function timingContextMenu(window, context) {
   const splitLine = cue?.splitLine === true;
   const flag = cue?.flag === 'mark' || cue?.flag === 'clear' ? cue.flag : null;
   const sync = cue?.sync === true;
-  if (!timingField && !split && !sync && !splitLine && !flag) return null;
+  if (!timingField && !cue) return null;
   return new Promise(resolve => {
     const menu = Menu.buildFromTemplate([
       ...(timingField ? [{ label: 'Set to Current Position', click: () => resolve('playhead') }] : []),
@@ -20,6 +20,12 @@ function timingContextMenu(window, context) {
         { label: 'AI Sync This Cue', click: () => resolve('sync-cue') },
         ...(cue.selection === true ? [{ label: 'AI Sync Selected Cues', click: () => resolve('sync-selection') }] : []),
         { label: 'AI Sync from This Cue to End', click: () => resolve('sync-to-end') },
+      ] : []),
+      ...(cue ? [
+        ...(split || splitLine || flag || sync ? [{ type: 'separator' }] : []),
+        ...(cue.mergePrevious === true ? [{ label: 'Merge with Previous Cue', click: () => resolve('merge-previous') }] : []),
+        ...(cue.mergeNext === true ? [{ label: 'Merge with Next Cue', click: () => resolve('merge-next') }] : []),
+        { label: 'Delete Cue', click: () => resolve('delete-cue') },
       ] : []),
       ...(timingField || cue?.textEditing === true ? [
         { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },

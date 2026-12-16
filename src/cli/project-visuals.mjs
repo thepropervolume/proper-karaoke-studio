@@ -1,6 +1,7 @@
 import { dirname, resolve } from 'node:path';
 import { normalizeHexColor } from '../domain/brand-palette.ts';
-import { defaultLyricStyle, normalizeLyricStyle, safeFontFamily } from '../domain/lyric-style.ts';
+import { applyLyricAppearance, defaultLyricStyle, normalizeLyricStyle, safeFontFamily } from '../domain/lyric-style.ts';
+import { normalizeSingerColors, singerSlots } from '../domain/singers.ts';
 import {
   defaultVideoPresentation, normalizeVideoPresentation,
   TITLE_BACKGROUND_EXTENSIONS, VIDEO_ANIMATION_EXTENSIONS, VIDEO_LOGO_EXTENSIONS,
@@ -15,7 +16,7 @@ const emptyFont = { path: '', family: '', exportName: '' };
 const visualSettings = {
   style: {
     property: 'lyricStyle',
-    defaults: { ...defaultLyricStyle, customFont: emptyFont, presetName: '' },
+    defaults: { ...defaultLyricStyle, customFont: emptyFont, presetName: '', singerColors: [] },
     normalize: normalizeLyricStyle,
   },
   presentation: {
@@ -36,13 +37,21 @@ const fontFields = {
 };
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isColor = key => key.endsWith('Color');
-const tintField = 'presentation.titleCard.backgroundColor';
 const legacyLogoMargins = new Map([['offsetX', 'marginX'], ['offsetY', 'marginY']]);
 
 async function visualPath(value, folder, label, extensions) {
   if (typeof value !== 'string' || !value.trim() || /[\x00-\x1f]/u.test(value)) throw new Error(`${label} must be a local media path.`);
   try { return await operations.localFile(resolve(folder, value), extensions); }
   catch (error) { throw new Error(`${label} could not use "${value}". ${error.message}`, { cause: error }); }
+}
+
+function singerColorPatch(value) {
+  if (!Array.isArray(value) || value.length > singerSlots.length || value.some(slot => slot !== null
+    && (!isObject(slot) || Object.entries(slot).some(([key, color]) => !['color', 'upcomingColor'].includes(key)
+      || !normalizeHexColor(color, true))))) {
+    throw new Error('Set singerColors to up to four indexed color objects or null slots. Use color, upcomingColor, or both.');
+  }
+  return normalizeSingerColors(value);
 }
 
 async function validatePatch(defaults, patch, prefix, folder) {
@@ -54,7 +63,9 @@ async function validatePatch(defaults, patch, prefix, folder) {
     const key = `${prefix}.${name}`;
     if (!Object.hasOwn(defaults, name)) throw new Error(`Unknown visual setting: ${key}.`);
     const expected = defaults[name];
-    if (Object.hasOwn(mediaFields, key)) {
+    if (key === 'style.singerColors') {
+      result[name] = singerColorPatch(value);
+    } else if (Object.hasOwn(mediaFields, key)) {
       result[name] = value === null ? null : await visualPath(value, folder, key, mediaFields[key]);
     } else if (Object.hasOwn(fontFields, key) && value === null) {
       result[name] = null;
@@ -63,7 +74,7 @@ async function validatePatch(defaults, patch, prefix, folder) {
     } else if (Object.hasOwn(fontFields, prefix) && name === 'path') {
       result[name] = await visualPath(value, folder, key, fonts.FONT_EXTENSIONS);
     } else if (isColor(name)) {
-      const color = normalizeHexColor(value, key === tintField || prefix.startsWith('style') && key !== 'style.backgroundColor');
+      const color = normalizeHexColor(value, true);
       if (!color) throw new Error(`${key} must be a hex color such as #109dd9.`);
       result[name] = color;
     } else {
@@ -132,10 +143,11 @@ async function resolveFont(options, patch, prefix, asset) {
 function checkNormalized(patch, normalized, prefix) {
   for (const [key, value] of Object.entries(patch)) {
     const name = `${prefix}.${key}`;
-    // The font file defines its family. The title tint stores alpha separately.
+    // The font file defines its family.
     if (Object.hasOwn(fontFields, name)) continue;
     if (isObject(value)) checkNormalized(value, normalized[key], name);
-    else if ((name === tintField ? value.slice(0, 7) : value) !== (name === 'style.presetName' ? normalized[key] ?? '' : normalized[key])) {
+    else if (name === 'style.singerColors' ? JSON.stringify(value) !== JSON.stringify(normalized[key])
+      : value !== (name === 'style.presetName' ? normalized[key] ?? '' : normalized[key])) {
       throw new Error(`Unsupported value for ${name}: ${JSON.stringify(value)}.`);
     }
   }
@@ -143,8 +155,7 @@ function checkNormalized(patch, normalized, prefix) {
 
 async function preparePresentation(updated, patch, ffmpegPath) {
   const title = updated.titleCard, titlePatch = patch.titleCard ?? {};
-  const tint = titlePatch.backgroundColor;
-  if (tint?.length === 9 && !Object.hasOwn(titlePatch, 'backgroundOpacity')) title.backgroundOpacity = Number.parseInt(tint.slice(7), 16) / 255;
+  if (titlePatch.backgroundColor?.length === 9 && !Object.hasOwn(titlePatch, 'backgroundOpacity')) title.backgroundOpacity = 1;
   if (Object.hasOwn(titlePatch, 'backgroundPath') && !Object.hasOwn(titlePatch, 'backgroundSource')) {
     title.backgroundSource = title.backgroundPath ? 'custom' : 'song';
   }
@@ -200,7 +211,7 @@ export function applyAppearanceBundle(project, {
   lyrics, title, backdrop, logo, openingAnimation, closingAnimation, palette,
 }, presetName) {
   const updated = { ...project };
-  if (lyrics) updated.lyricStyle = presetName ? { ...lyrics, presetName } : lyrics;
+  if (lyrics) updated.lyricStyle = applyLyricAppearance(project.lyricStyle, presetName ? { ...lyrics, presetName } : lyrics);
   if (palette) updated.brandPalette = palette;
   if (backdrop) {
     updated.backgroundPath = backdrop.backgroundPath;

@@ -37,9 +37,12 @@ test('loads partial files, supports empty bindings, and scopes keyboard-only tim
 test('keeps text editing, focused controls, IME, and shortcut recording intact', () => {
   const field = { closest: (selector: string) => selector.startsWith('input') ? {} : null } as Element;
   const button = { closest: (selector: string) => selector.startsWith('button') ? {} : null } as Element;
+  const slider = { closest: (selector: string) => selector.startsWith('input') || selector.startsWith('select,') ? {} : null } as Element;
   const recorder = { closest: () => ({}) } as Element;
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { ctrlKey: true, target: field }), true), null);
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { ctrlKey: true, target: field }), false), null);
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { ctrlKey: true, target: slider }), false), 'undo-project');
+  assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyY', { ctrlKey: true, target: slider }), false), 'redo-project');
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { ctrlKey: true }), false), 'undo-project');
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyZ', { metaKey: true, shiftKey: true }), false), 'redo-project');
   assert.equal(studioShortcutForEvent(DEFAULT_STUDIO_SHORTCUTS, key('KeyY', { ctrlKey: true }), false), 'redo-project');

@@ -143,13 +143,17 @@ Stem and line selectors accept IDs or one-based indexes. Word selectors use one-
 In CLI plain-text lyrics and `lyrics line --text`, use `per/fect` to create two independently timed parts of `perfect`. Use `\/` for a visible slash. `lyrics word` addresses each timed part by its one-based index. The desktop editor uses its **Syllable Split Marker** preference, which defaults to `|`.
 
     karastudio-cli lyrics split 4 --at 00:15.250
+    karastudio-cli lyrics merge 4 next
+    karastudio-cli lyrics delete 8
     karastudio-cli lyrics split-words 5
     karastudio-cli lyrics suggest-syllables all --language en
     karastudio-cli lyrics boundary 5 2 --at 17.5
     karastudio-cli lyrics time line --marks "Starts.json" --end 00:30
     karastudio-cli singers count 2
-    karastudio-cli singers edit 2 --name Harmony --color "#fe9090"
+    karastudio-cli singers edit 2 --name Harmony --color "#fe9090" --upcoming-color "#ffd1d180"
     karastudio-cli singers assign 2 6 8
+
+Use `lyrics merge <line> previous` or `lyrics merge <line> next` to combine adjacent cues. The earlier cue keeps its singer, and authored word timings carry over. `lyrics delete` removes the selected cue and its timing or review data.
 
 `lyrics time` applies recorded starts from a JSON array such as `[4.2, 6.7, 9.1]`. Choose `line` or `word` and use `--from` to start from an existing position. `lyrics boundary` adjusts the boundary after the given syllable fragment. Use `lyrics remove-cdg` to detach graphics while keeping audio and editable lyrics.
 
@@ -164,7 +168,7 @@ Run `project style` or `project presentation` by itself to see the effective set
     karastudio-cli project presentation --set "titleCard.enabled=true" --set "titleCard.placement=opening" --set "titleCard.duration=4" --set "titleCard.exit=cross-dissolve"
     karastudio-cli project style --set "countdownBar.enabled=true" --set "countdownBar.minimumBreak=6" --set "progressBar.enabled=true" --set "leadInCue.minimumGap=4"
 
-`project presentation` groups the title card, logo, and opening and closing animations. Use fields such as `titleCard.backgroundPath`, `titleCard.footer`, and `logo.path` to add media or text. The title tint accepts `#RRGGBB` or `#RRGGBBAA`. `--ffmpeg <executable>` selects the tool used to measure added animation media.
+`project presentation` groups the title card, logo, and opening and closing animations. Use fields such as `titleCard.backgroundPath`, `titleCard.footer`, and `logo.path` to add media or text. Lyric, singer, and title colors accept `#RRGGBB` or `#RRGGBBAA`. Use `auto` to reset a singer’s highlight or upcoming color to its computed default. `--ffmpeg <executable>` selects the tool used to measure added animation media.
 
 `project style` controls the lyric font, colors, rows, and cues. Both bars have `x`, `y`, `width`, and `height` as percentages of the video frame, plus fill, track, and border colors. The progress bar tracks the song and the countdown bar fills during longer breaks. `leadInCue.minimumGap` sets the minimum break for the moving cursor. Use `leadInCue.enabled=false` to turn off repeats while keeping the opening count-in.
 
@@ -219,7 +223,7 @@ If you know the exact audio bounds, give both times in seconds along with the fi
 
     karastudio-cli lyrics align --project "Song.json.psj" --first-cue 12 --last-cue 17 --audio-start 48.5 --audio-end 65
 
-Flag individual cues and align them in batches. This uses the same bounded clips as the editor. Unmarked timings stay intact, and a failed or uncertain cue remains flagged. `lyrics flags` and `lyrics flag --clear` show or clear selected flags.
+Flag individual cues and align them in batches. This uses the same bounded clips as the editor. Unmarked timings stay intact, and a failed or uncertain cue remains flagged. Use `lyrics flags` to list saved flags, `lyrics flag 12 --clear` to dismiss one, or `lyrics flag all --clear` to dismiss them all.
 
     karastudio-cli lyrics flag 12 17
     karastudio-cli lyrics flags

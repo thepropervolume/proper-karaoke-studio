@@ -85,6 +85,18 @@ function paintLine(context: CanvasRenderingContext2D, line: KaraFunLine, page: K
     for (const [left, width] of clips) context.rect(left, clipTop, width, clipHeight);
     context.clip(); context.fillText(text, x, y); context.restore();
   } else context.fillText(text, x, y);
+  const indicator = line.singerIndicator;
+  if (indicator?.ranges.some(range => position >= range.startSeconds && position < range.endSeconds)) {
+    context.save();
+    context.beginPath();
+    context.roundRect(indicator.x, indicator.y, indicator.width, indicator.height, indicator.width / 2);
+    context.fillStyle = position < line.syllables[0].startSeconds ? inactiveColor : activeColor;
+    context.strokeStyle = indicator.strokeColor;
+    context.lineWidth = indicator.strokeWidth;
+    context.fill();
+    context.stroke();
+    context.restore();
+  }
   context.fillStyle = activeColor;
   const cue = line.leadInCue;
   if (cue && position >= cue.startSeconds && position < cue.endSeconds) {

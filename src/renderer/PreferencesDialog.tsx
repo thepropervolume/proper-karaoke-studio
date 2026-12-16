@@ -4,6 +4,7 @@ import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isLocalAlign
 import type { StudioModelLibrary } from '../domain/model-library';
 import type { StudioShortcuts } from '../domain/studio-shortcuts';
 import { DEFAULT_SYLLABLE_MARKER, isSyllableMarker } from '../domain/syllable-marker';
+import { FieldReset } from './FieldReset';
 import { HelpTip } from './HelpTip';
 import { ModelsPanel } from './ModelsPanel';
 import { SplitAction } from './SplitAction';
@@ -46,7 +47,7 @@ export function PreferenceField({ label, hint, reset, children }: {
   return <div className="preference-field">
     <div className="preference-field-label">
       <label htmlFor={id}>{label}</label><HelpTip label={label}>{hint}</HelpTip>
-      {reset && <button type="button" className="field-reset" aria-label={'Reset ' + label} data-tip="Restore the saved default." onClick={reset}>Reset</button>}
+      {reset && <FieldReset label={label} onClick={reset} />}
     </div>
     {children(id)}
   </div>;
