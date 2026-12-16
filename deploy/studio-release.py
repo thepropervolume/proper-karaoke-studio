@@ -206,7 +206,23 @@ def screenshot_section(version, screenshots, *, version_label=False):
             f'<p{hidden}>{caption}</p></div>'
         )
     title = f"Screenshots · Version {version}" if version_label else "Screenshots"
-    return f'<section class="documents"><h2>{title}</h2><div class="grid">' + "".join(cards) + "</div></section>"
+    return f'<section class="documents"><h2>{title}</h2><div class="grid documents">' + "".join(cards) + "</div></section>"
+
+
+def studio_features(version):
+    if version_key(version) < (0, 27, 2):
+        return ""
+    return """<section class="documents" aria-labelledby="studio-features">
+      <h2 id="studio-features">KaraStudio features</h2>
+      <div class="grid documents">
+        <div class="card"><h3>Time your lyrics</h3>
+          <p>Sync supplied lyrics to a recording, review flagged cues, and edit word and syllable timings on the waveform.</p></div>
+        <div class="card"><h3>Style each performance</h3>
+          <p>Assign cues to singers, give each singer a color, and save the fonts, brand palette, backdrop, titles, and animations as a reusable preset.</p></div>
+        <div class="card"><h3>Mix and export</h3>
+          <p>Adjust stems beside the waveform. Export MP4, CD+G, timed lyric files, and reusable TPV kits from the editor or CLI.</p></div>
+      </div>
+    </section>"""
 
 
 def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(), older_screenshots=()):
@@ -226,14 +242,16 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
     platform_names = ", ".join(name for platform, name in PLATFORM_LABELS.items() if platform in available)
     partial = f" Version {version} is available for {platform_names}." if manifest["partial"] else ""
     mac_notes = ""
-    if manifest["version"] == "0.26.4" and {"macos-arm64", "macos-x64"} & available:
+    if manifest["version"] in {"0.26.4", "0.27.2"} and {"macos-arm64", "macos-x64"} & available:
         requirements = []
         if "macos-arm64" in available:
             requirements.append("Apple silicon requires macOS 13 Ventura or later.")
         if "macos-x64" in available:
-            requirements.append("The Intel compatibility build supports macOS 12 Monterey or later. "
-                                'Its <a href="https://releases.electronjs.org/schedule">Electron 43 support</a> '
-                                "is scheduled to end January 5, 2027.")
+            intel = "The Intel compatibility build supports macOS 12 Monterey or later."
+            if manifest["version"] == "0.26.4":
+                intel += (' Its <a href="https://releases.electronjs.org/schedule">Electron 43 support</a> '
+                          "is scheduled to end January 5, 2027.")
+            requirements.append(intel)
         mac_notes = "The macOS builds are signed with Developer ID and notarized by Apple. " + " ".join(requirements)
     elif version_key(manifest["version"]) <= (0, 26, 3):
         mac_notes = "These development builds are unsigned."
@@ -252,6 +270,7 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KaraStudio {version} Downloads · The Proper Volume</title>
+  <meta name="description" content="Download KaraStudio for Windows, macOS, and Linux. Create karaoke videos with timed lyrics, customizable singer colors, and reusable appearance presets.">
   <link rel="icon" type="image/png" href="/assets/karaoke-studio.png">
   <link rel="stylesheet" href="/assets/releases.css">
 </head>
@@ -273,7 +292,7 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
       <div class="hero-copy">
         <p class="eyebrow">Version {version} · Development preview</p>
         <h1>KaraStudio</h1>
-        <p class="lede">Author karaoke tracks, sync lyrics, and export videos or TPV kits.</p>
+        <p class="lede">Turn audio and timed lyrics into karaoke videos, lyric files, and reusable TPV kits.</p>
       </div>
       <img class="product-icon" src="/assets/karaoke-studio.png" alt="" width="96" height="96">
     </section>
@@ -281,6 +300,7 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
     <div class="grid">
     {current_downloads}
     </div>
+    {studio_features(manifest["version"])}
     {galleries}
     <section class="card verification">
       <h2>Verify this release</h2>

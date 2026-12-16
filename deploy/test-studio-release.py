@@ -61,6 +61,25 @@ class PublishAvailableTest(unittest.TestCase):
         self.assertIn("macOS 12 Monterey or later", html)
         self.assertNotIn("These development builds are unsigned", html)
 
+    def test_current_release_displays_features_on_both_download_pages(self):
+        manifest = {
+            "version": "0.27.2", "sourceCommit": "a" * 40, "partial": False,
+            "assets": [
+                {"platform": "macos-arm64", "name": "arm64.dmg", "label": "Apple silicon", "bytes": 2048},
+                {"platform": "macos-x64", "name": "x64.dmg", "label": "Intel", "bytes": 2048},
+            ],
+        }
+        for index in (False, True):
+            with self.subTest(index=index):
+                html = release.page(manifest, index=index)
+                self.assertIn("KaraStudio features", html)
+                self.assertIn("macOS 13 Ventura or later", html)
+                self.assertIn("macOS 12 Monterey or later", html)
+                self.assertIn("Assign cues to singers", html)
+                self.assertIn("timed lyric files", html)
+        previous = release.page({**manifest, "version": "0.27.1"})
+        self.assertNotIn("KaraStudio features", previous)
+
     def add_packages(self, root, version, commit, platforms):
         magic = {".exe": b"MZ", ".zip": b"PK\x03\x04", ".AppImage": b"\x7fELF", ".deb": b"!<arch>\n"}
         for platform in platforms:
