@@ -10,10 +10,13 @@ import { loadProject, projectRevision, projectSchema, saveProject, stemRoles } f
 import { defaultProjectFile } from '../domain/project-filename.mjs';
 import { normalizeFlaggedCueIds } from '../domain/alignment-review.ts';
 import { applyLyricLineSplit, planLyricLineSplit } from '../domain/split-lyric-line.ts';
+import { mergeAdjacentCues, removeLyricCue } from '../domain/cue-edits.ts';
 import { completedDraftWords, splitLineWords } from '../domain/manual-timing.ts';
 import { suggestLyricSyllables } from '../domain/lyric-syllables.ts';
 import { moveSyllableBoundary, syllableGroups } from '../domain/syllable-boundaries.ts';
 import { activeSingerCount, getLyricSinger, getStudioSinger, singerSlots } from '../domain/singers.ts';
+import { singerLyricColors, updateSingerAppearance } from '../domain/lyric-style.ts';
+import { normalizeHexColor } from '../domain/brand-palette.ts';
 import { editWaveformTiming, mapCueTime } from '../domain/waveform-timing.ts';
 import operations from '../main/studio-operations.cjs';
 
@@ -369,6 +372,25 @@ async function runLyrics(action, project, positional, options, alignmentLanguage
       const flags = project.flaggedCueIds ?? [];
       return { ...project, lyrics, flaggedCueIds: flags.includes(line.id) ? [...flags, right.id] : flags };
     }
+    case 'merge': {
+      count(positional, 2, 2, 'lyrics merge <line ID or index> <previous|next>');
+      const index = findIndex(project.lyrics, positional[0], 'line'), direction = positional[1];
+      if (direction !== 'previous' && direction !== 'next') throw Object.assign(new Error('Choose previous or next.'), { exitCode: 2 });
+      const first = direction === 'previous' ? index - 1 : index;
+      if (!project.lyrics[first] || !project.lyrics[first + 1]) throw new Error(`This cue has no ${direction} neighbor.`);
+      const result = mergeAdjacentCues(project.lyrics, project.wordTimingDrafts ?? {}, first);
+      if (!result) throw new Error('These cues could not be merged with their current word timings.');
+      const flags = new Set(project.flaggedCueIds);
+      if (flags.delete(result.removed.id)) flags.add(result.line.id);
+      return { ...project, lyrics: result.lines, wordTimingDrafts: result.wordTimingDrafts, flaggedCueIds: [...flags] };
+    }
+    case 'delete': {
+      count(positional, 1, 1, 'lyrics delete <line ID or index>');
+      const index = findIndex(project.lyrics, positional[0], 'line'), id = project.lyrics[index].id;
+      const result = removeLyricCue(project.lyrics, project.wordTimingDrafts ?? {}, id);
+      return { ...project, lyrics: result.lines, wordTimingDrafts: result.wordTimingDrafts,
+        flaggedCueIds: (project.flaggedCueIds ?? []).filter(value => value !== id) };
+    }
     case 'split-words': {
       count(positional, 1, Infinity, 'lyrics split-words <line ID or index> ...');
       const indexes = lyricIndexes(project.lyrics, positional);
@@ -448,6 +470,13 @@ function singerRoster(project, count = activeSingerCount(project.lyrics, project
   return singerSlots.slice(0, count).map(slot => getStudioSinger(slot, project.singers, project.lyricStyle.highlightColor));
 }
 
+function singerColorOption(value) {
+  if (value.toLowerCase() === 'auto') return undefined;
+  const color = normalizeHexColor('#' + value.replace(/^#/, ''), true);
+  if (!color) throw new Error('Choose a hex singer color such as #007bff or #007bff80, or use auto.');
+  return color;
+}
+
 function runSingers(action, project, positional, options) {
   const active = activeSingerCount(project.lyrics, project.singers);
   switch (action) {
@@ -461,23 +490,29 @@ function runSingers(action, project, positional, options) {
       const lyrics = project.lyrics.map(line => getLyricSinger(line) > total ? withSinger(line, 1) : line);
       if (total === 1) {
         const first = singerRoster(project, 1)[0];
-        return { ...project, lyrics, singers: [], lyricStyle: { ...project.lyricStyle, highlightColor: first.color } };
+        const lyricStyle = project.lyricStyle.singerColors ? project.lyricStyle : { ...project.lyricStyle, highlightColor: first.color };
+        return { ...project, lyrics, singers: [], lyricStyle };
       }
       return { ...project, lyrics, singers: singerRoster(project, total) };
     }
     case 'edit': {
-      count(positional, 1, 1, 'singers edit <slot> [--name <name>] [--color <hex>]');
+      count(positional, 1, 1, 'singers edit <slot> [--name <name>] [--color <hex|auto>] [--upcoming-color <hex|auto>]');
       const slot = singerSlot(positional[0]);
-      if (slot > active) throw new Error('Set a larger singer count before editing this slot.');
       const name = option(options, 'name');
       const color = option(options, 'color');
-      if (name === undefined && color === undefined) return project;
-      if (name?.length > 80) throw new Error('Singer names can contain up to 80 characters.');
-      if (color !== undefined && !/^#?[a-f\d]{6}$/i.test(color)) throw new Error('Choose a six-digit hex singer color, such as #007bff.');
+      const upcoming = option(options, 'upcoming-color');
+      let updated = project;
+      if (color !== undefined || upcoming !== undefined) {
+        const patch = { ...(color === undefined ? {} : { color: singerColorOption(color) }),
+          ...(upcoming === undefined ? {} : { upcomingColor: singerColorOption(upcoming) }) };
+        updated = { ...project, lyricStyle: updateSingerAppearance(project.lyricStyle, project.singers, slot, patch) };
+      }
+      if (name === undefined) return updated;
+      if (slot > active) throw new Error('Set a larger singer count before renaming this slot.');
+      if (name.length > 80) throw new Error('Singer names can contain up to 80 characters.');
       const singers = singerRoster(project);
-      const singer = singers[slot - 1];
-      singers[slot - 1] = { name: name ?? singer.name, color: color === undefined ? singer.color : '#' + color.replace(/^#/, '').toLowerCase() };
-      return { ...project, singers };
+      singers[slot - 1] = { ...singers[slot - 1], name };
+      return { ...updated, singers };
     }
     case 'assign': {
       count(positional, 2, Infinity, 'singers assign <slot> <line ID or index> ...');
@@ -527,9 +562,12 @@ export async function projectCommand(group, action, args, { probeAudio, expected
   }
   if (group === 'singers' && action === 'list') {
     count(positional, 0, 0, 'singers list');
-    const singers = singerRoster(project).map((singer, index) => ({
-      slot: index + 1, ...singer, cues: project.lyrics.filter(line => getLyricSinger(line) === index + 1).length,
-    }));
+    const singers = singerRoster(project).map((singer, index, roster) => {
+      const slot = singerSlots[index];
+      const { activeColor, inactiveColor } = singerLyricColors(project.lyricStyle, slot, project.singers, roster.length > 1);
+      return { slot, name: singer.name, color: activeColor, upcomingColor: inactiveColor,
+        cues: project.lyrics.filter(line => getLyricSinger(line) === slot).length };
+    });
     return { projectPath, singers };
   }
   if (group === 'lyrics' && action === 'shift') {

@@ -39,12 +39,12 @@ declare global {
   type StudioProjectOrigin = { file: string; revision: string };
   type StudioRecoveryDraft = { project: StudioProject; origin: StudioProjectOrigin | null; lyricsDraft: string | null };
   type StudioRecoveryEntry = { id: string; savedAt: number; title: string; artist: string; sourceFile: string | null };
-  type StudioMenuAction = 'open' | 'open-recent' | 'open-external' | 'save' | 'save-as' | 'import-url' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style' | 'video-presentation'
+  type StudioMenuAction = 'open' | 'open-recent' | 'open-external' | 'save' | 'save-as' | 'import-url' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style'
     | 'undo-project' | 'redo-project'
     | 'theme-day' | 'theme-night' | 'accent-blue' | 'accent-pink' | 'accent-purple'
     | 'export-mp4' | 'export-kit' | 'export-cdg' | 'export-cdg-original' | 'export-lrc' | 'export-srt' | 'export-json';
   type StudioMenuState = {
-    editing: boolean; help: boolean; projectSwitch: boolean; stems: boolean; lyrics: boolean; cdg: boolean; styling: boolean;
+    editing: boolean; help: boolean; projectSwitch: boolean; stems: boolean; lyrics: boolean; cdg: boolean;
     save: boolean; undo: boolean; redo: boolean;
     theme: 'day' | 'night'; accent: 'blue' | 'pink' | 'purple';
   };
@@ -140,8 +140,9 @@ declare global {
     saveVoiceRecording(input: { name: string; wav: Uint8Array }): Promise<string | null>;
     saveText(input: ExportSong & { extension: string; content: string }): Promise<string | null>;
     timingContextMenu(context: 'field' | 'field-with-split' | { kind: 'cue-line'; split: boolean; splitLine?: boolean;
-      flag?: 'mark' | 'clear'; sync: boolean; selection: boolean; textEditing: boolean }):
-      Promise<'playhead' | 'split-words' | 'split-line' | 'toggle-flag' | 'sync-cue' | 'sync-selection' | 'sync-to-end' | null>;
+      flag?: 'mark' | 'clear'; sync: boolean; selection: boolean; textEditing: boolean; mergePrevious: boolean; mergeNext: boolean }):
+      Promise<'playhead' | 'split-words' | 'split-line' | 'toggle-flag' | 'sync-cue' | 'sync-selection' | 'sync-to-end' |
+        'merge-previous' | 'merge-next' | 'delete-cue' | null>;
     exportKit(input: ExportSong & { manifest: string; lyrics: Record<string, string>; stems: ExportStem[]; cdgPath?: string | null; backgroundPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation }): Promise<string | null>;
     exportVideo(input: ExportSong & VideoExportOptions & { duration: number; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle; singers?: StudioSinger[] }): Promise<string | null>;
     separate(input: { job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;

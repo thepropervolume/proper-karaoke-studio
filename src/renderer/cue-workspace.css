@@ -1,0 +1,35 @@
+.inspector.cue-inspector { overflow: hidden; padding: 0; gap: 0; }
+.cue-inspector-scroll { min-height: 0; flex: 1; overflow: auto; padding: 19px 16px; display: flex; flex-direction: column; gap: 13px; }
+.cue-inspector-scroll > * { flex-shrink: 0; }
+.cue-inspector .sync-review { position: static; flex: none; max-height: 48%; overflow: auto; margin: 9px 16px 12px; }
+.cue-inspector .sync-review-controls select.grow { flex-basis: 128px; }
+@media (max-width: 1130px) {
+  .cue-inspector-scroll { padding-inline: 13px; }
+  .cue-inspector .sync-review { margin-inline: 13px; }
+}
+
+/* Give lyric text its own row when two timing fields and a singer cannot all
+   sit alongside it at a readable width. */
+@container (max-width: 410px) {
+  .cue-inspector .cue-sheet[data-singers] :is(.cue-columns, .cue-block) { grid-template-columns: 31px minmax(0, 1fr); }
+  .cue-inspector .cue-sheet[data-singers] .cue-columns > span:nth-child(n + 3) { display: none; }
+  .cue-inspector .cue-sheet[data-singers] .cue-times { grid-area: 2 / 2; width: min(100%, 172px); justify-self: start; }
+  .cue-inspector .cue-sheet[data-singers] .cue-singer-select.compact { grid-column: 2; justify-self: start; width: min(100%, 130px); }
+}
+@container (min-width: 317px) and (max-width: 410px) {
+  .cue-inspector .cue-sheet[data-singers] .cue-singer-select.compact { grid-area: 2 / 2; width: min(34%, 108px); justify-self: end; }
+}
+
+.singer-assignment[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 12px; width: min(660px, 94vw); max-height: 88vh; }
+.singer-assignment::backdrop { background: #000a; }
+.singer-assignment h2, .singer-assignment p { margin: 0; }
+.singer-assignment-list { min-height: 90px; max-height: min(50vh, 400px); overflow: auto; border: 1px solid var(--line); border-radius: 7px; user-select: none; }
+.singer-assignment-list [role="option"] { display: grid; grid-template-columns: 17px minmax(2ch, auto) minmax(0, 1fr) minmax(4ch, .28fr); align-items: center; gap: 9px; min-height: 34px; padding: 5px 9px; border-block-end: 1px solid var(--line); cursor: default; }
+.singer-assignment-list [role="option"]:last-child { border-block-end: 0; }
+.singer-assignment-list [role="option"]:hover, .singer-assignment-list [role="option"][aria-selected="true"] { background: var(--panel-selected); }
+.singer-assignment-list:focus-visible [data-current] { box-shadow: inset 3px 0 var(--accent); }
+.singer-assignment-list small { color: var(--muted); overflow-wrap: anywhere; }
+.singer-cue-check { display: grid; place-items: center; width: 15px; height: 15px; border: 1px solid var(--line-strong); border-radius: 3px; color: var(--accent); }
+.singer-assignment-controls { flex-wrap: wrap; }
+.singer-assignment-controls button:first-of-type { margin-inline-start: auto; }
+.singer-assignment-controls select { min-width: min(150px, 40vw); }

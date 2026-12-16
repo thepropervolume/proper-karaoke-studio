@@ -71,16 +71,16 @@ test('CLI edits singers and backdrop looping with the same project data as the e
   const { directory, project, run } = await fixture(t);
   await run('singers', 'count', ['4']);
   await run('singers', 'edit', ['1'], { color: '007BFF' });
-  await run('singers', 'edit', ['4'], { name: 'Harmony', color: '#d5167a' });
+  await run('singers', 'edit', ['4'], { name: 'Harmony', color: '#d5167a', 'upcoming-color': '#da8fa780' });
   await run('singers', 'assign', ['4', '2', 'ending']);
   const { singers } = await run('singers', 'list');
-  assert.deepEqual(singers[3], { slot: 4, name: 'Harmony', color: '#d5167a', cues: 2 });
+  assert.deepEqual(singers[3], { slot: 4, name: 'Harmony', color: '#d5167a', upcomingColor: '#da8fa780', cues: 2 });
   const before = await readFile(project, 'utf8');
   await assert.rejects(run('singers', 'count', ['1']), /--reassign/);
   assert.equal(await readFile(project, 'utf8'), before);
   const solo = await run('singers', 'count', ['1'], { reassign: true });
   assert.ok(solo.project.lyrics.every(line => line.singer === undefined));
-  assert.equal(solo.project.lyricStyle.highlightColor, '#007bff');
+  assert.equal(solo.project.lyricStyle.singerColors[0].color, '#007bff');
   assert.equal(solo.project.singers, undefined);
 
   const background = join(directory, 'scene.png');

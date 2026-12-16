@@ -16,6 +16,7 @@ const { appendVideoPresentation, backdropInput, readVideoPresentation, decimal }
 const { rasterizeSvgLogo } = require('./svg-logo.cjs');
 const { normalizeVideoExportOptions, offsetExportLyrics, videoResolutions, videoQualities } = require('../domain/video-export-options.ts');
 const { lyricFonts, normalizeLyricStyle, portableLyricFontPath } = require('../domain/lyric-style.ts');
+const { hexColorOverBlack, normalizeHexColor } = require('../domain/brand-palette.ts');
 const { describeLyricFont, fontFile } = require('./lyric-fonts.cjs');
 const { separatorModels } = require('../domain/studio-options.json');
 const { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isCloudAlignmentEngine } = require('../domain/alignment-engines.ts');
@@ -220,7 +221,8 @@ async function writeOutput(destination, overwrite, write) {
 }
 
 function exportBackground(value, fallback) {
-  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? '0x' + value.slice(1) : fallback;
+  const color = normalizeHexColor(value, true);
+  return color ? '0x' + hexColorOverBlack(color).slice(1) : fallback;
 }
 
 async function stageLyricFonts(directory, customFontPath, customDirectory = 'fonts') {
@@ -443,7 +445,7 @@ async function exportVideo(input, destination, overwrite = true) {
       logo.path = await rasterizeSvgLogo(logo.path, path.join(tempDir, 'logo.png'));
     }
     const args = ['-y', '-nostdin'];
-    const color = exportBackground(input.backgroundColor, '0x171226');
+    const color = exportBackground(input.backgroundColor ?? style.backgroundColor, '0x171226');
     const hasTitles = Boolean(timeline.openingTitle || timeline.closingTitle);
     const useBackdrop = !input.cdgPath || hasTitles && presentation.titleCard.backgroundSource === 'song';
     const source = useBackdrop && input.backgroundPath ? await localFile(input.backgroundPath, BACKGROUND_EXTENSIONS) : null;

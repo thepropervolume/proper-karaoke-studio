@@ -1,8 +1,8 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import './appearance-workspace.css';
 
-export function VisualSettingsPanel({ title, busy, dirty = true, onSave, onCancel, navigation, children }: {
-  title: string; busy?: boolean; dirty?: boolean; onSave(): void; onCancel(): void; navigation?: ReactNode; children: ReactNode;
+export function VisualSettingsPanel({ title, busy, dirty = true, onSave, onCancel, navigation, contentRef, children }: {
+  title: string; busy?: boolean; dirty?: boolean; onSave(): void; onCancel(): void; navigation?: ReactNode; contentRef?: RefObject<HTMLDivElement | null>; children: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
@@ -18,7 +18,7 @@ export function VisualSettingsPanel({ title, busy, dirty = true, onSave, onCance
     if (event.key === 'Escape' && dirty && !busy && !event.defaultPrevented) { event.stopPropagation(); onCancel(); }
   }}>
     <header><h2 id={id} ref={heading} tabIndex={-1}>{title}</h2>{navigation}</header>
-    <div className="visual-settings-content">{children}</div>
+    <div className="visual-settings-content" ref={contentRef}>{children}</div>
     <footer className="row">
       <span data-tip={dirty ? 'Discard pending appearance changes.' : 'There are no appearance changes to discard.'}>
         <button type="button" disabled={busy || !dirty} onClick={onCancel}>Cancel</button>

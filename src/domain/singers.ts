@@ -1,6 +1,9 @@
+import { normalizeHexColor } from './brand-palette';
+
 export const singerSlots = [1, 2, 3, 4] as const;
 export type LyricSinger = typeof singerSlots[number];
 export type StudioSinger = { name: string; color: string };
+export type SingerAppearance = { color?: string; upcomingColor?: string };
 
 const defaultSingerColors = ['#0eb7ff', '#ff9d32', '#9b72ff', '#5ed182'];
 
@@ -16,15 +19,25 @@ function singerSettings(value: unknown): Partial<StudioSinger> | undefined {
   return value != null && typeof value === 'object' ? value as Partial<StudioSinger> : undefined;
 }
 
-function singerColor(value: unknown): string | undefined {
-  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : undefined;
+export function normalizeSingerColors(value: unknown): (SingerAppearance | null)[] | undefined {
+  if (!Array.isArray(value)) return;
+  const colors = singerSlots.slice(0, value.length).map(slot => {
+    const entry = value[slot - 1];
+    const color = normalizeHexColor(entry?.color, true);
+    const upcomingColor = normalizeHexColor(entry?.upcomingColor, true);
+    return color || upcomingColor ? { ...(color ? { color } : {}), ...(upcomingColor ? { upcomingColor } : {}) } : null;
+  });
+  // A null slot uses the computed colors. Trailing slots don't need a record.
+  return colors.slice(0, colors.reduce((last, entry, index) => entry ? index + 1 : last, 0));
 }
 
-export function getStudioSinger(slot: LyricSinger, singers: readonly unknown[] | undefined, highlightColor: string): StudioSinger {
+export function getStudioSinger(slot: LyricSinger, singers: readonly unknown[] | undefined, highlightColor: string,
+  colors?: readonly (SingerAppearance | null)[]): StudioSinger {
   const singer = singerSettings(singers?.[slot - 1]);
   const name = typeof singer?.name === 'string' ? singer.name.trim() : '';
-  const primary = singerColor(singerSettings(singers?.[0])?.color) ?? highlightColor.slice(0, 7).toLowerCase();
-  const color = singerColor(singer?.color) ?? (slot === 1 ? primary : defaultSingerColors.filter(color => color !== primary)[slot - 2]);
+  const stored = (index: number) => normalizeHexColor(colors === undefined ? singerSettings(singers?.[index])?.color : colors[index]?.color, true);
+  const primary = stored(0) ?? highlightColor.toLowerCase();
+  const color = stored(slot - 1) ?? (slot === 1 ? primary : defaultSingerColors.filter(color => color !== primary.slice(0, 7))[slot - 2]);
   return { name: name || `Singer ${slot}`, color };
 }
 

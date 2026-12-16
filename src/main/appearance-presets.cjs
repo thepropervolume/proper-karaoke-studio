@@ -71,7 +71,7 @@ function readStyle(kind, value, portable = false) {
     if (typeof value.backgroundLoop !== 'boolean') throw new Error('Choose whether the preset backdrop loops.');
     return { backgroundPath: readMediaPath(value.backgroundPath, mediaSections.backdrop, portable), backgroundLoop: value.backgroundLoop };
   }
-  if (kind === 'palette' && (!Array.isArray(value.colors) || value.colors.length > maxBrandColors || value.colors.some(color => !normalizeHexColor(color)))) {
+  if (kind === 'palette' && (!Array.isArray(value.colors) || value.colors.length > maxBrandColors || value.colors.some(color => !normalizeHexColor(color, true)))) {
     throw new Error(`Choose up to ${maxBrandColors} brand colors in hexadecimal format.`);
   }
   const style = Object.hasOwn(normalizers, kind) ? normalizers[kind](value) : normalizeVideoPresentation({ [kind]: value })[kind];

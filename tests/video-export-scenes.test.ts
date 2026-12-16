@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { defaultLyricStyle } from '../src/domain/lyric-style';
+import { defaultLyricStyle, layoutLyrics } from '../src/domain/lyric-style';
 import { normalizeVideoPresentation, videoTimeline } from '../src/domain/video-presentation';
 import { videoScenesAt } from '../src/domain/video-scene-transitions';
 import { describeLyricFont } from '../src/main/lyric-fonts.cjs';
@@ -61,8 +61,8 @@ test('title media and tint, independent footer, and shifted lyrics are composite
   const footerCustomFont = await describeLyricFont(resolve('public/lyric-fonts/LiberationMono-Bold.ttf'));
   const style = normalizeVideoPresentation({ titleCard: {
     enabled: true, placement: 'opening', duration: 1, enter: 'cut', exit: 'cut', backgroundSource: 'custom', backgroundPath: custom,
-    backgroundColor: '#ff0000', backgroundOpacity: .5, backgroundLoop: true,
-    footer: 'Production credit', footerFont: 'custom', footerCustomFont, footerColor: '#00ff00',
+    backgroundColor: '#ff0000aa', backgroundOpacity: .75, backgroundLoop: true,
+    footer: 'Production credit', footerFont: 'custom', footerCustomFont, footerColor: '#00ff00cc',
   } });
   const lyrics = [line(1.4, 1.9)];
   await exportVideo({ title: 'Title', artist: '', duration: 2.6, stems: [{ path: song, volume: 1 }], ffmpegPath: 'ffmpeg',
@@ -89,6 +89,36 @@ test('title media and tint, independent footer, and shifted lyrics are composite
   assert.ok(!redPixels('2.10'), 'positive offset defers highlighting beyond the original start');
   assert.ok(redPixels('2.75'), 'the line highlights after the shifted onset');
   assert.equal(lyrics[0].startSeconds, 1.4, 'export does not modify the project cues');
+});
+
+test('MP4 samples show translucent singer marks only at the start of visible row runs', { skip: !hasLibass, timeout: 90000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'tpv-video-singer-indicators-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const song = join(root, 'song.wav'), output = join(root, 'indicator.mp4');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=duration=4.4', song]);
+  const lyrics = [
+    { ...line(1.5, 3), id: 'lead', text: 'First singer' },
+    { ...line(1.6, 3), id: 'same', text: 'Same singer' },
+    { ...line(2.0, 4), id: 'switch', text: 'Second singer', singer: 2 as const },
+  ];
+  const style = { ...defaultLyricStyle, backgroundColor: '#22222280', singerColors: [
+    { color: '#ff000080', upcomingColor: '#ffaa0080' }, { color: '#0088ff99', upcomingColor: '#0099ff80' },
+  ] };
+  const plan = layoutLyrics(lyrics, 4.4, style);
+  const scale = 2 / 3;
+  const sampleY = (y: number) => 2 * Math.floor(y * scale / 2);
+  const x = 2 * Math.floor((plan.entries[0].singerIndicator!.x + plan.entries[0].singerIndicator!.width / 2) * scale / 2);
+  const sample = (index: number, time: string) => frame(output, time, `2:2:${x}:${sampleY(plan.entries[index].centerY)}`).subarray(0, 3);
+  await exportVideo({ title: 'Duet', artist: '', duration: 4.4, stems: [{ path: song, volume: 1 }], ffmpegPath: 'ffmpeg',
+    resolution: '720p', lyricStyle: style, lyrics }, output);
+  const [waitingRed, waitingGreen] = sample(0, '1.20');
+  const [activeRed, activeGreen, activeBlue] = sample(0, '1.85');
+  const [duplicateRed, duplicateGreen, duplicateBlue] = sample(1, '1.85');
+  const [secondRed, , secondBlue] = sample(2, '1.85');
+  assert.ok(waitingRed > 90 && waitingRed < 180 && waitingGreen > 45, `upcoming amber ${sample(0, '1.20')}`);
+  assert.ok(activeRed > 90 && activeRed < 180 && activeGreen < 50 && activeBlue < 50, `active red ${sample(0, '1.85')}`);
+  assert.ok([duplicateRed, duplicateGreen, duplicateBlue].every(channel => channel > 8 && channel < 25), `no marker on the second row ${sample(1, '1.85')}`);
+  assert.ok(secondBlue > 85 && secondBlue < 175 && secondRed < 40, `second singer blue ${sample(2, '1.85')}`);
 });
 
 test('a zero-onset lyric after a title gets a silent count-in on the output clock', { skip: !hasLibass, timeout: 90000 }, async t => {

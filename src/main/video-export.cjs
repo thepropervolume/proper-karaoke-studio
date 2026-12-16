@@ -1,10 +1,11 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 const path = require('node:path');
+const { hexColorOpacity } = require('../domain/brand-palette.ts');
 const { normalizeVideoPresentation, videoTimeline } = require('../domain/video-presentation.ts');
 const { videoLogoIntervals, videoScenes } = require('../domain/video-scene-transitions.ts');
 
 const decimal = value => Number(value.toFixed(6)).toString();
-const colorValue = color => '0x' + color.slice(1);
+const colorValue = color => '0x' + color.slice(1, 7);
 const frameFilters = ({ width, height }) => `fps=30:start_time=0,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1`;
 const frameAt = seconds => Math.ceil(seconds * 30 - 1e-7);
 
@@ -90,8 +91,9 @@ function appendVideoPresentation({ args, filters, presentation, timeline, titleF
           color: inherited ? backdrop.color : 'black', length, offset: Math.max(0, songTime), wait: Math.max(0, -songTime) });
         // Blend each chroma sample once. In 4:2:0 drawbox blends the shared
         // chroma of neighboring pixels repeatedly and exaggerates the tint.
-        const tint = title.backgroundOpacity > 0
-          ? `,format=yuv444p,drawbox=x=0:y=0:w=iw:h=ih:t=fill:color=${colorValue(title.backgroundColor)}@${decimal(title.backgroundOpacity)}` : '';
+        const tintOpacity = title.backgroundOpacity * hexColorOpacity(title.backgroundColor);
+        const tint = tintOpacity > 0
+          ? `,format=yuv444p,drawbox=x=0:y=0:w=iw:h=ih:t=fill:color=${colorValue(title.backgroundColor)}@${decimal(tintOpacity)}` : '';
         const footer = footerFonts ? `,subtitles=filename=footer.ass:fontsdir=${footerFonts}` : '';
         visual = `[${nextInput++}:v:0]${media}${tint},subtitles=filename=title.ass:fontsdir=${titleFonts}${footer}`;
       } else if (kind === 'song') {

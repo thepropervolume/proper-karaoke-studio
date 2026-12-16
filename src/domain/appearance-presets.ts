@@ -52,6 +52,7 @@ function normalizedSections(value: AppearanceBundle): Required<AppearanceBundle>
 export function appearanceChanged(saved: AppearanceBundle, current: AppearanceBundle): boolean {
   const before = normalizedSections(saved);
   const after = normalizedSections(current);
+  if (saved.lyrics?.singerColors === undefined) delete after.lyrics.singerColors;
   return appearanceSections.some(section => saved[section] !== undefined
     && JSON.stringify(before[section]) !== JSON.stringify(after[section]));
 }

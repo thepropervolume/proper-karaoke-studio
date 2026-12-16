@@ -410,10 +410,6 @@ a { color: var(--accent); }
 .singer-settings-head { margin-bottom: 4px; }
 .singer-settings-row + .singer-settings-row { margin-top: 5px; }
 .singer-settings-row input { min-width: 0; padding: 4px 6px; font-size: 12px; }
-.singer-color-controls { gap: 4px; }
-.singer-color-controls input[type="color"] { width: 30px; flex: none; padding: 3px; }
-.singer-color-controls input[type="text"] { width: 100%; font-family: monospace; }
-.singer-color-controls input[aria-invalid="true"] { border-color: var(--danger); }
 .singer-assign-selected { flex-wrap: wrap; }
 .cue-singer-select select { max-width: 100%; }
 .cue-singer-select.compact { min-width: 0; position: relative; }
@@ -571,6 +567,8 @@ a { color: var(--accent); }
 .preference-field { display: grid; align-content: start; gap: 5px; min-width: 0; }
 .preference-field-label { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-height: 24px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .field-reset { padding: 1px 5px; min-height: 23px; font-size: 11px; }
+.field-reset.reset-icon { display: inline-grid; place-items: center; flex: none; padding: 0; width: 28px; min-height: 28px; }
+.field-reset.reset-icon svg { width: 16px; height: 16px; }
 .preference-field-label .field-reset { margin-left: auto; }
 .formatter-preferences { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .preference-footer { gap: 10px; flex-wrap: wrap; padding: 12px 0; }
@@ -641,7 +639,7 @@ option[data-model-ready="true"] { color: var(--muted); }
 .font-select select { min-width: 0; flex: 1; }
 .font-select button { white-space: nowrap; }
 .bar-settings { display: grid; gap: 10px; padding: 12px 0 3px; }
-.color-control input[type="color"] { height: 34px; width: 39px; flex: 0 0 auto; padding: 3px; cursor: pointer; }
+.color-control input[type="color"] { height: 34px; width: 31px; flex: 0 0 auto; padding: 3px; cursor: pointer; }
 .color-control input[type="text"] { width: 100%; min-width: 0; font-family: monospace; }
 .color-control input[aria-invalid="true"] { border-color: var(--danger); }
 .brand-palette-entry { align-items: end; min-width: 0; }

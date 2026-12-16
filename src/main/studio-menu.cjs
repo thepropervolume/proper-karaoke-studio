@@ -72,8 +72,7 @@ function createStudioMenu(window, icon, recentProjects) {
       action('appearance', 'App Appearance…'),
       { label: 'Theme', submenu: [choice('theme-day', 'Day'), choice('theme-night', 'Night')] },
       { label: 'Accent Color', submenu: [choice('accent-blue', 'Blue'), choice('accent-pink', 'Pink'), choice('accent-purple', 'Purple')] },
-      action('lyrics-style', 'Lyric Appearance…'),
-      action('video-presentation', 'Video Presentation…'),
+      action('lyrics-style', 'Project Appearance…'),
       { type: 'separator' },
       { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
     ] },
@@ -124,16 +123,15 @@ function createStudioMenu(window, icon, recentProjects) {
     const stems = editing && state.stems === true, lyrics = editing && state.lyrics === true, cdg = editing && state.cdg === true;
     enable(['open', 'open-recent', 'save-as', 'import-url'], editing && state.projectSwitch !== false);
     enable(['save'], editing && state.save === true);
-    enable(['undo-project'], editing && state.undo === true);
-    enable(['redo-project'], editing && state.redo === true);
+    enable(['undo-project'], state.undo === true);
+    enable(['redo-project'], state.redo === true);
     enable(['preferences', 'appearance', 'theme-day', 'theme-night', 'accent-blue', 'accent-pink', 'accent-purple'], editing);
     enable(['keybindings', 'check-for-updates'], state.help === true);
     enable(['export'], stems || lyrics || cdg);
     enable(['export-mp4', 'export-kit'], stems);
     enable(['export-cdg', 'export-lrc', 'export-srt', 'export-json'], lyrics);
     enable(['export-cdg-original'], cdg);
-    enable(['lyrics-style'], editing && state.styling === true);
-    enable(['video-presentation'], editing);
+    enable(['lyrics-style'], editing);
     menu.getMenuItemById(state.theme === 'day' ? 'theme-day' : 'theme-night').checked = true;
     menu.getMenuItemById('accent-' + (['blue', 'pink', 'purple'].includes(state.accent) ? state.accent : 'blue')).checked = true;
     if (changed) Menu.setApplicationMenu(menu);

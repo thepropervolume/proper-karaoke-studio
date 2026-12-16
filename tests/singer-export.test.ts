@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cdgLyricColors, toAss } from '../src/domain/lyrics-formats';
+import { cdgLyricColors, toAss, toTitleAss, toTitleFooterAss } from '../src/domain/lyrics-formats';
 import type { LyricLine } from '../src/domain/project';
 import { defaultLyricStyle } from '../src/domain/lyric-style';
+import { defaultTitleCard, normalizeTitleCard } from '../src/domain/video-presentation';
 
 const lyricStyle = { ...defaultLyricStyle, textColor: '#ffffff' };
 const singers = [{ name: 'Casey', color: '#ff0000' }, { name: 'Jamie', color: '#0000ff' }];
@@ -41,4 +42,24 @@ test('sparse singer assignments use the same fallback paint as a configured grou
   assert.notEqual(palette?.[3].activeColor, palette?.[0].activeColor);
   const ass = toAss('Song', 'Artist', 6, sparse, 'cdg', lyricStyle);
   assert.match(ass, /\\1c&Hffffff&\\2c&H00ffff&.*Second turn/);
+});
+
+test('video export preserves translucent singer and title ink while CD+G composites over black', () => {
+  const style = { ...lyricStyle, singerColors: [{ color: '#ff000080', upcomingColor: '#ff800040' }, { color: '#0000ff' }] };
+  const ass = toAss('Song', 'Artist', 6, duet, 'video', style, undefined, singers);
+  const events = ass.split('\n');
+  assert.match(events.find(line => line.endsWith('First turn'))!, /\\1c&H0000ff&\\2c&H0080ff&\\1a&H7f&\\2a&Hbf&/);
+  const markers = events.filter(line => line.includes('\\an7\\pos(44,') && line.includes('\\p1'));
+  assert.ok(markers.some(line => /\\1c&H0080ff&\\1a&Hbf&/.test(line)), 'upcoming color paints the first singer-change indicator');
+  assert.ok(markers.some(line => /\\1c&H0000ff&\\1a&H7f&/.test(line)), 'active color replaces it when the first lyric starts');
+  assert.ok(markers.some(line => line.includes('\\fade(')), 'indicators fade with the same rows');
+  const cdg = toAss('Song', 'Artist', 6, duet, 'cdg', style, undefined, singers);
+  assert.doesNotMatch(cdg, /\\an7\\pos\(44,/);
+  assert.deepEqual(cdgLyricColors(duet, style, singers)?.[0], { activeColor: '#800000', inactiveColor: '#402000' });
+
+  const card = normalizeTitleCard({ ...defaultTitleCard, footer: 'Credit', footerColor: '#00ff0080', subtitleColor: '#0000ff00', textColor: '#ff000040' });
+  const title = toTitleAss('Song', 'Artist', card);
+  assert.match(title, /\\1c&H0000ff&\\1a&Hbf&.*Song/);
+  assert.match(title, /\\1c&Hff0000&\\1a&Hff&.*Artist/);
+  assert.match(toTitleFooterAss(card, style), /\\1c&H00ff00&\\1a&H7f&.*Credit/);
 });

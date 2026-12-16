@@ -14,7 +14,7 @@ export const STUDIO_SHORTCUT_ACTIONS = [
   { id: 'preferences', label: 'Open Preferences', group: 'Application', scope: 'editor' },
   { id: 'keybindings', label: 'Open Keyboard Shortcuts', group: 'Application', scope: 'editor' },
   { id: 'appearance', label: 'Open Appearance', group: 'Application', scope: 'editor' },
-  { id: 'lyrics-style', label: 'Open Lyric Appearance', group: 'Application', scope: 'editor' },
+  { id: 'lyrics-style', label: 'Open Project Appearance', group: 'Application', scope: 'editor' },
   { id: 'toggle-fullscreen', label: 'Toggle Full Screen', group: 'Application', scope: 'editor' },
   { id: 'play-pause', label: 'Play / Pause', group: 'Playback', scope: 'editor' },
   { id: 'restart', label: 'Jump to Start', group: 'Playback', scope: 'editor' },
@@ -149,7 +149,9 @@ export function studioShortcutForEvent(shortcuts: StudioShortcuts, event: Keyboa
   if (target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) {
     if (event.getModifierState?.('AltGraph')) return null;
     if (!event.ctrlKey && !event.metaKey && !event.altKey) return null;
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && /^Key[ACVXYZ]$/.test(event.code)) return null;
+    const valueControl = target.closest('select, input:is([type="range"], [type="color"], [type="checkbox"], [type="radio"])');
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && /^Key[ACVXYZ]$/.test(event.code)
+      && !(valueControl && /^Key[YZ]$/.test(event.code))) return null;
     if (/^(?:Arrow|Home|End|Delete|Backspace|Insert)/.test(event.code)) return null;
   }
   const binding = bindingFromStudioEvent(event);

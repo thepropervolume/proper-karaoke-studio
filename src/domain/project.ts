@@ -167,7 +167,7 @@ export function toRenderTiming(lines: readonly LyricLine[], duration: number, st
   return {
     durationSeconds: Math.max(1, duration), bounds: { x: 0, y: 0, width, height },
     rightToLeft: false, tracks, files: [], countIns: [], bars,
-    pages: entries.map(({ showAt: startSeconds, hideAt: endSeconds, fadeIn, fadeOut, words: syllables, leadInCue, centerY, fontSize, letterSpacing, singer }, index) => {
+    pages: entries.map(({ showAt: startSeconds, hideAt: endSeconds, fadeIn, fadeOut, words: syllables, leadInCue, centerY, fontSize, letterSpacing, singer, singerIndicator }, index) => {
       const lineHeight = fontSize / .8;
       return {
         id: index, startSeconds, endSeconds, fadeIn: { startSeconds, durationSeconds: fadeIn },
@@ -177,6 +177,7 @@ export function toRenderTiming(lines: readonly LyricLine[], duration: number, st
         lines: [{
           id: index, box: { x: side, y: centerY - lineHeight / 2, width: width - side * 2, height: lineHeight }, leadIn: null, letterSpacing,
           ...(leadInCue ? { leadInCue } : {}),
+          ...(singerIndicator ? { singerIndicator } : {}),
           words: syllables.map((item, wordIndex) => ({ id: wordIndex, syllables: [item] })), syllables,
         }],
       };
