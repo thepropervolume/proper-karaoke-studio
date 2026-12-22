@@ -64,7 +64,11 @@ Stage each built platform from the matching release checkout. The server groups 
 
     node scripts/upload-studio-release.mjs stage linux-x64
 
-Stage Windows, Linux, Apple silicon, and Intel before publishing a regular release. Use `publish-available` for a release explicitly limited to one or more platforms. The download page keeps the most recent earlier downloads for missing platforms and labels them with their version. Published version directories are immutable.
+Stage Windows, Linux, Apple silicon, and Intel before publishing a regular release. Use `publish-available` for a release explicitly limited to one or more platforms. The download page keeps the most recent earlier downloads for missing platforms and labels them with their version.
+
+The origin retains the five most recent downloadable KaraStudio releases, including partial releases. A version also stays downloadable while needed by a platform fallback, an outgoing latest alias, or a signed update feed. Once those references move to a newer release, the next publication can retire that version.
+
+Retired releases keep their version URL, source commit, original manifest, checksums, screenshot gallery, and release history. The archive page links to the saved original download page as text and the retirement record. Publication only removes verified installer files from retired versions. A repeat publication or screenshot refresh preserves the archive.
 
     node scripts/upload-studio-release.mjs prepare macos-arm64 release/macos-arm64
     node scripts/upload-studio-release.mjs prepare macos-x64 release/macos-x64
