@@ -12,7 +12,7 @@ jobs:
   sync:
     permissions:
       contents: write
-    uses: thepropervolume/proper-karaoke-booth/.github/workflows/sync-github-release-index.yml@891b84492085f68696191b9a80e16c057d53b36d
+    uses: thepropervolume/proper-karaoke-booth/.github/workflows/sync-github-release-index.yml@d50834ce3044c699d897d3998b13ccff16185e55
     with:
       product: studio
-      tool_ref: 891b84492085f68696191b9a80e16c057d53b36d
+      tool_ref: d50834ce3044c699d897d3998b13ccff16185e55

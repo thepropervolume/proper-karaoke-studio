@@ -2,6 +2,7 @@
 """Stage verified Studio builds and publish platform pairs under the release vhost."""
 
 import argparse
+import base64
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
@@ -12,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -43,8 +45,11 @@ DOWNLOAD_GROUPS = (
 PREFIX = "tpv-karaoke-studio"
 SOURCE_REPOSITORY = "https://github.com/thepropervolume/proper-karaoke-studio"
 LIMIT = 450 * 1024 * 1024
+RETAIN_RELEASES = 5
 STAGING_RESERVE = 5 * 1024**3
 ROOT = Path("/srv/tpv-studio-releases")
+RETIREMENT_MARKER = "retired-downloads.json"
+ORIGINAL_PAGE = "original-download-page.html.txt"
 
 
 def version_key(version):
@@ -56,10 +61,11 @@ def filenames(version, platform):
 
 
 def write_atomic(destination, value):
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent, delete=False) as handle:
+    data = value.encode("utf-8") if isinstance(value, str) else value
+    with tempfile.NamedTemporaryFile(mode="wb", dir=destination.parent, delete=False) as handle:
         temporary = Path(handle.name)
         try:
-            handle.write(value)
+            handle.write(data)
             handle.flush()
             os.fchmod(handle.fileno(), 0o644)
             os.fsync(handle.fileno())
@@ -225,11 +231,12 @@ def studio_features(version):
     </section>"""
 
 
-def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(), older_screenshots=()):
+def page(manifest, *, index=False, versions=(), archived_versions=(), older_assets=(), screenshots=(),
+         older_screenshots=(), archived=False):
     version = escape(manifest["version"])
     relative = f"v{version}/" if index else ""
     source = escape(manifest["sourceCommit"], quote=True)
-    assets = manifest["assets"]
+    assets = () if archived else manifest["assets"]
     cards = []
     for heading, platforms in DOWNLOAD_GROUPS:
         files = "".join(download_item(asset, relative) for asset in assets if asset["platform"] in platforms)
@@ -238,6 +245,8 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
     current_downloads = "\n    ".join(cards)
     history = "".join(f'<li><a href="v{escape(entry)}/">Version {escape(entry)}</a></li>'
                       for entry in versions if entry != manifest["version"])
+    archive_history = "".join(f'<li><a href="v{escape(entry)}/">{escape(entry)} — archived information</a></li>'
+                              for entry in archived_versions)
     available = {asset["platform"] for asset in assets}
     platform_names = ", ".join(name for platform, name in PLATFORM_LABELS.items() if platform in available)
     partial = f" Version {version} is available for {platform_names}." if manifest["partial"] else ""
@@ -256,6 +265,13 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
     elif version_key(manifest["version"]) <= (0, 26, 3):
         mac_notes = "These development builds are unsigned."
     notice = f'<p class="notice">{mac_notes}{partial}</p>' if mac_notes or partial else ""
+    archive_links = ""
+    if archived:
+        notice = '<p class="notice">This archived release retains historical metadata and source links. Its installer downloads have been retired. <a href="../">Get the current KaraStudio downloads.</a></p>'
+        archive_links = (
+            f'<li><a href="{ORIGINAL_PAGE}"><strong>Original download page (text)</strong></a></li>'
+            f'<li><a href="{RETIREMENT_MARKER}"><strong>Download retirement record</strong></a></li>'
+        )
     older = "".join(
         download_item(asset, f"v{release}/", release_version=release)
         for release, asset in older_assets
@@ -269,8 +285,8 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>KaraStudio {version} Downloads · The Proper Volume</title>
-  <meta name="description" content="Download KaraStudio for Windows, macOS, and Linux. Create karaoke videos with timed lyrics, customizable singer colors, and reusable appearance presets.">
+  <title>KaraStudio {version} {"Release History" if archived else "Downloads"} · The Proper Volume</title>
+  <meta name="description" content="{"Archived KaraStudio release information, including source code and historical checksums." if archived else "Download KaraStudio for Windows, macOS, and Linux. Create karaoke videos with timed lyrics, customizable singer colors, and reusable appearance presets."}">
   <link rel="icon" type="image/png" href="/assets/karaoke-studio.png">
   <link rel="stylesheet" href="/assets/releases.css">
 </head>
@@ -290,28 +306,29 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
   <main id="main" class="shell">
     <section class="hero release-hero">
       <div class="hero-copy">
-        <p class="eyebrow">Version {version} · Development preview</p>
+        <p class="eyebrow">Version {version} · {"Archived release" if archived else "Development preview"}</p>
         <h1>KaraStudio</h1>
         <p class="lede">Turn audio and timed lyrics into karaoke videos, lyric files, and reusable TPV kits.</p>
       </div>
       <img class="product-icon" src="/assets/karaoke-studio.png" alt="" width="96" height="96">
     </section>
     {notice}
-    <div class="grid">
-    {current_downloads}
-    </div>
-    {studio_features(manifest["version"])}
-    {galleries}
+    {f'<div class="grid">{current_downloads}</div>' if current_downloads else ''}
+    {studio_features(manifest["version"]) if not archived else ''}
+    {galleries if not archived else ''}
     <section class="card verification">
-      <h2>Verify this release</h2>
+      <h2>{"Release information" if archived else "Verify this release"}</h2>
       <ul class="files">
-        <li><a href="{relative}SHA256SUMS.txt" download><strong>SHA-256 checksums</strong></a></li>
+        <li><a href="{relative}SHA256SUMS.txt" download><strong>{"Original SHA-256 checksums" if archived else "SHA-256 checksums"}</strong></a></li>
         <li><a href="{relative}release-manifest.json"><strong>Release manifest</strong></a></li>
         <li><a href="{SOURCE_REPOSITORY}/tree/{source}"><strong>Corresponding source code</strong></a></li>
+        {archive_links}
       </ul>
     </section>
+    {galleries if archived else ''}
     {f'<section class="card platform-fallback"><h2>Latest builds for other platforms</h2><ul class="files">{older}</ul></section>' if older else ''}
     {f'<section class="card history"><h2>Earlier releases</h2><ul>{history}</ul></section>' if history else ''}
+    {f'<section class="card history"><h2>Archived release information</h2><ul>{archive_history}</ul></section>' if archive_history else ''}
     <nav class="release-footer" aria-label="KaraStudio download links">
       {footer}
       <a href="{SOURCE_REPOSITORY}">KaraStudio on GitHub</a>
@@ -334,20 +351,73 @@ def page(manifest, *, index=False, versions=(), older_assets=(), screenshots=(),
 """
 
 
-def release_overview(public):
-    versions = sorted(
+def release_versions(public):
+    return sorted(
         (entry.name[1:] for entry in public.glob("v*") if re.fullmatch(r"v\d+\.\d+\.\d+", entry.name)
-         and (entry / "release-manifest.json").is_file()), key=version_key, reverse=True,
+         and not entry.is_symlink() and (entry / "release-manifest.json").is_file()),
+        key=version_key, reverse=True,
     )
+
+
+def read_manifest(public, version):
+    file = public / f"v{version}" / "release-manifest.json"
+    if file.is_symlink() or not file.is_file():
+        raise ValueError("Expected a regular Studio release manifest.")
+    manifest = json.loads(file.read_text(encoding="utf-8"))
+    if (manifest["version"] != version or not re.fullmatch(r"[a-f0-9]{40}", manifest["sourceCommit"])
+            or not isinstance(manifest["assets"], list)):
+        raise ValueError("Studio release manifest identity is invalid.")
+    return manifest
+
+
+def is_retired(public, version):
+    return (public / f"v{version}" / RETIREMENT_MARKER).exists()
+
+
+def package_present(path, asset):
+    try:
+        info = path.lstat()
+        return stat.S_ISREG(info.st_mode) and info.st_size == asset["bytes"]
+    except FileNotFoundError:
+        return False
+
+
+def available_manifest(public, version):
+    if is_retired(public, version):
+        return None
+    manifest = read_manifest(public, version)
+    directory = public / f"v{version}"
+    manifest["assets"] = [asset for asset in manifest["assets"] if
+                          asset["platform"] in PLATFORMS and
+                          asset["name"] in filenames(version, asset["platform"]) and
+                          package_present(directory / asset["name"], asset)]
+    if not manifest["assets"]:
+        return None
+    manifest["partial"] = len(manifest["assets"]) < sum(map(len, PLATFORMS.values()))
+    return manifest
+
+
+def release_overview(public):
+    active = {}
+    for version in release_versions(public):
+        try:
+            manifest = available_manifest(public, version)
+            if manifest is not None:
+                active[version] = manifest
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"Could not list Studio {version}: {error}", file=sys.stderr)
+    versions = list(active)
+    if not versions:
+        raise ValueError("No downloadable Studio releases are available.")
     latest = versions[0]
-    manifest = json.loads((public / f"v{latest}" / "release-manifest.json").read_text(encoding="utf-8"))
+    manifest = active[latest]
     available = {asset["alias"] for asset in manifest["assets"]}
     older_assets = []
     # Each missing platform can use its most recent release. Keep the latest
     # manifest and checksum file tied to just the latest version.
     if manifest["partial"]:
         for earlier in versions[1:]:
-            history = json.loads((public / f"v{earlier}" / "release-manifest.json").read_text(encoding="utf-8"))
+            history = active[earlier]
             for asset in history["assets"]:
                 if asset["alias"] not in available:
                     available.add(asset["alias"])
@@ -370,8 +440,117 @@ def render_index(public, manifest, versions, older_assets):
         images = [row for row in release_screenshots(public, earlier) if row["platform"] in platforms]
         if images:
             older_screenshots.append((version, images))
-    return page(manifest, index=True, versions=versions, older_assets=older_assets,
+    archived_versions = [version for version in release_versions(public) if is_retired(public, version)]
+    return page(manifest, index=True, versions=versions, archived_versions=archived_versions, older_assets=older_assets,
                 screenshots=release_screenshots(public, manifest), older_screenshots=older_screenshots)
+
+
+def alias_versions(public):
+    mapping = public / ".latest.map"
+    if not mapping.exists():
+        return set()
+    versions = set()
+    for line in mapping.read_text(encoding="utf-8").splitlines():
+        match = re.fullmatch(r"\S+ /v(\d+\.\d+\.\d+)/[^/\s]+", line)
+        if not match:
+            raise ValueError("The existing latest-download map is invalid.")
+        versions.add(match[1])
+    return versions
+
+
+def feed_versions(root):
+    # The signed feeds are written by a separate, privileged publisher. Retain
+    # their versions even when new aliases switch to a different release.
+    directory = root.parent / "tpv-desktop-updates" / "studio"
+    if not directory.is_dir():
+        if root == ROOT:
+            raise ValueError("The signed update feed directory is unavailable.")
+        return set()
+    versions = set()
+    for file in directory.iterdir():
+        if file.suffix != ".json":
+            continue
+        envelope = json.loads(file.read_text(encoding="utf-8"))
+        encoded = envelope["payload"]
+        payload = json.loads(base64.b64decode(encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True))
+        version = payload["version"]
+        if payload["product"] != "studio" or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            raise ValueError("Invalid Studio signed update feed.")
+        names = {name for platform in PLATFORMS for name in filenames(version, platform)}
+        if not payload["artifacts"] or any(item["file"] not in names for item in payload["artifacts"]):
+            raise ValueError("Invalid artifact in Studio signed update feed.")
+        versions.add(version)
+    return versions
+
+
+def retirement_files(directory, version, manifest):
+    # Only regular installer leaves declared for this exact version can be
+    # removed. Preserve all other files, including manifests and galleries.
+    if directory.is_symlink() or manifest["version"] != version:
+        raise ValueError("Invalid retirement directory or manifest.")
+    seen = set()
+    packages = []
+    for asset in manifest["assets"]:
+        name, platform = asset["name"], asset["platform"]
+        if (platform not in PLATFORMS or name not in filenames(version, platform) or name in seen):
+            raise ValueError("Unexpected Studio package in retirement manifest.")
+        seen.add(name)
+        file = directory / name
+        try:
+            info = file.lstat()
+        except FileNotFoundError:
+            continue
+        if (not stat.S_ISREG(info.st_mode) or info.st_size != asset["bytes"]
+                or digest(file) != asset["sha256"]):
+            raise ValueError("An unexpected file occupies a Studio package path.")
+        packages.append(file)
+    expected = {name for asset in manifest["assets"] for name in filenames(version, asset["platform"])}
+    if not expected or seen != expected:
+        raise ValueError("The retirement manifest does not contain complete platform pairs.")
+    return packages
+
+
+def retire_version(public, version, retained):
+    directory = public / f"v{version}"
+    manifest = read_manifest(public, version)
+    marker, original = directory / RETIREMENT_MARKER, directory / ORIGINAL_PAGE
+    packages = retirement_files(directory, version, manifest)
+    if marker.is_file() and not packages:
+        return
+    index = directory / "index.html"
+    if (any(file.is_symlink() or (file.exists() and not file.is_file())
+            for file in (marker, original, index))):
+        raise ValueError("Unexpected link in the Studio retirement record.")
+    if not original.exists():
+        if marker.exists():
+            raise ValueError("The original Studio download page is missing.")
+        write_atomic(original, index.read_bytes())
+    if marker.exists():
+        if json.loads(marker.read_text(encoding="utf-8"))["version"] != version:
+            raise ValueError("The Studio retirement record names a different version.")
+    else:
+        write_atomic(marker, json.dumps({
+            "version": version,
+            "retiredAt": datetime.now(timezone.utc).isoformat(),
+            "retainedDownloadVersions": sorted(retained, key=version_key, reverse=True),
+            "originalManifestUnchanged": True,
+        }, indent=2) + "\n")
+    write_atomic(index, page(manifest, archived=True, screenshots=release_screenshots(public, manifest)))
+    for package in packages:
+        package.unlink()
+
+
+def prune_releases(root, versions, protected, older_assets):
+    public = root / "public"
+    retained = set(versions[:RETAIN_RELEASES]) | protected | {version for version, _ in older_assets}
+    for version in release_versions(public):
+        if version not in retained:
+            try:
+                retire_version(public, version, retained)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                # A failed retirement must not prevent the new release from
+                # being available. Retry on the next publication.
+                print(f"Deferred retirement of Studio {version}: {error}", file=sys.stderr)
 
 
 def refresh_screenshot_pages(root, version, commit):
@@ -381,7 +560,8 @@ def refresh_screenshot_pages(root, version, commit):
     manifest = json.loads((directory / "release-manifest.json").read_text(encoding="utf-8"))
     if manifest["version"] != version or manifest["sourceCommit"] != commit:
         raise ValueError("Screenshot gallery does not match the published Studio release.")
-    version_html = page(manifest, screenshots=release_screenshots(public, manifest))
+    version_html = page(available_manifest(public, version) or manifest, archived=is_retired(public, version),
+                        screenshots=release_screenshots(public, manifest))
     index_html = index_page(public)
     write_atomic(directory / "index.html", version_html)
     write_atomic(public / "index.html", index_html)
@@ -425,11 +605,24 @@ def publish(root, version, commit, allow_partial=False):
             pending.rename(destination)
     manifest, versions, older_assets = release_overview(public)
     latest = manifest["version"]
+    try:
+        protected = alias_versions(public) | feed_versions(root)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        protected = None
+        print(f"Deferred Studio download retention: {error}", file=sys.stderr)
     aliases = {asset["alias"]: f'/v{latest}/{asset["name"]}' for asset in manifest["assets"]}
     aliases.update({asset["alias"]: f'/v{earlier}/{asset["name"]}' for earlier, asset in older_assets})
     aliases.update({name: f"/v{latest}/{name}" for name in ("SHA256SUMS.txt", "release-manifest.json")})
     write_atomic(public / ".latest.map", "".join(f"{name} {file}\n" for name, file in aliases.items()))
-    write_atomic(public / "index.html", render_index(public, manifest, versions, older_assets))
+    if protected is not None:
+        try:
+            protected.update(feed_versions(root))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            protected = None
+            print(f"Deferred Studio download retention: {error}", file=sys.stderr)
+    if protected is not None:
+        prune_releases(root, versions, protected, older_assets)
+    write_atomic(public / "index.html", index_page(public))
     shutil.rmtree(root / "incoming" / f"v{version}-{commit}", ignore_errors=True)
 
 
