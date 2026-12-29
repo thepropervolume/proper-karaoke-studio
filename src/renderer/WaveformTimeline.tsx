@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import type { LyricLine, StudioStem } from '../domain/project';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type SyntheticEvent } from 'react';
+import type { LyricLine, StudioStem, TimedWord } from '../domain/project';
 import { defaultLyricStyle } from '../domain/lyric-style';
 import { activeSingerCount, getLyricSinger, getStudioSinger, type StudioSinger } from '../domain/singers';
 import { clamp, maxWaveformZoom, panWaveform, waveformZoomSteps, zoomWaveform, type WaveformViewport } from '../domain/waveform-viewport';
 import { editWaveformTiming, type WaveformTimingEdit, type WaveformTimingField } from '../domain/waveform-timing';
+import type { LyricWordRef } from '../domain/word-edits';
 import { StudioIcon } from './StudioIcon';
 import { WaveformStemMixer } from './WaveformStemMixer';
 import './waveform-timing.css';
+
+type WordClipboardAction = 'copy' | 'cut' | 'paste';
 
 type Props = {
   overview: { peaks: Float32Array; duration: number; source: string };
@@ -23,17 +26,25 @@ type Props = {
   seek(value: number): void;
   moveCue(id: string, seconds: number): void;
   selectedCueId?: string;
+  selectedWord?: LyricWordRef;
   showCueTrack?: boolean;
   onCueSelection?(id: string | undefined): void;
   onCueTimingChange?(before: LyricLine, after: LyricLine, edit: WaveformTimingEdit): void;
   onCueTimingFocus?(id: string, edge: WaveformTimingField, wordIndex?: number): void;
   onCueContextMenu?(id: string): void;
   onCueDelete?(id: string): void;
+  onWordSelection?(word: LyricWordRef | undefined): void;
+  onWordEdit?(lineId: string, wordIndex: number): void;
+  onWordContextMenu?(lineId: string, wordIndex: number): void;
+  onWordMove?(lineId: string, wordIndex: number, seconds: number, targetCueId?: string): void;
+  onWordClipboard?(action: WordClipboardAction, word?: LyricWordRef): boolean;
+  onWordDelete?(lineId: string, wordIndex: number): void;
 };
 
 type TimingGesture = {
   pointer: number;
   origin: number;
+  originY: number;
   startPosition: number;
   secondsPerPixel: number;
   line: LyricLine;
@@ -43,6 +54,18 @@ type TimingGesture = {
 
 function timingBlock(target: EventTarget | null) {
   return target instanceof Element ? target.closest<HTMLElement>('[data-waveform-cue-id]') : null;
+}
+
+function wordInBlock(block: HTMLElement | null): LyricWordRef | undefined {
+  const lineId = block?.dataset.waveformCueId;
+  const index = block?.dataset.wordIndex;
+  return lineId && index !== undefined ? { lineId, wordIndex: Number(index) } : undefined;
+}
+
+function cueAtPointer(event: ReactPointerEvent<HTMLDivElement>) {
+  const block = timingBlock(document.elementFromPoint(event.clientX, event.clientY));
+  return block && event.currentTarget.contains(block) && block.dataset.wordIndex === undefined
+    ? block.dataset.waveformCueId : undefined;
 }
 
 const width = 1024;
@@ -59,8 +82,9 @@ function savedHeight() {
 }
 
 export function WaveformTimeline({ overview, duration, position, lines, singers, highlightColor = defaultLyricStyle.highlightColor,
-  disabled, seek, moveCue, appearance, stems, changeStemVolume, toggleStemMute, selectedCueId, showCueTrack = true, onCueSelection, onCueTimingChange,
-  onCueTimingFocus, onCueContextMenu, onCueDelete }: Props) {
+  disabled, seek, moveCue, appearance, stems, changeStemVolume, toggleStemMute, selectedCueId, selectedWord, showCueTrack = true,
+  onCueSelection, onCueTimingChange, onCueTimingFocus, onCueContextMenu, onCueDelete, onWordSelection, onWordEdit, onWordContextMenu,
+  onWordMove, onWordClipboard, onWordDelete }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const resizeStart = useRef<{ pointer: number; y: number; height: number } | null>(null);
@@ -69,7 +93,7 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
   const [height, setHeight] = useState(savedHeight);
   const [windowHeight, setWindowHeight] = useState(window.innerHeight);
   const [zoomCursor, setZoomCursor] = useState<'in' | 'out' | ''>('');
-  const [draft, setDraft] = useState<{ line: LyricLine; wordIndex?: number } | null>(null);
+  const [draft, setDraft] = useState<{ line: LyricLine; wordIndex?: number; dropCueId?: string } | null>(null);
   const { zoom, offset } = viewport;
   const selected = lines.find(line => line.id === selectedCueId);
   const span = duration / zoom;
@@ -79,7 +103,14 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
   const drawHeight = clamp(height, minHeight, maximumHeight);
   const hasCueTrack = showCueTrack && lines.length > 0;
   const lanes = hasCueTrack ? activeSingerCount(lines, singers) : 1;
-  const selectCue = (id: string) => onCueSelection?.(id || undefined);
+  const selectCue = (id: string) => {
+    onWordSelection?.(undefined);
+    onCueSelection?.(id || undefined);
+  };
+  const selectWord = (word: LyricWordRef) => {
+    if (word.lineId !== selectedCueId) selectCue(word.lineId);
+    if (word.lineId !== selectedWord?.lineId || word.wordIndex !== selectedWord?.wordIndex) onWordSelection?.(word);
+  };
   const visibleCues = useMemo(() => hasCueTrack && span > 0 ? lines
     .map((line, index) => ({ line: draft?.line.id === line.id ? draft.line : line, index }))
     .filter(({ line }) => line.endSeconds >= start && line.startSeconds < end) : [], [draft, end, hasCueTrack, lines, span, start]);
@@ -172,6 +203,19 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
     return start + (x - bounds.left - element.clientLeft) / element.clientWidth * span;
   };
 
+  const draggedWordStart = (word: TimedWord, delta: number) => clamp(word.startSeconds + delta, 0, duration);
+
+  const handleClipboard = (action: WordClipboardAction, event: SyntheticEvent<HTMLDivElement>) => {
+    if (disabled || !showCueTrack || gesture.current || !onWordClipboard) return;
+    const block = timingBlock(event.target);
+    const word = block ? wordInBlock(block) : selectedWord;
+    if (action !== 'paste' && !word) return;
+    if (!onWordClipboard(action, word)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (action === 'cut') track.current?.focus({ preventScroll: true });
+  };
+
   const beginTimingEdit = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const element = event.currentTarget;
@@ -184,15 +228,25 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
     if (disabled) return;
     const block = timingBlock(event.target);
     const line = lines.find(line => line.id === block?.dataset.waveformCueId);
-    if (!line) { seek(clamp(at, 0, duration)); return; }
-    if (line.id !== selectedCueId) selectCue(line.id);
+    if (!line) {
+      if (showCueTrack) element.focus({ preventScroll: true });
+      seek(clamp(at, 0, duration));
+      return;
+    }
+    const word = wordInBlock(block);
+    if (word) selectWord(word);
+    else if (line.id !== selectedCueId) selectCue(line.id);
+    else onWordSelection?.(undefined);
     block?.focus({ preventScroll: true });
-    if (!onCueTimingChange) { seek(clamp(at, 0, duration)); return; }
     const edge = event.target instanceof HTMLElement ? event.target.dataset.timingEdge : undefined;
     const edit: WaveformTimingEdit = { type: edge === 'start' || edge === 'end' ? edge : 'move',
-      wordIndex: block?.dataset.wordIndex === undefined ? undefined : Number(block.dataset.wordIndex) };
+      wordIndex: word?.wordIndex };
+    if (!onCueTimingChange && !(word && onWordMove && edit.type === 'move')) {
+      seek(clamp(at, 0, duration));
+      return;
+    }
     gesture.current = { pointer: event.pointerId, origin: event.clientX, startPosition: at,
-      secondsPerPixel: span / element.clientWidth, line, edit, moved: false };
+      originY: event.clientY, secondsPerPixel: span / element.clientWidth, line, edit, moved: false };
     // Capture on the track because the edited block can leave the viewport.
     element.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -202,10 +256,22 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
     const active = gesture.current;
     if (!active || active.pointer !== event.pointerId || disabled) return;
     const pixels = event.clientX - active.origin;
-    if (!active.moved && Math.abs(pixels) < 4) return;
+    const { edit, line } = active;
+    const word = edit.wordIndex !== undefined ? line.words[edit.wordIndex] : undefined;
+    const movingWord = word && edit.type === 'move' && onWordMove;
+    const distance = movingWord ? Math.hypot(pixels, event.clientY - active.originY) : Math.abs(pixels);
+    if (!active.moved && distance < 4) return;
     active.moved = true;
-    const line = editWaveformTiming(active.line, active.edit, pixels * active.secondsPerPixel, duration);
-    setDraft({ line, wordIndex: active.edit.wordIndex });
+    const delta = pixels * active.secondsPerPixel;
+    if (word && movingWord && edit.wordIndex !== undefined) {
+      const startSeconds = draggedWordStart(word, delta);
+      const endSeconds = Math.min(duration, startSeconds + word.endSeconds - word.startSeconds);
+      const words = line.words.slice();
+      words[edit.wordIndex] = { ...word, startSeconds, endSeconds };
+      setDraft({ line: { ...line, words }, wordIndex: edit.wordIndex, dropCueId: cueAtPointer(event) });
+      return;
+    }
+    setDraft({ line: editWaveformTiming(line, edit, delta, duration), wordIndex: edit.wordIndex });
   };
 
   const finishTimingEdit = (event: ReactPointerEvent<HTMLDivElement>, commit: boolean) => {
@@ -216,6 +282,12 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
     if (!commit || disabled || !lines.includes(active.line)) return;
     if (!active.moved) { seek(clamp(active.startPosition, 0, duration)); return; }
     const delta = (event.clientX - active.origin) * active.secondsPerPixel;
+    const index = active.edit.wordIndex;
+    if (active.edit.type === 'move' && index !== undefined && onWordMove) {
+      const word = active.line.words[index];
+      if (word) onWordMove(active.line.id, index, draggedWordStart(word, delta), cueAtPointer(event));
+      return;
+    }
     const line = editWaveformTiming(active.line, active.edit, delta, duration);
     if (line !== active.line) onCueTimingChange?.(active.line, line, active.edit);
   };
@@ -289,12 +361,23 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
     </div>
     <WaveformStemMixer stems={stems} disabled={disabled} changeVolume={changeStemVolume} toggleMute={toggleStemMute} />
     <div className="waveform-track" ref={track} style={{ height: drawHeight + 2 }}
+      role="group" aria-label="Waveform timeline" tabIndex={showCueTrack && !disabled ? 0 : undefined}
       data-editable={!disabled && Boolean(onCueTimingChange) || undefined} data-dragging={draft !== null || undefined}
       data-zoom-cursor={zoomCursor || undefined}
       onPointerEnter={event => setZoomCursor(event.ctrlKey ? event.shiftKey ? 'out' : 'in' : '')}
       onPointerDown={beginTimingEdit} onPointerMove={moveTimingEdit}
       onPointerUp={event => finishTimingEdit(event, true)} onPointerCancel={event => finishTimingEdit(event, false)}
       onLostPointerCapture={event => finishTimingEdit(event, false)}
+      onCopy={event => handleClipboard('copy', event)}
+      onCut={event => handleClipboard('cut', event)}
+      onPaste={event => handleClipboard('paste', event)}
+      onKeyDown={event => {
+        if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey || event.repeat) return;
+        const key = event.key.toLowerCase();
+        if (key === 'c') handleClipboard('copy', event);
+        if (key === 'x') handleClipboard('cut', event);
+        if (key === 'v') handleClipboard('paste', event);
+      }}
       onDoubleClick={event => {
         if (disabled || event.ctrlKey) return;
         // The track captures pointer gestures, so recover the cell under the
@@ -303,16 +386,32 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
         const id = block?.dataset.waveformCueId;
         const line = lines.find(line => line.id === id);
         if (!block || !line) return;
-        const index = block.dataset.wordIndex === undefined ? undefined : Number(block.dataset.wordIndex);
+        const word = wordInBlock(block);
+        if (word && onWordEdit) {
+          onWordEdit(word.lineId, word.wordIndex);
+          return;
+        }
         const bounds = block.getBoundingClientRect();
-        onCueTimingFocus?.(line.id, event.clientX <= bounds.left + bounds.width / 2 ? 'startSeconds' : 'endSeconds', index);
+        onCueTimingFocus?.(line.id, event.clientX <= bounds.left + bounds.width / 2 ? 'startSeconds' : 'endSeconds', word?.wordIndex);
       }}
       onContextMenu={event => {
         if (event.ctrlKey) { event.preventDefault(); return; }
-        const id = timingBlock(event.target)?.dataset.waveformCueId;
-        if (!id || disabled || !onCueContextMenu) return;
+        if (disabled) return;
+        const block = timingBlock(event.target);
+        const word = wordInBlock(block);
+        if (word) {
+          if (!onWordContextMenu) return;
+          event.preventDefault();
+          selectWord(word);
+          block?.focus({ preventScroll: true });
+          onWordContextMenu(word.lineId, word.wordIndex);
+          return;
+        }
+        const id = block?.dataset.waveformCueId;
+        if (!id || !onCueContextMenu) return;
         event.preventDefault();
         if (id !== selectedCueId) selectCue(id);
+        else onWordSelection?.(undefined);
         onCueContextMenu(id);
       }}>
       <canvas ref={canvas} width={width} height={drawHeight} style={{ height: drawHeight }} aria-hidden="true" />
@@ -326,6 +425,7 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
           aria-label={'Waveform cue ' + (index + 1) + ': ' + line.text} aria-pressed={picked} aria-disabled={disabled || undefined}
           data-waveform-cue-id={line.id} data-selected={picked || undefined}
           data-target={draft?.line.id === line.id && draft.wordIndex === undefined || undefined} style={blockStyle}
+          data-drop-target={draft?.dropCueId === line.id || undefined}
           onKeyDown={event => {
             if (disabled) return;
             if (event.key === 'Delete' && onCueDelete) {
@@ -344,10 +444,28 @@ export function WaveformTimeline({ overview, duration, position, lines, singers,
       {hasCueTrack && renderedSelected?.words.map((word, index) => {
         if (word.endSeconds < start || word.startSeconds >= end || !word.text.trim()) return null;
         const text = word.text.trim();
-        return <div key={index} className="waveform-timing-block waveform-word-block" role="button" tabIndex={-1}
-          aria-label={'Waveform word ' + (index + 1) + ': ' + text} aria-disabled={disabled || undefined}
+        const picked = selectedWord?.lineId === renderedSelected.id && selectedWord.wordIndex === index;
+        return <div key={index} className="waveform-timing-block waveform-word-block" role="button" tabIndex={disabled ? -1 : 0}
+          aria-label={'Waveform word ' + (index + 1) + ': ' + text} aria-pressed={picked} aria-disabled={disabled || undefined}
           data-waveform-cue-id={renderedSelected.id} data-word-index={index} data-tip={text} data-tip-delay="500"
-          data-target={draft?.wordIndex === index || undefined} style={positionStyle(word.startSeconds, word.endSeconds, 82, 14)}>
+          data-selected={picked || undefined} data-target={draft?.wordIndex === index || undefined}
+          style={positionStyle(word.startSeconds, word.endSeconds, 82, 14)}
+          onFocus={() => {
+            if (!disabled) selectWord({ lineId: renderedSelected.id, wordIndex: index });
+          }}
+          onKeyDown={event => {
+            if (disabled || event.ctrlKey || event.metaKey || event.altKey) return;
+            if (event.key === 'Delete' && onWordDelete) {
+              event.preventDefault(); event.stopPropagation();
+              if (!event.repeat) {
+                onWordDelete(renderedSelected.id, index);
+                track.current?.focus({ preventScroll: true });
+              }
+            } else if ((event.key === 'Enter' || event.key === ' ') && onWordEdit) {
+              event.preventDefault(); event.stopPropagation();
+              if (!event.repeat) onWordEdit(renderedSelected.id, index);
+            }
+          }}>
           <span className="waveform-word-text" aria-hidden="true">{text}</span>
           {handles(word.startSeconds, word.endSeconds)}
         </div>;

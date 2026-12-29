@@ -5,13 +5,18 @@ function timingContextMenu(window, context) {
   if (!window || window.isDestroyed()) return null;
   const timingField = context === 'field' || context === 'field-with-split';
   const cue = context?.kind === 'cue-line' ? context : null;
+  const word = context?.kind === 'word';
   const split = context === 'field-with-split' || cue?.split === true;
   const splitLine = cue?.splitLine === true;
   const flag = cue?.flag === 'mark' || cue?.flag === 'clear' ? cue.flag : null;
   const sync = cue?.sync === true;
-  if (!timingField && !cue) return null;
+  if (!timingField && !cue && !word) return null;
   return new Promise(resolve => {
     const menu = Menu.buildFromTemplate([
+      ...(word ? [
+        { label: 'Edit Word…', click: () => resolve('edit-word') },
+        { label: 'Delete Word', click: () => resolve('delete-word') },
+      ] : []),
       ...(timingField ? [{ label: 'Set to Current Position', click: () => resolve('playhead') }] : []),
       ...(split ? [{ label: 'Split Line into Word Timings', click: () => resolve('split-words') }] : []),
       ...(splitLine ? [{ label: 'Split Line at Playhead', click: () => resolve('split-line') }] : []),
@@ -25,7 +30,7 @@ function timingContextMenu(window, context) {
         ...(split || splitLine || flag || sync ? [{ type: 'separator' }] : []),
         ...(cue.mergePrevious === true ? [{ label: 'Merge with Previous Cue', click: () => resolve('merge-previous') }] : []),
         ...(cue.mergeNext === true ? [{ label: 'Merge with Next Cue', click: () => resolve('merge-next') }] : []),
-        { label: 'Delete Cue', click: () => resolve('delete-cue') },
+        { label: 'Delete Line', click: () => resolve('delete-cue') },
       ] : []),
       ...(timingField || cue?.textEditing === true ? [
         { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },

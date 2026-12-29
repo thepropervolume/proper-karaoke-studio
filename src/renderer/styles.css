@@ -468,7 +468,9 @@ a { color: var(--accent); }
 .word-cue { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px; gap: 4px; padding: 2px 0; align-items: center; }
 .word-cue.active .word-label { color: var(--accent); font-weight: 800; }
 .cue-word-actions { grid-column: 2 / -1; justify-self: start; font-size: 11px; }
-.word-label { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.word-cue[data-word-selected] { background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 4px; }
+button.word-label { min-width: 0; color: var(--text); background: transparent; border-color: transparent; padding: 3px 4px;
+  font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 310px) {
   .cue-sheet:not([data-singers]) :is(.cue-columns, .cue-block),
   .cue-sheet[data-singers] :is(.cue-columns, .cue-block) { grid-template-columns: 31px minmax(0, 1fr); }
