@@ -234,6 +234,9 @@ def studio_features(version):
 def page(manifest, *, index=False, versions=(), archived_versions=(), older_assets=(), screenshots=(),
          older_screenshots=(), archived=False):
     version = escape(manifest["version"])
+    release_label = "Release" if version_key(manifest["version"]) >= (1, 0, 0) else "Development preview"
+    if archived:
+        release_label = "Archived release"
     relative = f"v{version}/" if index else ""
     source = escape(manifest["sourceCommit"], quote=True)
     assets = () if archived else manifest["assets"]
@@ -251,13 +254,13 @@ def page(manifest, *, index=False, versions=(), archived_versions=(), older_asse
     platform_names = ", ".join(name for platform, name in PLATFORM_LABELS.items() if platform in available)
     partial = f" Version {version} is available for {platform_names}." if manifest["partial"] else ""
     mac_notes = ""
-    if manifest["version"] in {"0.26.4", "0.27.2"} and {"macos-arm64", "macos-x64"} & available:
+    if manifest["version"] in {"0.26.4", "0.27.2", "1.0.0"} and {"macos-arm64", "macos-x64"} & available:
         requirements = []
         if "macos-arm64" in available:
             requirements.append("Apple silicon requires macOS 13 Ventura or later.")
         if "macos-x64" in available:
             intel = "The Intel compatibility build supports macOS 12 Monterey or later."
-            if manifest["version"] == "0.26.4":
+            if manifest["version"] in {"0.26.4", "1.0.0"}:
                 intel += (' Its <a href="https://releases.electronjs.org/schedule">Electron 43 support</a> '
                           "is scheduled to end January 5, 2027.")
             requirements.append(intel)
@@ -306,7 +309,7 @@ def page(manifest, *, index=False, versions=(), archived_versions=(), older_asse
   <main id="main" class="shell">
     <section class="hero release-hero">
       <div class="hero-copy">
-        <p class="eyebrow">Version {version} · {"Archived release" if archived else "Development preview"}</p>
+        <p class="eyebrow">Version {version} · {release_label}</p>
         <h1>KaraStudio</h1>
         <p class="lede">Turn audio and timed lyrics into karaoke videos, lyric files, and reusable TPV kits.</p>
       </div>

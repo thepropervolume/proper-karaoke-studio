@@ -22,7 +22,7 @@ KaraStudio is a desktop karaoke authoring app from The Proper Volume. Bring a re
 ## Authoring workflow
 
 - **Prepare the song.** Import audio or a recording URL, record a take, or separate stems locally or through an integration. Adjust the mix beside the waveform.
-- **Time and edit lyrics.** Sync supplied lyrics to the recording, work through flagged cues, and refine words or syllables. Assign a singer to a range of cues, and undo timing and cue edits as you work.
+- **Time and edit lyrics.** Sync supplied lyrics to the recording, work through flagged cues, and edit words or syllables on the waveform. Insert and reorder lines in the Cue Sheet, switch to Compact View to read the lyrics, and undo edits as you work.
 - **Style the performance.** Give singers separate lyric colors and apply a brand palette. Save fonts, titles, backdrops, logos, and animations as a reusable appearance preset. The preview and MP4 show where the singer changes.
 - **Export your work.** Render MP4 or CD+G, share timed lyrics or a TPV kit, and reopen the same project in the desktop editor or `karastudio-cli`.
 

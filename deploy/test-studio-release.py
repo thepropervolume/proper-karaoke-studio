@@ -62,6 +62,10 @@ class PublishAvailableTest(unittest.TestCase):
         self.assertIn("macOS 13 Ventura or later", html)
         self.assertIn("macOS 12 Monterey or later", html)
         self.assertNotIn("These development builds are unsigned", html)
+        stable = release.page({**manifest, "version": "1.0.0", "partial": False})
+        self.assertIn("Version 1.0.0 · Release", stable)
+        self.assertIn("signed with Developer ID and notarized by Apple", stable)
+        self.assertIn("macOS 12 Monterey or later", stable)
 
     def test_current_release_displays_features_on_both_download_pages(self):
         manifest = {

@@ -1,5 +1,12 @@
 # What’s New in KaraStudio
 
+## 1.0.0
+
+- Edit word and syllable text from the Cue Sheet or waveform. Delete an individual word, cut or copy it, and paste it at the playhead. Drag words within or between lines.
+- Insert a line from either cue context menu or use the plus between Cue Sheet rows. Drag a Cue Sheet line by its handle to give it a different timing slot. Word and line edits support Undo.
+- Turn on **Compact View** to read and reorder lyrics without the timing fields.
+- Download KaraStudio for Windows x64, Linux x64, or macOS on Apple silicon and Intel.
+
 ## 0.27.2
 
 - Edit lyrics, title screens, and video styling in one Appearance inspector. Use the pinned brand palette, pick translucent colors, and save the layout, media links, fonts, and singer fills together.
