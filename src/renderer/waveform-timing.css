@@ -16,6 +16,10 @@
   --waveform-selection: #197192;
   --waveform-selection-ink: #fff;
 }
+.waveform-track:focus-visible {
+  outline: 2px solid var(--waveform-selection);
+  outline-offset: 1px;
+}
 .waveform-timeline .waveform-track canvas {
   border: 0;
   border-radius: 0;
@@ -50,6 +54,16 @@
   align-items: center;
   display: flex;
   justify-content: center;
+}
+.waveform-word-block[data-selected] {
+  color: var(--waveform-selection-ink);
+}
+.waveform-cue-block[data-drop-target] {
+  outline: 2px solid var(--waveform-selection);
+  outline-offset: -2px;
+}
+.waveform-cue-block[data-selected][data-drop-target] {
+  outline-color: var(--waveform-selection-ink);
 }
 .waveform-word-text {
   display: block;

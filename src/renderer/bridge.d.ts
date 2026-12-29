@@ -139,10 +139,11 @@ declare global {
     disarmVoiceRecording(): Promise<void>;
     saveVoiceRecording(input: { name: string; wav: Uint8Array }): Promise<string | null>;
     saveText(input: ExportSong & { extension: string; content: string }): Promise<string | null>;
+    timingContextMenu(context: { kind: 'word' }): Promise<'edit-word' | 'delete-word' | null>;
     timingContextMenu(context: 'field' | 'field-with-split' | { kind: 'cue-line'; split: boolean; splitLine?: boolean;
       flag?: 'mark' | 'clear'; sync: boolean; selection: boolean; textEditing: boolean; mergePrevious: boolean; mergeNext: boolean }):
       Promise<'playhead' | 'split-words' | 'split-line' | 'toggle-flag' | 'sync-cue' | 'sync-selection' | 'sync-to-end' |
-        'merge-previous' | 'merge-next' | 'delete-cue' | null>;
+        'insert-before' | 'insert-after' | 'merge-previous' | 'merge-next' | 'delete-cue' | null>;
     exportKit(input: ExportSong & { manifest: string; lyrics: Record<string, string>; stems: ExportStem[]; cdgPath?: string | null; backgroundPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation }): Promise<string | null>;
     exportVideo(input: ExportSong & VideoExportOptions & { duration: number; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle; singers?: StudioSinger[] }): Promise<string | null>;
     separate(input: { job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;

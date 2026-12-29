@@ -1,0 +1,5 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+.settings-card.word-edit-dialog { width: min(380px, calc(100vw - 24px)); }
+.word-edit-dialog::backdrop { background: #0009; }
+.word-edit-dialog form { display: grid; gap: 12px; margin-top: 14px; }
+.word-edit-actions { justify-content: flex-end; flex-wrap: wrap; }

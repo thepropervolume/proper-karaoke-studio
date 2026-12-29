@@ -1,17 +1,52 @@
 .inspector.cue-inspector { overflow: hidden; padding: 0; gap: 0; }
-.cue-inspector-scroll { min-height: 0; flex: 1; overflow: auto; padding: 19px 16px; display: flex; flex-direction: column; gap: 13px; }
+.cue-inspector .cue-sheet-heading { padding: 16px 16px 12px; margin: 0; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
+.cue-sheet-view-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cue-sheet-view-actions button { min-height: 30px; padding: 4px 8px; font-size: 12px; }
+.cue-sheet-view-actions button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.cue-inspector-scroll { min-height: 0; flex: 1; overflow: auto; padding: 12px 16px 19px; display: flex; flex-direction: column; gap: 13px; }
 .cue-inspector-scroll > * { flex-shrink: 0; }
+.cue-sheet-tools:not([hidden]) { display: flex; flex-direction: column; gap: 13px; }
+.cue-row-index { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 2px; }
+.cue-row-index .cue-reorder-handle { min-height: 29px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); cursor: grab; touch-action: none; }
+.cue-row-index .cue-reorder-handle svg { width: 16px; height: 16px; }
+.cue-row-index .cue-reorder-handle:hover:not(:disabled), .cue-row-index .cue-reorder-handle:focus-visible { color: var(--accent); background: var(--accent-soft); }
+.cue-row-index .cue-reorder-handle:disabled { cursor: default; }
+.cue-block { position: relative; }
+.cue-block .cue-insert, .cue-block .cue-insert:hover:not(:disabled) {
+  position: absolute; z-index: 1; inset-inline: 0; min-height: 0; height: 12px;
+  padding: 0; border: 0; background: transparent;
+}
+.cue-block .cue-insert { opacity: 0; }
+.cue-insert[data-side="before"] { top: -6px; }
+.cue-insert[data-side="after"] { bottom: -6px; }
+.cue-block .cue-insert:is(:hover, :focus-visible) { opacity: 1; }
+.cue-insert::before { content: ''; position: absolute; inset-inline: 0; top: 50%; height: 1px; background: var(--accent); }
+.cue-insert span {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  display: grid; place-items: center; color: var(--accent); background: var(--panel);
+  border: 1px solid var(--accent); border-radius: 50%; width: 20px; height: 20px;
+}
+.cue-insert svg { width: 14px; height: 14px; }
+.cue-sheet[data-reordering] .cue-insert { pointer-events: none; }
+.cue-block[data-reorder-source] { opacity: .65; }
+.cue-block[data-reorder-source] .cue-reorder-handle { cursor: grabbing; }
+.cue-block[data-reorder-target]::after { content: ''; position: absolute; inset-inline: 0; height: 3px; background: var(--accent); pointer-events: none; }
+.cue-block[data-reorder-target="before"]::after { top: 0; }
+.cue-block[data-reorder-target="after"]::after { bottom: 0; }
+.cue-inspector .cue-sheet[data-compact] .cue-block { grid-template-columns: var(--cue-index-width) minmax(0, 1fr); padding-block: 1px; }
+.cue-sheet[data-compact] .cue-number { border-color: transparent; background: transparent; }
+.cue-compact-text { font-size: 13px; line-height: 1.5; padding-block: 4px; overflow-wrap: anywhere; }
 .cue-inspector .sync-review { position: static; flex: none; max-height: 48%; overflow: auto; margin: 9px 16px 12px; }
 .cue-inspector .sync-review-controls select.grow { flex-basis: 128px; }
 @media (max-width: 1130px) {
-  .cue-inspector-scroll { padding-inline: 13px; }
+  .cue-inspector-scroll, .cue-inspector .cue-sheet-heading { padding-inline: 13px; }
   .cue-inspector .sync-review { margin-inline: 13px; }
 }
 
 /* Give lyric text its own row when two timing fields and a singer cannot all
    sit alongside it at a readable width. */
 @container (max-width: 410px) {
-  .cue-inspector .cue-sheet[data-singers] :is(.cue-columns, .cue-block) { grid-template-columns: 31px minmax(0, 1fr); }
+  .cue-inspector .cue-sheet[data-singers] :is(.cue-columns, .cue-block) { grid-template-columns: var(--cue-index-width) minmax(0, 1fr); }
   .cue-inspector .cue-sheet[data-singers] .cue-columns > span:nth-child(n + 3) { display: none; }
   .cue-inspector .cue-sheet[data-singers] .cue-times { grid-area: 2 / 2; width: min(100%, 172px); justify-self: start; }
   .cue-inspector .cue-sheet[data-singers] .cue-singer-select.compact { grid-column: 2; justify-self: start; width: min(100%, 130px); }
