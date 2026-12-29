@@ -28,6 +28,8 @@ function timingContextMenu(window, context) {
       ] : []),
       ...(cue ? [
         ...(split || splitLine || flag || sync ? [{ type: 'separator' }] : []),
+        { label: 'Insert Line Before', click: () => resolve('insert-before') },
+        { label: 'Insert Line After', click: () => resolve('insert-after') },
         ...(cue.mergePrevious === true ? [{ label: 'Merge with Previous Cue', click: () => resolve('merge-previous') }] : []),
         ...(cue.mergeNext === true ? [{ label: 'Merge with Next Cue', click: () => resolve('merge-next') }] : []),
         { label: 'Delete Line', click: () => resolve('delete-cue') },

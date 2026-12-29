@@ -17,6 +17,8 @@ import { applyFlaggedAlignment } from '../domain/apply-flagged-alignment';
 import { normalizeFlaggedCueIds, pruneAlignmentReview, reviewAuditionSpan, updateAlignmentReview, type AlignmentReview } from '../domain/alignment-review';
 import { applyLyricLineSplit, planLyricLineSplit } from '../domain/split-lyric-line';
 import { mergeAdjacentCues, removeLyricCue } from '../domain/cue-edits';
+import { reorderLyricCue } from '../domain/reorder-lyric-cue';
+import { insertLyricCue } from '../domain/insert-lyric-cue';
 import { copyLyricWord, deleteLyricWord, editLyricWord, placeLyricWord, type LyricWordClipboard, type LyricWordRef } from '../domain/word-edits';
 import { chooseAlignmentStem, isIsolatedAlignmentStem } from '../domain/alignment-source';
 import { contiguousCueSelection, cueFromPlayhead, type LyricSyncSelection } from '../domain/lyric-sync-scope';
@@ -52,6 +54,7 @@ import { AppearancePresetControls, paletteMemoryKey } from './AppearancePresetCo
 import { CueSingerSelect, SingersControl } from './SingersControl';
 import { SingerAssignmentDialog } from './SingerAssignmentDialog';
 import { WordEditDialog } from './WordEditDialog';
+import { useCueSheetReorder } from './useCueSheetReorder';
 import { appearanceKey, readAppearance, type Appearance } from './studio-appearance';
 import { paintStudioBars } from './lyric-bars';
 import { BackdropPreview } from './BackdropPreview';
@@ -273,7 +276,8 @@ export function App() {
   const [cueSelection, setCueSelection] = useState(new Set<string>());
   const cueSelectionAnchor = useRef<string | undefined>(undefined);
   const [expandedWordCues, setExpandedWordCues] = useState<Set<string>>(() => new Set());
-  const [timelineCue, setTimelineCue] = useState<{ id: string; focusInput?: boolean; focusCue?: boolean; edge?: TimingField; wordIndex?: number }>();
+  const [compactCueSheet, setCompactCueSheet] = useState(false);
+  const [timelineCue, setTimelineCue] = useState<{ id: string; focusInput?: boolean; focusCue?: boolean; focusReorder?: boolean; edge?: TimingField; wordIndex?: number }>();
   const cueScrollRef = useRef<HTMLDivElement>(null);
   const timelineCueRef = useRef<HTMLElement>(null);
   const [draftPending, setDraftPending] = useState(false);
@@ -420,6 +424,11 @@ export function App() {
     const inspector = cueScrollRef.current;
     const row = timelineCueRef.current;
     if (!inspector || !row) return;
+    if (timelineCue?.focusReorder) {
+      row.scrollIntoView({ block: 'nearest' });
+      row.querySelector<HTMLButtonElement>('.cue-reorder-handle')?.focus({ preventScroll: true });
+      return;
+    }
     // Wait until the workspace and its expanded timing fields have been rendered.
     inspector.scrollTop += row.getBoundingClientRect().top - inspector.getBoundingClientRect().top - 8;
     if (timelineCue?.focusInput) {
@@ -843,6 +852,7 @@ export function App() {
     }
     setError('');
     cancelCountIn();
+    setCompactCueSheet(false);
     showTimingSession(session);
     try {
       preview.setRate(snapshot.generation, timingSpeed);
@@ -869,6 +879,11 @@ export function App() {
     const first = manual ? manual.first - 1 : repair?.startIndex ?? 0;
     const last = manual?.last ?? (repair ? repair.endIndex + 1 : lines.length);
     const selected = lines.slice(first, last);
+    const emptyIndex = selected.findIndex(line => !line.text.trim());
+    if (emptyIndex !== -1) {
+      setError(`Enter lyrics for line ${first + emptyIndex + 1} or delete it before syncing this section.`);
+      return;
+    }
     const isolatedVocal = isIsolatedAlignmentStem(source);
     const discoverLeadForProject = !alignmentStemOverride && !isolatedVocal ? openedProject?.file : undefined;
     const lyricsAtStart = JSON.stringify(lines);
@@ -1997,6 +2012,18 @@ export function App() {
     </div>
   </div>;
 
+  const insertLine = (anchorId: string, side: 'before' | 'after') => {
+    if (busy || timingSessionRef.current || editorInert) return;
+    const result = insertLyricCue(linesRef.current, anchorId, side, crypto.randomUUID(), previewDuration);
+    if (!result) return;
+    endInputHistory();
+    setLines(result.lines);
+    setCompactCueSheet(false);
+    setSelectedWord(undefined);
+    setSelectedCueId(result.line.id);
+    setTimelineCue({ id: result.line.id, focusInput: true });
+    setStatus('Inserted a lyric line.');
+  };
   const showCueMenu = (line: LyricLine, textEditing = false) => {
     if (busy || timing) return;
     const index = lines.indexOf(line);
@@ -2012,6 +2039,8 @@ export function App() {
     void window.studio.timingContextMenu({ kind: 'cue-line', split: canSplit, splitLine, flag, sync: canSyncLyrics, selection, textEditing,
       mergePrevious: index > 0, mergeNext: index < lines.length - 1 })
       .then(action => {
+        if (action === 'insert-before') insertLine(line.id, 'before');
+        if (action === 'insert-after') insertLine(line.id, 'after');
         if (action === 'split-words') splitCue(line.id);
         if (action === 'split-line') splitCueAtPlayhead(line, playhead);
         if (action === 'toggle-flag') toggleCueFlag(line.id);
@@ -2023,6 +2052,22 @@ export function App() {
         if (action === 'delete-cue') deleteCue(line.id);
       }).catch(cause => setError(preferenceError(cause)));
   };
+  const reorderCue = (source: string, target: string) => {
+    if (busy || timingSessionRef.current || editorInert) return;
+    const result = reorderLyricCue(linesRef.current, wordTimingDrafts, source, target);
+    if (!result) return;
+    endInputHistory();
+    setLines(result.lines);
+    setWordTimingDrafts(result.wordTimingDrafts);
+    if (!draftPending) setLyricsDraft(result.lines.map(lyricTimingInput).join('\n'));
+    setSelectedCueId(source);
+    setSelectedWord(current => current?.lineId === source ? current : undefined);
+    setTimelineCue({ id: source, focusReorder: true });
+    setStatus(`Moved line to position ${result.lines.findIndex(line => line.id === source) + 1}.`);
+  };
+  const canReorderCues = workspace === 'lyrics' && !busy && !timing && !editorInert && lines.length > 1;
+  const cueReorder = useCueSheetReorder(cueScrollRef, canReorderCues, reorderCue);
+  const reorderSourceIndex = cueReorder.preview ? lines.findIndex(line => line.id === cueReorder.preview?.source) : -1;
   const selectWord = (target: LyricWordRef | undefined) => {
     if (target && target.lineId !== selectedCueId) revealTimelineCue(target.lineId);
     setSelectedWord(target);
@@ -2337,11 +2382,21 @@ export function App() {
         </>}
 
         {workspace === 'lyrics' && <>
-          <div className="cue-inspector-scroll" ref={cueScrollRef}>
-          <div className="page-heading">
+          <div className="page-heading cue-sheet-heading">
             <div><div className="eyebrow">Lyric Editor</div><h2>Cue Sheet</h2></div>
-            <span className="summary-pill">{lines.length} {lines.length === 1 ? 'cue' : 'cues'}</span>
+            <div className="cue-sheet-view-actions">
+              <span className="summary-pill">{lines.length} {lines.length === 1 ? 'cue' : 'cues'}</span>
+              <button type="button" aria-pressed={compactCueSheet} disabled={timing}
+                data-tip="Show just the lyric lines. Drag a line by its handle to change its position."
+                onClick={() => {
+                  setCompactCueSheet(compact => !compact);
+                  if (selectedCueId) setTimelineCue({ id: selectedCueId });
+                  else if (cueScrollRef.current) cueScrollRef.current.scrollTop = 0;
+                }}>Compact View</button>
+            </div>
           </div>
+          <div className="cue-inspector-scroll" ref={cueScrollRef}>
+          <div className="cue-sheet-tools" hidden={compactCueSheet}>
           <SingersControl singers={editableSingers} open={singersOpen} setOpen={setSingersOpen} disabled={busy || timing}
             setCount={changeSingerCount} canAssign={lines.length > 0} openAssignment={button => {
               singerAssignmentTrigger.current = button; setSingerAssignmentOpen(true);
@@ -2456,8 +2511,12 @@ export function App() {
             </div>}
             <small className="muted">AI Sync engine · {aligner.label}</small>
           </div>
-          {lines.length > 0 ? <div className="cue-sheet" data-singers={multipleSingers || undefined}>
-            <div className="cue-columns muted" aria-hidden="true"><span>Cue</span><span>Lyrics</span><span>Start / End</span>{multipleSingers && <span>Singer</span>}</div>
+          </div>
+          {lines.length > 0 ? <div className="cue-sheet" data-compact={compactCueSheet || undefined} data-singers={multipleSingers || undefined}
+            data-reordering={Boolean(cueReorder.preview) || undefined}
+            onPointerMove={cueReorder.update} onPointerUp={event => cueReorder.finish(event, true)}
+            onPointerCancel={event => cueReorder.finish(event, false)} onLostPointerCapture={event => cueReorder.finish(event, false)}>
+            {!compactCueSheet && <div className="cue-columns muted" aria-hidden="true"><span>Cue</span><span>Lyrics</span><span>Start / End</span>{multipleSingers && <span>Singer</span>}</div>}
             {lines.map((line, index) => {
               const flagged = flaggedCueIds.has(line.id);
               const needsReview = flagged || alignmentReview.get(line.id) === line;
@@ -2466,15 +2525,25 @@ export function App() {
               const words = line.words.length ? line.words : timingWords ? timingSession?.prepared[index].words ?? []
                 : draft ? lyricTimingTokens(line).map((text, index) => ({ text, ...draft[index] })) : [];
               const canSplit = !timing && !busy && !words.length && Boolean(line.text.trim());
+              const dropTarget = cueReorder.preview?.target === line.id && index !== reorderSourceIndex;
               const selectCue = () => {
                 setSelectedCueId(line.id);
                 setSelectedWord(current => current?.lineId === line.id ? current : undefined);
               };
+              const insertControl = (side: 'before' | 'after') => <button type="button" className="cue-insert" data-side={side}
+                aria-label={`Insert Line ${side === 'before' ? 'Before' : 'After'} Line ${index + 1}`}
+                onClick={event => { event.stopPropagation(); insertLine(line.id, side); }}>
+                <span><StudioIcon name="plus" /></span>
+              </button>;
               return <article className={'cue-block' + ((timing ? index === timingTarget?.line : index === activeCue) ? ' active' : '')}
                 ref={timelineCue?.id === line.id ? timelineCueRef : undefined} tabIndex={-1}
                 aria-label={flagged ? `Cue ${index + 1} marked for AI Sync` : needsReview ? `Cue ${index + 1} needs timing review` : undefined}
+                data-reorder-cue={line.id} data-reorder-source={cueReorder.preview?.source === line.id || undefined}
+                data-reorder-target={dropTarget ? (index < reorderSourceIndex ? 'before' : 'after') : undefined}
                 data-review={needsReview || undefined} data-selected={selectedCue?.id === line.id}
-                key={line.id} onFocusCapture={selectCue} onClick={selectCue}
+                key={line.id} onFocusCapture={event => {
+                  if (!(event.target instanceof Element && event.target.closest('.cue-insert'))) selectCue();
+                }} onClick={selectCue}
                 onMouseDown={event => {
                   // Right-button focus can move the cue controls before Chromium
                   // dispatches contextmenu at the original screen coordinates.
@@ -2489,15 +2558,32 @@ export function App() {
                   input?.focus({ preventScroll: true });
                   showCueMenu(line, textEditing);
                 }}>
-                {showCueSelection
-                  ? <label className="cue-selection">
-                    <input type="checkbox" aria-label={'Select cue ' + (index + 1)} checked={cueSelection.has(line.id)}
-                      disabled={busy || timing} onChange={() => {}} onClick={event => selectCueRange(line.id, event.shiftKey)} />
-                    <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-                  </label>
-                  : <button type="button" className="cue-number" disabled={busy || timing} onClick={() => seek(line.startSeconds)} aria-label={'Seek to cue ' + (index + 1)}>
-                    {String(index + 1).padStart(2, '0')}
-                  </button>}
+                {!busy && !timing && insertControl('before')}
+                {!busy && !timing && index === lines.length - 1 && insertControl('after')}
+                <div className="cue-row-index">
+                  <button type="button" className="cue-reorder-handle" aria-label={'Move line ' + (index + 1)}
+                    disabled={!canReorderCues}
+                    data-tip="Drag to move the line and its word timings. You can also use the Up and Down arrow keys."
+                    onPointerDown={event => cueReorder.start(event, line.id)}
+                    onKeyDown={event => {
+                      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                      event.preventDefault();
+                      if (event.repeat) return;
+                      const target = lines[index + (event.key === 'ArrowUp' ? -1 : 1)];
+                      if (target) reorderCue(line.id, target.id);
+                    }}><StudioIcon name="grip" /></button>
+                  {showCueSelection && !compactCueSheet
+                    ? <label className="cue-selection">
+                      <input type="checkbox" aria-label={'Select cue ' + (index + 1)} checked={cueSelection.has(line.id)}
+                        disabled={busy || timing} onChange={() => {}} onClick={event => selectCueRange(line.id, event.shiftKey)} />
+                      <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                    </label>
+                    : <button type="button" className="cue-number" disabled={busy || timing} onClick={() => seek(line.startSeconds)} aria-label={'Seek to cue ' + (index + 1)}>
+                      {String(index + 1).padStart(2, '0')}
+                    </button>}
+                </div>
+                {compactCueSheet ? <span className="cue-compact-text">{line.text}</span> : <>
                 <input className="cue-text" aria-label={'Lyric line ' + (index + 1)} value={visibleLyricInputs[index]} disabled={busy || timing}
                   data-tip={splitMarkerTip} data-history-edit
                   onChange={event => updateCueText(line, event.target.value)} />
@@ -2541,7 +2627,9 @@ export function App() {
                   {words.map((word, wordIndex) => <div className={'word-cue' + (timingWords && timingTarget.word === wordIndex ? ' active' : '')} key={wordIndex}
                     data-word-selected={selectedWord?.lineId === line.id && selectedWord.wordIndex === wordIndex || undefined}
                     onDoubleClick={event => {
-                      if (!(event.target instanceof HTMLInputElement)) showWordEditor(line.id, wordIndex);
+                      if (busy || timing || event.target instanceof Element && event.target.closest('input, .word-delete')) return;
+                      event.currentTarget.querySelector<HTMLButtonElement>('.word-label')?.focus({ preventScroll: true });
+                      showWordEditor(line.id, wordIndex);
                     }}
                     onContextMenu={event => {
                       if (busy || timing || event.target instanceof HTMLInputElement) return;
@@ -2549,11 +2637,18 @@ export function App() {
                       event.currentTarget.querySelector('button')?.focus({ preventScroll: true });
                       showWordMenu(line.id, wordIndex);
                     }}>
-                    <button type="button" className="word-label" title={word.text} disabled={busy || timing || !word.text.trim()}
-                      aria-label={'Edit lyric: ' + word.text.trim()} onClick={event => {
-                        selectWord({ lineId: line.id, wordIndex });
-                        if (event.detail === 0) showWordEditor(line.id, wordIndex);
-                      }}>{word.text.trim() || ' '}</button>
+                    <div className="word-row-actions">
+                      <button type="button" className="word-label" title={word.text} disabled={busy || timing || !word.text.trim()}
+                        aria-label={'Edit lyric: ' + word.text.trim()} onClick={event => {
+                          selectWord({ lineId: line.id, wordIndex });
+                          if (event.detail === 0) showWordEditor(line.id, wordIndex);
+                        }}>{word.text.trim() || ' '}</button>
+                      <button type="button" className="word-delete" aria-label={'Delete lyric: ' + word.text.trim()} data-tip="Delete this word or syllable"
+                        disabled={busy || timing} onClick={event => {
+                          event.stopPropagation();
+                          if (event.detail <= 1) deleteWord(line.id, wordIndex);
+                        }}><StudioIcon name="close" /></button>
+                    </div>
                     {(['startSeconds', 'endSeconds'] as const).map(field => {
                       const update = (value: number | undefined) => {
                         if (draft) updateDraftWord(line, wordIndex, field, value);
@@ -2569,11 +2664,12 @@ export function App() {
                     })}
                   </div>)}
                 </details>}
+                </>}
               </article>;
             })}
           </div> : <p className="empty-row">Import lyrics or build cues from text.</p>}
           </div>
-          {(timingReviewCues.length > 0 || syncProgress?.flagged) && <section className="sync-review" aria-label="AI Sync timing review">
+          {!compactCueSheet && (timingReviewCues.length > 0 || syncProgress?.flagged) && <section className="sync-review" aria-label="AI Sync timing review">
             <div className="row spaced">
               <strong>Timing Review</strong>
               <span className="summary-pill">{timingReviewCues.length} {timingReviewCues.length === 1 ? 'flagged cue' : 'flagged cues'}</span>
@@ -2658,6 +2754,7 @@ export function App() {
             onWordSelection={selectWord} onWordEdit={showWordEditor} onWordContextMenu={showWordMenu}
             onWordMove={moveWord} onWordClipboard={useWordClipboard} onWordDelete={deleteWord}
             onCueTimingChange={commitWaveformTiming} onCueTimingFocus={(id, edge, wordIndex) => {
+              setCompactCueSheet(false);
               revealTimelineCue(id); setTimelineCue({ id, edge, wordIndex, focusInput: true });
             }} onCueContextMenu={id => {
               const line = lines.find(cue => cue.id === id);
