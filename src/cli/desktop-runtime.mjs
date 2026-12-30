@@ -9,6 +9,13 @@ const macExecutable = 'KaraStudio';
 const linuxApplication = '/opt/KaraStudio/proper-karaoke-studio';
 const macApplication = 'KaraStudio.app/Contents/MacOS/KaraStudio';
 
+export function updateDownloadExample(platform = process.platform) {
+  const filename = platform === 'win32' ? 'KaraStudio-Setup.exe'
+    : platform === 'darwin' ? 'KaraStudio.dmg'
+      : process.execPath === linuxApplication ? 'KaraStudio.deb' : 'KaraStudio.AppImage';
+  return 'update download --output ' + filename;
+}
+
 export function isStudioExecutable(name, platform) {
   switch (platform) {
     case 'win32': return name.toLowerCase() === windowsExecutable.toLowerCase();

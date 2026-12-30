@@ -1,12 +1,13 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { bundledStudioRuntime } from '../src/cli/desktop-runtime.mjs';
-import { installStudioUpdate, studioProcessIds, windowsInstallerCommand } from '../src/cli/update-install.mjs';
+import { installStudioUpdate, requireClosed, studioProcessIds, windowsInstallerCommand } from '../src/cli/update-install.mjs';
 
 const args = { positional: [], options: {} };
 
@@ -53,6 +54,45 @@ async function fixture(t: TestContext, platform = 'win32', kind = 'nsis', extens
   return { context, controls, calls, digest, payload, latestVersion, launched };
 }
 
+test('Windows upgrades exempt only their own host and stop on unreliable process checks', async () => {
+  const self = process.pid;
+  await requireClosed('win32', undefined, async () => ({ stdout: self + '\r\n' }));
+  await assert.rejects(requireClosed('win32', undefined, async () => ({ stdout: self + '\r\n' + (self + 1) })),
+    { exitCode: 75, message: /another bundled command is running/ });
+  for (const probe of [
+    async () => ({ stdout: '' }),
+    async () => ({ stdout: String(self + 1) }),
+    async () => { throw new Error('Enumeration failed'); },
+  ]) {
+    await assert.rejects(requireClosed('win32', undefined, probe),
+      { exitCode: 75, message: /Could not confirm.*karastudio-cli update download --output KaraStudio-Setup\.exe/ });
+  }
+});
+
+test('Windows PowerShell reports success when either or both Studio names are missing', {
+  skip: process.platform !== 'win32',
+}, async () => {
+  // Use the real Windows PowerShell child and the test runner as known processes.
+  // Leave the editor and any other installed Studio sessions alone.
+  const missing = 'MissingStudio' + process.pid;
+  const runner = path.basename(process.execPath, '.exe');
+  await requireClosed('win32', undefined, async (exe: string, args: string[]) => {
+    for (const [first, second] of [[missing, missing + 'Alt'], ['powershell', missing], [missing, runner], ['powershell', runner]]) {
+      const command = args.at(-1)!.replace("'The Proper Volume Karaoke Studio'", "'" + first + "'")
+        .replace("'KaraStudio'", "'" + second + "'");
+      const result = spawnSync(exe, [...args.slice(0, -1), command], {
+        encoding: 'utf8', windowsHide: true, timeout: 8000,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const observed = studioProcessIds(result.stdout, 'win32');
+      assert.equal(observed.includes(process.pid), second === runner);
+      assert.equal(observed.includes(result.pid), first === 'powershell');
+      if (first === missing && second !== runner) assert.deepEqual(observed, []);
+    }
+    return { stdout: String(process.pid) };
+  });
+});
+
 test('a verified Windows update is handed off after the launcher exits', async t => {
   const { context, calls, payload, latestVersion, launched, digest } = await fixture(t);
   const result = await installStudioUpdate(args, context);
@@ -66,6 +106,7 @@ test('a verified Windows update is handed off after the launcher exits', async t
   assert.equal(command.options.detached, true);
   const script = Buffer.from(command.arguments_.at(-1)!, 'base64').toString('utf16le');
   assert.match(script, /\.WaitForExit/);
+  assert.match(script, /Get-Process -ErrorAction Stop \| Where-Object .*ProcessName -in \$desktopNames/);
   assert.match(script, /Get-FileHash -LiteralPath/);
   const encoded = /FromBase64String\('([^']+)'\)/.exec(script)?.[1];
   assert.ok(encoded);
