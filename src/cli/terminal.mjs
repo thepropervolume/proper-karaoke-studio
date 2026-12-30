@@ -2,6 +2,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import { appearanceSections } from '../domain/appearance-presets.ts';
 import credentialsStore from '../main/provider-credentials.cjs';
+import { updateDownloadExample } from './desktop-runtime.mjs';
 
 const commandsByGroup = {
   app: 'Launch KaraStudio, request a safe quit, or inspect the activity log.',
@@ -99,7 +100,7 @@ const examples = {
   completion: 'completion powershell',
   'completion install': 'completion install powershell',
   'update status': 'update status',
-  'update download': 'update download --output KaraStudio.AppImage',
+  'update download': updateDownloadExample(),
   'update install': 'update install',
   upgrade: 'upgrade',
   'integrations verify': 'integrations verify vultr',

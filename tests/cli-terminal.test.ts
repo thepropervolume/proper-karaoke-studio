@@ -53,6 +53,8 @@ test('workflow, credential, and upgrade commands are discoverable from the bundl
     [['song', 'create'], /--project-only.*--approve-cloud/],
     [['integrations', 'set-key'], /--from-stdin.*--from-file/],
     [['update', 'install'], /karastudio-cli update install/],
+    [['update', 'download'], process.platform === 'win32'
+      ? /karastudio-cli update download --output KaraStudio-Setup\.exe/ : /karastudio-cli update download --output KaraStudio\./],
     [['upgrade'], /karastudio-cli upgrade/],
   ] as const) {
     const help = run(...args, '--help');

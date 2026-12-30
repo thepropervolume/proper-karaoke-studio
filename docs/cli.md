@@ -337,6 +337,12 @@ The install command and its alias verify the signed release and the installer. W
 
 Portable Windows and other manually managed copies can use `update download --output <file>` to get a verified installer. Use the original package manager to update a separately installed CLI.
 
+If an older Windows CLI reports “Could not confirm that KaraStudio is closed” even after you quit, download the verified Setup file from a writable folder in PowerShell.
+
+    karastudio-cli update download --output KaraStudio-Setup.exe
+
+Wait for the download to finish. Save your work, quit KaraStudio and let any other Studio commands finish before opening `KaraStudio-Setup.exe`. After Setup finishes, run `karastudio-cli --version` to confirm the installed version.
+
 ## Desktop profile commands
 
 These commands use the desktop profile unless you specify `--profile <folder>` or set `KARASTUDIO_PROFILE`. See [provider credentials](#provider-credentials) for the locations used by cloud commands. Live microphone recording and interactive playback take place in the editor. Import an existing recording with `stems add`, or use a video export to review a project outside the editor.

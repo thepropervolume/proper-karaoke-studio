@@ -5,13 +5,18 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { createDesktopUpdater } from '@thepropervolume/karaoke-core/desktop-updates';
-import { bundledStudioRuntime, isStudioExecutable } from './desktop-runtime.mjs';
+import { bundledStudioRuntime, isStudioExecutable, updateDownloadExample } from './desktop-runtime.mjs';
 
 const exec = promisify(execFile);
 const windowsProcessNames = "'The Proper Volume Karaoke Studio','KaraStudio'";
-const desktopBusy = 'KaraStudio or another bundled command is running. Save your work, let any jobs finish, then quit KaraStudio and try again.';
+// Windows PowerShell exits 1 for Get-Process -Name if even one alias is absent,
+// including with SilentlyContinue. Filter a successful enumeration instead.
+const windowsDesktopProcesses = 'Get-Process -ErrorAction Stop | Where-Object { $_.ProcessName -in $desktopNames }';
+const windowsProcessProbe = `$desktopNames = @(${windowsProcessNames})
+${windowsDesktopProcesses} | ForEach-Object { $_.Id }`;
+const desktopBusy = 'The editor or another bundled command is running. Save your work, let any jobs finish, then quit KaraStudio and try again.';
 const standalone = 'Run the CLI bundled with your installed copy of KaraStudio. For a separately installed CLI, use its package manager.';
-const manual = 'Run karastudio-cli update download to get a verified package for a manual upgrade.';
+const manual = platform => 'To download a verified package, run karastudio-cli ' + updateDownloadExample(platform);
 
 function systemEnvironment() {
   return Object.fromEntries(Object.entries(process.env).filter(([name]) =>
@@ -56,18 +61,19 @@ export function studioProcessIds(stdout, platform) {
   return ids;
 }
 
-async function requireClosed(platform, signal) {
+export async function requireClosed(platform, signal, run = exec) {
   let rows;
   try {
     const options = { signal, env: systemEnvironment(), windowsHide: true, timeout: 8000, maxBuffer: 4_000_000 };
     const result = platform === 'win32'
-      ? await exec(systemPowerShell(), ['-NoProfile', '-NonInteractive', '-Command',
-        'Get-Process -Name ' + windowsProcessNames + ' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }'], options)
-      : await exec('/bin/ps', ['-A', '-o', 'pid=', '-o', 'comm='], options);
+      ? await run(systemPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', windowsProcessProbe], options)
+      : await run('/bin/ps', ['-A', '-o', 'pid=', '-o', 'comm='], options);
     rows = studioProcessIds(result.stdout, platform);
+    // The installed Windows CLI is hosted by the same executable as the editor.
+    if (platform === 'win32' && !rows.includes(process.pid)) throw new Error('Missing CLI process.');
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
-    throw commandError('Could not confirm that KaraStudio is closed. ' + manual, 75);
+    throw commandError('Could not confirm that KaraStudio is closed. ' + manual(platform), 75);
   }
   if (rows.some(pid => pid !== process.pid)) throw commandError(desktopBusy, 75);
 }
@@ -89,7 +95,7 @@ try {
   if ($launcher -and $launcher.ProcessName -in $launcherNames -and !$launcher.WaitForExit(30000)) {
     throw 'Close the KaraStudio command launcher and try again.'
   }
-  if (Get-Process -Name $desktopNames -ErrorAction SilentlyContinue) {
+  if (${windowsDesktopProcesses}) {
     throw 'KaraStudio is running. Save your work, quit, and try again.'
   }
   if ((Get-FileHash -LiteralPath $ticket.file -Algorithm SHA256).Hash -ne $ticket.sha256) {
@@ -98,7 +104,7 @@ try {
   Start-Process -FilePath $ticket.file
 } catch {
   Add-Type -AssemblyName System.Windows.Forms
-  [void][System.Windows.Forms.MessageBox]::Show('KaraStudio Setup could not start. Quit KaraStudio and retry. You can also use update download and open the verified installer.', 'KaraStudio update')
+  [void][System.Windows.Forms.MessageBox]::Show('KaraStudio Setup could not start. Quit KaraStudio and retry. ${manual('win32')}', 'KaraStudio update')
 }
 `;
   return Buffer.from(script, 'utf16le').toString('base64');
@@ -150,9 +156,9 @@ export async function installStudioUpdate({ positional }, {
   signal?.throwIfAborted();
   const desktop = await resolveDesktop();
   if (!desktop) throw commandError(standalone, 69);
-  if (!desktop.installable) throw commandError('This copy uses manual upgrades. ' + manual, 69);
+  if (!desktop.installable) throw commandError('This copy uses manual upgrades. ' + manual(platform), 69);
   if (desktop.kind === 'deb' && start === launch && !await lstat('/usr/bin/apt-get').then(() => true, () => false)) {
-    throw commandError('The Debian package manager is unavailable. ' + manual, 69);
+    throw commandError('The Debian package manager is unavailable. ' + manual(platform), 69);
   }
   await ensureClosed(platform, signal);
   const updater = createDesktopUpdater({
@@ -169,7 +175,7 @@ export async function installStudioUpdate({ positional }, {
   try { status = await applyVerifiedRelease(desktop, updater, candidate, { platform, signal, ensureClosed, start }); }
   catch (error) {
     if (error?.exitCode || signal?.aborted) throw error;
-    throw commandError('KaraStudio could not finish the update. Try again or download a verified package with karastudio-cli update download.');
+    throw commandError('KaraStudio could not finish the update. ' + manual(platform));
   }
   const message = status === 'installed' ? 'KaraStudio was updated. Run karastudio-cli --version in a new invocation.'
     : desktop.kind === 'dmg' ? 'The verified disk image was opened. Drag KaraStudio to Applications and approve the replacement.'
