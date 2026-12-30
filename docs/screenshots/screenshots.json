@@ -1,52 +1,85 @@
 {
   "schemaVersion": 1,
   "product": "studio",
-  "version": "0.27.2",
-  "sourceCommit": "960e9c82920043cb7160f57d0c299dfdb02806da",
+  "version": "1.1.0",
+  "sourceCommit": "f2cb719205e30bc25ef680ed74da63f2528c7012",
   "screenshots": [
     {
       "file": "screenshot-studio-editor.png",
-      "alt": "KaraStudio’s Appearance workspace with a pinned brand palette and per-singer fill and opacity controls",
+      "alt": "A duet in Appearance with blue and pink singer markers beside upcoming lyrics and separate sung and upcoming fills",
       "platform": "windows-x64",
       "theme": "night",
       "width": 1440,
       "height": 900,
-      "bytes": 466017,
-      "sha256": "2d260326dde236e1f4e6191e94c9267b9655d45f6b3b09b0dedf23306e9d59dd",
-      "caption": "Style separate singers with one shared appearance preset"
+      "bytes": 461116,
+      "sha256": "6aec3470f89ef26071cb994ed00cb553ab394da1b4dc7df2e980d5ab20448dad",
+      "caption": "See the next singer’s color before their first word"
+    },
+    {
+      "file": "screenshot-studio-title.png",
+      "alt": "Title screen preview with the song title, artist and an optional line showing 114 BPM and F minor",
+      "platform": "windows-x64",
+      "theme": "night",
+      "width": 1440,
+      "height": 900,
+      "bytes": 393054,
+      "sha256": "554996239518076f86ab8fcc8cbacd7dc5bdff4ab9ed14fa32e196a532a0b4aa",
+      "caption": "Add tempo and key to the title screen"
+    },
+    {
+      "file": "screenshot-studio-search.png",
+      "alt": "Find and Replace in the Cue Sheet with the playhead on a matching timed word",
+      "platform": "windows-x64",
+      "theme": "day",
+      "width": 1440,
+      "height": 900,
+      "bytes": 434898,
+      "sha256": "28dd3283f8bafb2d756b997749bf035fb10e5bea199b0af9a7d5529541b84426",
+      "caption": "Jump to a matching word and replace text without starting over"
+    },
+    {
+      "file": "screenshot-studio-export.png",
+      "alt": "Export workspace with Karaoke Video, CD+G Graphics and TPV Kit checked in order",
+      "platform": "windows-x64",
+      "theme": "night",
+      "width": 1440,
+      "height": 900,
+      "bytes": 451619,
+      "sha256": "83e0fab3258315854bbc1c4740d5f12f77232464b412927f8b2e9fa42c8c6781",
+      "caption": "Queue multiple formats in one export"
     },
     {
       "file": "screenshot-studio-timing.png",
-      "alt": "Cue sheet with Timing Review fixed at the bottom and audio track controls beside the waveform",
+      "alt": "Timing Review, syllable timing and the audio track mixer beside two waveform lanes",
       "platform": "windows-x64",
-      "theme": "night",
+      "theme": "day",
       "width": 1440,
       "height": 900,
-      "bytes": 490784,
-      "sha256": "c87c471c36f0f71e81094a87ff86c7eeca9986f425ef53e391f65976becaa368",
-      "caption": "Review flagged cues and adjust stems beside the waveform"
-    },
-    {
-      "file": "screenshot-studio-preferences.png",
-      "alt": "Keyboard Shortcuts settings in KaraStudio on Windows",
-      "platform": "windows-x64",
-      "theme": "night",
-      "width": 1440,
-      "height": 900,
-      "bytes": 175751,
-      "sha256": "242af8cfef6e0dd00f83e49ed987bfe1440e6dd3bd818a3866c41bfcf822a87f",
-      "caption": "Customize editing shortcuts"
+      "bytes": 437031,
+      "sha256": "c19100a46e18bcb6d91e2ff8aa6ac11482a53fec9cd2eee77a313fce98e54598",
+      "caption": "Review timing and fine-tune syllables on the waveform"
     },
     {
       "file": "screenshot-studio-assignment.png",
-      "alt": "Singer assignment dialog with a selected range of synthetic lyric cues",
+      "alt": "Assign Singer to Cues dialog showing a selected lyric and two singer names",
       "platform": "windows-x64",
       "theme": "night",
       "width": 1440,
       "height": 900,
-      "bytes": 213397,
-      "sha256": "ed2d6b0c563ad11663aa06b82ee2c116d3fcb61eee982387516afafa876735f7",
-      "caption": "Assign a singer to several cues at once"
+      "bytes": 194803,
+      "sha256": "9eab9985c6883bd7ca2bfdb7c3d2aae900e1831cbcf8e526c45fbc0708c29bfb",
+      "caption": "Assign lyric lines to singers"
+    },
+    {
+      "file": "screenshot-studio-preferences.png",
+      "alt": "Keyboard shortcuts in Preferences with Find and Replace Lyrics and Save Project",
+      "platform": "windows-x64",
+      "theme": "night",
+      "width": 1440,
+      "height": 900,
+      "bytes": 172630,
+      "sha256": "7d604a555a2fdb633008f54cba84afc081c6b034bbb9a01092344128e73ac2a5",
+      "caption": "Customize editing and playback shortcuts"
     }
   ]
 }
