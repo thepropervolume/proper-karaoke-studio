@@ -11,6 +11,7 @@ const frameAt = seconds => Math.ceil(seconds * 30 - 1e-7);
 
 async function readVideoPresentation(input, duration, openAsset, probe) {
   const presentation = normalizeVideoPresentation(input.videoPresentation);
+  if (presentation.openingAudio.path) presentation.openingAudio.path = await openAsset('openingAudio', presentation.openingAudio.path);
   if (presentation.logo.path) presentation.logo.path = await openAsset('logo', presentation.logo.path);
   if (presentation.titleCard.enabled && presentation.titleCard.backgroundSource === 'custom' && presentation.titleCard.backgroundPath) {
     presentation.titleCard.backgroundPath = await openAsset('titleBackground', presentation.titleCard.backgroundPath);
@@ -24,7 +25,7 @@ async function readVideoPresentation(input, duration, openAsset, probe) {
     animation.hasAudio = result.hasAudio;
   }
   const lines = Array.isArray(input.lyrics) ? input.lyrics : [];
-  return { presentation, timeline: videoTimeline(lines, duration, presentation, input.lyricStyle) };
+  return { presentation, timeline: videoTimeline(lines, duration, presentation, input.lyricStyle, input.bpm) };
 }
 
 function motionX(transition) {
@@ -119,6 +120,18 @@ function appendVideoPresentation({ args, filters, presentation, timeline, titleF
       filters.push(`[${video}][${kind}Layer]overlay=x=${motionX(entrance)}:y=0:eof_action=pass:repeatlast=0:${active}[${next}]`);
       video = next;
     }
+  }
+  const track = presentation.openingAudio;
+  const audioLimit = track.overlapSong ? timeline.duration : timeline.audioStart;
+  if (track.path && audioLimit > 0) {
+    args.push('-vn', '-i', track.path);
+    filters.push('[' + nextInput++ + ':a:0]asetpts=PTS-STARTPTS,atrim=duration=' + decimal(audioLimit) + '[openingTrack]');
+    audio.push('openingTrack');
+  }
+  if (timeline.clicks) {
+    args.push('-i', 'count-in.wav');
+    filters.push('[' + nextInput++ + ':a:0]adelay=' + Math.round(timeline.clicks.start * 1000) + ':all=1[countIn]');
+    audio.push('countIn');
   }
   const logo = presentation.logo;
   const logoIntervals = videoLogoIntervals(scenes, logo);

@@ -115,7 +115,7 @@ test('MP4 samples show translucent singer marks only at the start of visible row
   const [activeRed, activeGreen, activeBlue] = sample(0, '1.85');
   const [duplicateRed, duplicateGreen, duplicateBlue] = sample(1, '1.85');
   const [secondRed, , secondBlue] = sample(2, '1.85');
-  assert.ok(waitingRed > 90 && waitingRed < 180 && waitingGreen > 45, `upcoming amber ${sample(0, '1.20')}`);
+  assert.ok(waitingRed > 90 && waitingRed < 180 && waitingGreen < 50, `sung red before onset ${sample(0, '1.20')}`);
   assert.ok(activeRed > 90 && activeRed < 180 && activeGreen < 50 && activeBlue < 50, `active red ${sample(0, '1.85')}`);
   assert.ok([duplicateRed, duplicateGreen, duplicateBlue].every(channel => channel > 8 && channel < 25), `no marker on the second row ${sample(1, '1.85')}`);
   assert.ok(secondBlue > 85 && secondBlue < 175 && secondRed < 40, `second singer blue ${sample(2, '1.85')}`);

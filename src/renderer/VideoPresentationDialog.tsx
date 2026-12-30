@@ -9,7 +9,7 @@ import type { AppearanceSectionId } from './appearance-sections';
 
 const nameOf = (file: string | null) => file?.split(/[\\/]/).at(-1);
 type Animation = 'openingAnimation' | 'closingAnimation';
-export type PresentationAsset = 'logo' | 'titleBackground' | Animation;
+export type PresentationAsset = 'logo' | 'titleBackground' | 'openingAudio' | Animation;
 const labelOf = (value: string) => value.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
 
 function NumberField({ name, value, min, max, step = 1, change, hint }: {
@@ -64,7 +64,8 @@ export function VideoPresentationFields({ value, change, pick, songTitle, artist
       .catch(cause => { if (active) setError(preferenceError(cause)); });
     return () => { active = false; };
   }, []);
-  const { titleCard, logo } = value;
+  const { titleCard, logo, openingAudio } = value;
+  const audio = (update: Partial<typeof openingAudio>) => change({ ...value, openingAudio: { ...openingAudio, ...update } });
   const customFonts = [...new Map([...fonts, ...(titleCard.footerCustomFont ? [titleCard.footerCustomFont] : [])]
     .map(font => [font.path, font])).values()];
   const footerFont = titleCard.footerCustomFont?.path ?? titleCard.footerFont;
@@ -95,6 +96,10 @@ export function VideoPresentationFields({ value, change, pick, songTitle, artist
     {missing && <p className="error" role="status">A presentation file is missing. Restore it or select a replacement.</p>}
       <AppearanceDisclosure {...disclosure} value="title">
         <label className="row"><input type="checkbox" checked={titleCard.enabled} onChange={event => title({ enabled: event.target.checked })} /> Show Title Screens</label>
+        <label className="row" data-tip="Set tempo and key in Song details under Audio Stems or Export.">
+          <input type="checkbox" checked={titleCard.showTempoKey} onChange={event => title({ showTempoKey: event.target.checked })} />
+          Show tempo and key
+        </label>
         <div className="presentation-fields">
           <label className="field-label">Placement<select value={titleCard.placement} onChange={event => title({ placement: event.target.value as typeof titleCard.placement })}>
             <option value="both">Opening and Closing</option><option value="opening">Opening Only</option><option value="closing">Closing Only</option>
@@ -179,6 +184,23 @@ export function VideoPresentationFields({ value, change, pick, songTitle, artist
       </div>
       <label className="row"><input type="checkbox" checked={logo.showOnAnimations}
         onChange={event => logoStyle({ showOnAnimations: event.target.checked })} /> Show on Opening and Closing Animations</label>
+      </AppearanceDisclosure>
+      <AppearanceDisclosure {...disclosure} value="openingAudio">
+        <p className="muted">Opening audio starts on the first video frame. It plays once in the MP4 only.</p>
+        <div className="toolbar">
+          <button type="button" disabled={picking} onClick={() => void choose('openingAudio')}>
+            {openingAudio.path ? 'Change Audio…' : 'Choose Opening Audio…'}
+          </button>
+          {openingAudio.path && <>
+            <span className="muted" title={openingAudio.path}>{nameOf(openingAudio.path)}</span>
+            <button type="button" disabled={picking} onClick={() => audio({ path: null })}>Remove</button>
+          </>}
+        </div>
+        {openingAudio.path && <label className="row"><input type="checkbox" checked={openingAudio.overlapSong}
+          onChange={event => audio({ overlapSong: event.target.checked })} /> Let opening audio overlap the song</label>}
+        <label className="row"><input type="checkbox" checked={openingAudio.fourClicks}
+          onChange={event => audio({ fourClicks: event.target.checked })} /> Four clicks before the first lyric</label>
+        <p className="muted">MP4 and MP3+G use the song tempo or 120 BPM if unset. Short intros get extra time for the four beats.</p>
       </AppearanceDisclosure>
       {(['openingAnimation', 'closingAnimation'] as const).map(key => {
         const clip = value[key];

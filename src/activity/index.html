@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>KaraStudio · Activity Log</title>
+  <script type="module" src="./index.ts"></script>
+</head>
+<body>
+  <header>
+    <div><small>KARASTUDIO</small><h1>Activity Log</h1></div>
+    <button id="copy">Copy visible entries</button>
+  </header>
+  <section aria-label="Filter activity">
+    <input id="search" type="search" aria-label="Filter log" placeholder="Filter activity…" autofocus>
+    <select id="source" aria-label="Source"><option value="">All sources</option><option>Desktop</option><option>CLI</option></select>
+    <select id="level" aria-label="Status"><option value="">All events</option><option value="success">Completed</option><option value="error">Errors</option><option value="info">Information</option></select>
+  </section>
+  <main><table><thead><tr><th>Time</th><th>Source</th><th>Activity</th><th>Status</th></tr></thead><tbody></tbody></table><p hidden>No matching entries</p></main>
+  <footer><span id="count" role="status"></span><span>Newest first · Last 500 events</span></footer>
+</body>
+</html>

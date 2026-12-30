@@ -1,7 +1,7 @@
 import type { LyricLine, StudioProject, StudioRole } from '../domain/project';
-import type { VideoPresentation } from '../domain/video-presentation';
+import type { ExportFormat, ExportProgress } from '../domain/export-formats';
 import type { VideoExportOptions } from '../domain/video-export-options';
-import type { CustomLyricFont, LyricStyle } from '../domain/lyric-style';
+import type { CustomLyricFont } from '../domain/lyric-style';
 import type { AppearanceImportReview, AppearanceKind, AppearanceLibrary, AppearancePreset, AppearanceStyles, AppearanceTransferSelection } from '../domain/appearance-presets';
 import type { LyricFormatOptions } from '../domain/lyric-format';
 import type { StudioModelLibrary } from '../domain/model-library';
@@ -9,14 +9,13 @@ import type { StudioShortcuts } from '../domain/studio-shortcuts';
 import type { StudioUpdateMode } from '../domain/desktop-update-preference';
 import type { AlignmentEngine, LocalAlignmentEngine } from '../domain/alignment-engines';
 import type { LyricSyncRepair } from '../domain/lyric-sync-scope';
-import type { StudioSinger } from '../domain/singers';
 declare global {
   type SeparatorAdapter = 'audio-separator' | 'demucs' | 'dango' | 'mvsep' | 'gaudio';
   type PreferenceScope = 'session' | 'default';
   type StudioSettings = {
     ffmpegPath: string; separatorAdapter: SeparatorAdapter; separatorExecutable: string; separatorModel: string;
     lyricAlignerExecutable: string; alignmentEngine: AlignmentEngine; alignmentLanguage: string; lyricFormat: LyricFormatOptions; syllableMarker: string;
-    uvrModelsPath: string; ensembleModels: string[]; backingModel: string; updateMode: StudioUpdateMode;
+    uvrModelsPath: string; ensembleModels: string[]; backingModel: string; notifications: 'off' | 'errors' | 'all'; updateMode: StudioUpdateMode;
   };
   type SeparatorModel = { id: string; label: string; group: string };
   type SeparatorCatalog = { models: SeparatorModel[]; source: 'installed' | 'fallback' | 'provider' };
@@ -32,20 +31,18 @@ declare global {
   type StudioIntegration = { id: string; name: string; website: string | null; kind: StudioIntegrationKind; configured: boolean;
     storageAvailable: boolean; credentialSource: StudioCredentialSource | null; connected: boolean;
     credentialFile: { path: string; format: string } | null; credentialVariables: string[] };
-  type ExportStem = { path: string; name: string; role: string; voice: string; volume: number };
-  type ExportSong = { title: string; artist: string };
   type OpenedStudioProject = { file: string; project: StudioProject; revision: string };
   type StudioSongImport = { file: string; suggestedDetails: boolean };
   type StudioProjectOrigin = { file: string; revision: string };
   type StudioRecoveryDraft = { project: StudioProject; origin: StudioProjectOrigin | null; lyricsDraft: string | null };
   type StudioRecoveryEntry = { id: string; savedAt: number; title: string; artist: string; sourceFile: string | null };
-  type StudioMenuAction = 'open' | 'open-recent' | 'open-external' | 'save' | 'save-as' | 'import-url' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style'
+  type StudioMenuAction = 'open' | 'open-recent' | 'open-external' | 'save' | 'save-as' | 'import-url' | 'find-lyrics' | 'preferences' | 'keybindings' | 'check-for-updates' | 'appearance' | 'lyrics-style'
     | 'undo-project' | 'redo-project'
     | 'theme-day' | 'theme-night' | 'accent-blue' | 'accent-pink' | 'accent-purple'
     | 'export-mp4' | 'export-kit' | 'export-cdg' | 'export-cdg-original' | 'export-lrc' | 'export-srt' | 'export-json';
   type StudioMenuState = {
     editing: boolean; help: boolean; projectSwitch: boolean; stems: boolean; lyrics: boolean; cdg: boolean;
-    save: boolean; undo: boolean; redo: boolean;
+    canQuit: boolean; save: boolean; undo: boolean; redo: boolean;
     theme: 'day' | 'night'; accent: 'blue' | 'pink' | 'purple';
   };
   type StudioUpdateStatus = {
@@ -104,7 +101,7 @@ declare global {
     registerBackground(filePath: string): Promise<{ url: string; motion: boolean }>;
     registerPresentationMedia(file: string, kind: 'logo' | 'animation'): Promise<string>;
     registerTitleBackdrop(file: string): Promise<{ url: string; motion: boolean }>;
-    choosePresentationMedia(kind: 'logo' | 'animation' | 'titleBackground'): Promise<string | null>;
+    choosePresentationMedia(kind: 'openingAudio' | 'logo' | 'animation' | 'titleBackground'): Promise<string | null>;
     listLyricFonts(): Promise<CustomLyricFont[]>;
     listAppearancePresets<K extends AppearanceKind>(kind: K): Promise<AppearanceLibrary<K>>;
     saveAppearanceDefault<K extends AppearanceKind>(input: { kind: K; style: AppearanceStyles[K] }): Promise<AppearanceLibrary<K>>;
@@ -124,7 +121,6 @@ declare global {
     addLyricFont(): Promise<CustomLyricFont | null>;
     registerLyricFont(filePath: string): Promise<CustomLyricFont & { url: string }>;
     readCdg(filePath: string): Promise<Uint8Array>;
-    exportCdg(input: ExportSong & ({ cdgPath: string } | { lyrics: readonly LyricLine[]; duration: number; ffmpegPath: string; lyricStyle?: LyricStyle; singers?: StudioSinger[]; customFontPath?: string })): Promise<string | null>;
     chooseAudioFiles(): Promise<string[]>; chooseImageFile(): Promise<string | null>;
     chooseSongImportFolder(): Promise<string | null>;
     importSongFromUrl(input: { job: string; url: string; parentDirectory: string; artist?: string; title?: string }): Promise<StudioSongImport | null>;
@@ -138,14 +134,13 @@ declare global {
     armVoiceRecording(): Promise<void>;
     disarmVoiceRecording(): Promise<void>;
     saveVoiceRecording(input: { name: string; wav: Uint8Array }): Promise<string | null>;
-    saveText(input: ExportSong & { extension: string; content: string }): Promise<string | null>;
     timingContextMenu(context: { kind: 'word' }): Promise<'edit-word' | 'delete-word' | null>;
     timingContextMenu(context: 'field' | 'field-with-split' | { kind: 'cue-line'; split: boolean; splitLine?: boolean;
       flag?: 'mark' | 'clear'; sync: boolean; selection: boolean; textEditing: boolean; mergePrevious: boolean; mergeNext: boolean }):
       Promise<'playhead' | 'split-words' | 'split-line' | 'toggle-flag' | 'sync-cue' | 'sync-selection' | 'sync-to-end' |
         'insert-before' | 'insert-after' | 'merge-previous' | 'merge-next' | 'delete-cue' | null>;
-    exportKit(input: ExportSong & { manifest: string; lyrics: Record<string, string>; stems: ExportStem[]; cdgPath?: string | null; backgroundPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation }): Promise<string | null>;
-    exportVideo(input: ExportSong & VideoExportOptions & { duration: number; ffmpegPath: string; backgroundPath?: string | null; backgroundLoop?: boolean; backgroundColor?: string; stems: ExportStem[]; cdgPath?: string | null; customFontPath?: string; videoPresentation?: VideoPresentation; lyrics?: LyricLine[]; lyricStyle?: LyricStyle; singers?: StudioSinger[] }): Promise<string | null>;
+    exportFiles(input: { project: StudioProject; projectFile?: string; formats: ExportFormat[]; videoOptions: VideoExportOptions }): Promise<Partial<Record<ExportFormat, string>> | null>;
+    onExportProgress(listener: (value: ExportProgress) => void): () => void;
     separate(input: { job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;
     onSeparationProgress(listener: (value: StudioSeparationProgress) => void): () => void;
     alignLyrics(input: { audioPath: string; language: string; lyrics: string[]; range?: { startSeconds: number; endSeconds: number }; repair?: LyricSyncRepair }):

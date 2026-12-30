@@ -1,4 +1,5 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+const { songMetadata } = require('../domain/song-metadata.ts');
 const { randomUUID } = require('node:crypto');
 const { mkdir, realpath, rmdir } = require('node:fs/promises');
 const path = require('node:path');
@@ -47,7 +48,7 @@ async function importSong(input, { download = downloadSongRecording, probe = pro
     const project = path.join(directory, 'song' + projectSuffix);
     // After the WAV has committed, finish saving its editable project even if Cancel was clicked late.
     onProgress?.('Saving project…');
-    await saveProject(project, { schema: projectSchema, version: 1, title, artist, durationSeconds, lyricStyle, videoPresentation,
+    await saveProject(project, { schema: projectSchema, version: 1, title, artist, ...songMetadata(input), durationSeconds, lyricStyle, videoPresentation,
       backgroundPath, backgroundLoop, brandPalette,
       stems: [originalSongStem(recording.audio, durationSeconds)], lyrics: [] }, { createOnly: true });
     return { directory, project, audio: recording.audio, title, artist, durationSeconds, suggestedDetails };

@@ -282,6 +282,14 @@ export function PreferencesDialog({ settings, section, setSection, updates, shor
             </PreferenceField>)}
           </div>
         </div>
+        <PreferenceField label="Desktop notifications" hint="Get a notification when an export finishes or fails."
+          reset={() => edit('notifications', saved.notifications)}>
+          {id => <select id={id} value={draft.notifications} onChange={event => edit('notifications', event.target.value as StudioSettings['notifications'])}>
+            <option value="all">Export results and errors</option>
+            <option value="errors">Errors only</option>
+            <option value="off">Off</option>
+          </select>}
+        </PreferenceField>
         <details className="settings-group preferences-details">
           <summary>Advanced Tool Locations</summary>
           <PreferenceField label="FFmpeg Path" hint="Used for video export and animated GIF previews." reset={() => edit('ffmpegPath', saved.ffmpegPath)}>

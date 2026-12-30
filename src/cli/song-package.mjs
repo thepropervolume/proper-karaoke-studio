@@ -1,4 +1,5 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+import { songMetadata } from '../domain/song-metadata.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { toLrc } from '../domain/lyrics-formats.ts';
@@ -6,6 +7,7 @@ import { normalizeVideoPresentation } from '../domain/video-presentation.ts';
 import { offsetExportLyrics } from '../domain/video-export-options.ts';
 import operations from '../main/studio-operations.cjs';
 import { renderProjectVideo } from './song-create.mjs';
+import { exportProgress } from './export-progress.mjs';
 import { exportSongThumbnail } from './song-thumbnail.mjs';
 
 export function requirePackageTitle(project) {
@@ -31,23 +33,24 @@ export async function exportSongPackage({ project, directory, ffmpegPath, videoO
   const manifestFile = path.join(directory, 'review.json');
   try {
     progress?.('Rendering karaoke video…');
-    await renderProjectVideo(project, videoOptions, ffmpegPath, outputs.video, false);
+    await renderProjectVideo(project, videoOptions, ffmpegPath, outputs.video, false, progress);
     progress?.('Packaging CD+G and MP3…');
-    await operations.exportCdgPackage({ duration: project.durationSeconds, title: project.title, artist: project.artist,
+    await operations.exportCdgPackage({ ...songMetadata(project), videoPresentation: project.videoPresentation, duration: project.durationSeconds, title: project.title, artist: project.artist,
       lyrics, lyricStyle: project.lyricStyle, singers: project.singers, stems: project.stems, ffmpegPath,
       baseName: [project.artist, project.title].filter(Boolean).join(' - '),
       customFontPath: project.lyricStyle?.font === 'custom' ? project.lyricStyle.customFont?.path : undefined,
-    }, outputs.cdgPackage, false);
-    await operations.writeOutput(outputs.lyrics, false, target => writeFile(target, toLrc(project.title, project.artist, lyrics), 'utf8'));
+    }, outputs.cdgPackage, false, exportProgress(progress));
+    await operations.writeOutput(outputs.lyrics, false, target => writeFile(target, toLrc(project.title, project.artist, lyrics, project), 'utf8'));
     progress?.('Saving the title card thumbnail…');
     const thumbnail = await exportSongThumbnail(project, outputs.video, outputs.thumbnail, videoOptions, ffmpegPath);
     const flaggedIds = new Set(project.flaggedCueIds ?? []);
     const reviewCues = project.lyrics.flatMap((line, index) => flaggedIds.has(line.id)
       ? [{ number: index + 1, id: line.id, text: line.text, startSeconds: line.startSeconds }] : []);
-    const review = { status: 'needs-review', title: project.title, artist: project.artist, outputs: files, reviewCues,
+    const cdgDelay = operations.cdgCountIn({ ...project, lyrics, duration: project.durationSeconds })?.delay ?? 0;
+    const review = { ...songMetadata(project), status: 'needs-review', title: project.title, artist: project.artist, outputs: files, reviewCues,
       ...(acquisition ? { lyricSource: { mode: acquisition.mode, provider: acquisition.provider, warnings: acquisition.warnings } } : {}),
       timing: { lyricOffsetMs: videoOptions.lyricOffsetMs, videoAudioStartsAtSeconds: thumbnail.videoAudioStartsAtSeconds,
-        companionClock: 'song', thumbnailTimeSeconds: thumbnail.timeSeconds },
+        companionClock: 'song', ...(cdgDelay && { cdgAudioStartsAtSeconds: cdgDelay }), thumbnailTimeSeconds: thumbnail.timeSeconds },
       backingStemsInMix: project.stems.filter(stem => stem.role === 'backing' && stem.volume > 0).length,
       wordTimedCues: lyrics.filter(line => line.words.length).length };
     // The manifest only appears after every deliverable is present and still asks for human review.

@@ -38,7 +38,8 @@ test('the first cue gets the full approach with only the required audio delay', 
       const plan = videoTimeline(cues, 10, presentation);
       const openingEnd = plan.openingTitle?.end ?? 0;
       assert.equal(plan.audioStart, Math.max(0, openingEnd + 1.5 - onset));
-      assert.equal(plan.lyricStart, plan.audioStart + onset - 1.5);
+      assert.equal(plan.lyricStart, Math.max(openingEnd, plan.audioStart + Math.min(onset - 1.5, Math.max(0, onset - 3.5))));
+      assert.equal(plan.firstVocal, plan.audioStart + onset);
       assert.equal(cues[0].startSeconds, onset);
     }
   }

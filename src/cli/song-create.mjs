@@ -1,4 +1,6 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+import { songMetadata } from '../domain/song-metadata.ts';
+import { exportProgress } from './export-progress.mjs';
 import { mkdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { projectSuffix } from '../domain/project-filename.mjs';
@@ -11,14 +13,14 @@ import mediaNames from '../main/media-filename.cjs';
 import { addProjectStems } from './project-commands.mjs';
 import { acquireSongLyrics } from './song-lyrics.mjs';
 
-export async function renderProjectVideo(project, videoOptions, ffmpegPath, destination, overwrite) {
+export async function renderProjectVideo(project, videoOptions, ffmpegPath, destination, overwrite, progress) {
   return operations.exportVideo({
-    ...videoOptions,
+    ...videoOptions, ...songMetadata(project),
     title: project.title, artist: project.artist, duration: project.durationSeconds, stems: project.stems,
     backgroundPath: project.backgroundPath, backgroundLoop: project.backgroundLoop, backgroundColor: project.lyricStyle?.backgroundColor,
     cdgPath: project.lyrics.length ? null : project.importedCdg,
     ffmpegPath, lyrics: project.lyrics, lyricStyle: project.lyricStyle, singers: project.singers, videoPresentation: project.videoPresentation,
-  }, destination, overwrite);
+  }, destination, overwrite, exportProgress(progress));
 }
 
 function validateLyrics({ lines }, timing) {
@@ -55,7 +57,7 @@ export async function createSong(request, { acquire, separate, align, styleProje
     lyricInput = await getLyrics({ lyricFile, timing });
     validateLyrics(lyricInput, timing);
   }
-  const project = await styleProject({ schema: projectSchema, version: 1, durationSeconds: 0, title, artist,
+  const project = await styleProject({ schema: projectSchema, version: 1, durationSeconds: 0, title, artist, ...songMetadata(lyricInput), ...songMetadata(request),
     lyrics: [], stems: [], backgroundPath: request.backgroundPath, backgroundLoop: request.backgroundLoop });
   const input = audio && await operations.localFile(audio, operations.AUDIO_EXTENSIONS);
   const supplied = inputStems && await verifiedInputStems(inputStems, input);
@@ -140,7 +142,7 @@ export async function createSong(request, { acquire, separate, align, styleProje
     } else {
       next = 'retry with export video';
       progress?.('Rendering karaoke video…');
-      await render(project, videoOptions, ffmpegPath, output, false);
+      await render(project, videoOptions, ffmpegPath, output, false, progress);
       delivery = { video: output };
     }
     return { project: projectPath, ...delivery, audio: source, stemsDirectory: result.outputDirectory, stems: project.stems,

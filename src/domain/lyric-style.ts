@@ -110,6 +110,9 @@ export const lyricFrames = { video: { width: 1920, height: 1080 }, cdg: { width:
 export type LyricBar = { start: number; end: number; x: number; y: number; width: number; height: number; border: number; style: LyricBarStyle };
 const lyricLeadInSeconds = 1.25;
 const firstLeadInSeconds = 1.5;
+// Let the singer read the incoming phrase before the moving cue approaches.
+// This is a look-ahead only. It must never introduce more silence.
+const lyricReadAheadSeconds = 3.5;
 
 // Bundled Liberation Bold ASCII advances rounded up to tenths of an em.
 const cdgAsciiWidths = {
@@ -265,14 +268,14 @@ export function layoutLyrics(lines: readonly LyricLine[], duration: number, inpu
     const firstPhrase = !cdg && group === phrases[0];
     const firstOnset = group[0].words[0].startSeconds;
     // The output clock makes room for negative lyric time when the recording starts on a vocal.
-    const normalStart = Math.max(lastPhraseEnd, group[0].start - lyricLeadInSeconds);
+    const normalStart = Math.max(lastVisibleEnd, lastPhraseEnd, group[0].start - (cdg ? lyricLeadInSeconds : lyricReadAheadSeconds));
     const phraseStart = firstPhrase ? Math.min(normalStart, firstOnset - firstLeadInSeconds) : normalStart;
     const { count: slotCount, slots, swapAt } = lyricRowPlan(group, rows, multiple);
     const rowHeight = Math.min(Math.round(fontHeight * style.leading / 100), Math.floor((cdg ? height - 36 : height * .90) / slotCount));
     const slotEnds: number[] = [];
     const countdownStart = Math.max(lastPhraseEnd, lastVisibleEnd);
-    if (!cdg && style.countdownBar.enabled && group[0].start - lastPhraseEnd >= style.countdownBar.minimumBreak && phraseStart > countdownStart) {
-      bars.push(timedBar(style.countdownBar, width, height, countdownStart, phraseStart));
+    if (!cdg && style.countdownBar.enabled && firstOnset - lastPhraseEnd >= style.countdownBar.minimumBreak && firstOnset > countdownStart) {
+      bars.push(timedBar(style.countdownBar, width, height, countdownStart, firstOnset));
     }
     // Keep each on-screen line in its row. A completed row is reused for the
     // next unsung cue, including when the current lyric wraps to the top.

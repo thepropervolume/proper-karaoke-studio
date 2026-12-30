@@ -49,18 +49,18 @@ test('preset cue and bar settings reach the singer preview and MP4 output clock'
   assert.deepEqual(preview.pages.map(({ lines: [line] }) => line.leadInCue &&
     [line.leadInCue.startSeconds, line.leadInCue.endSeconds]), [[-1, .5], undefined, [5.75, 7]]);
   assert.deepEqual(preview.bars.map(({ start, end, style }) => [start, end, style.fillColor, style.y]),
-    [[0, duration, '#00ff00', 94], [2.98, 5.75, '#00ffff', 72]]);
+    [[0, duration, '#00ff00', 94], [2.98, 7, '#00ffff', 72]]);
   assert.deepEqual(applied.leadInCue, lyricStyle.leadInCue);
 
   const timeline = videoTimeline(lyrics, duration, videoPresentation, applied);
-  assert.equal(timeline.audioStart, 5);
+  assert.equal(timeline.audioStart, 2);
   const ass = toAss('Sample', '', duration, lyrics, 'video', applied, {
     offset: timeline.audioStart, openingCountdown: videoCountdownBar(timeline, applied),
   });
   const windows = (tag: string) => [...new Set(ass.split('\n').filter(row => row.includes(tag))
     .map(row => row.split(',').slice(1, 3).join('–')))];
-  assert.deepEqual(windows('\\move('), ['0:00:04.00–0:00:05.50', '0:00:10.75–0:00:12.00']);
-  assert.deepEqual(windows('\\clip('), ['0:00:05.00–0:00:14.50', '0:00:07.98–0:00:10.75', '0:00:01.00–0:00:04.00']);
+  assert.deepEqual(windows('\\move('), ['0:00:01.00–0:00:02.50', '0:00:07.75–0:00:09.00']);
+  assert.deepEqual(windows('\\clip('), ['0:00:02.00–0:00:11.50', '0:00:04.98–0:00:09.00']);
 
   const cdgAss = toAss('Sample', '', duration, lyrics, 'cdg', applied);
   assert.doesNotMatch(cdgAss, /\\move\(|\\clip\(/);
@@ -85,19 +85,21 @@ test('the restored progress, countdown, and lead-in effects appear in the export
   const frame = (time: string, crop: string) => ffmpeg(['-ss', time, '-i', output, '-frames:v', '1', '-vf', `crop=${crop}`,
     '-c:v', 'rawvideo', '-threads', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
   const pixel = (time: string, x: number, y: number) => frame(time, `2:2:${x}:${y}`).subarray(0, 3);
-  const [greenRed, green, greenBlue] = pixel('9.6', 260, 676);
-  const [blueRed, blueGreen, blue] = pixel('9.6', 980, 676);
+  const [greenRed, green, greenBlue] = pixel('6.6', 260, 676);
+  const [blueRed, blueGreen, blue] = pixel('6.6', 980, 676);
   assert.ok(green > 180 && greenRed < 60 && greenBlue < 60, 'the progress bar fills from the left with the preset color');
   assert.ok(blue > 180 && blueRed < 60 && blueGreen < 60, 'the rest of the progress bar uses the preset track color');
 
-  for (const time of ['2.5', '9.6']) {
+  for (const time of ['6.6', '8.2']) {
     const [red, green, blue] = pixel(time, 490, 518);
     assert.ok(red < 60 && green > 180 && blue > 180, `preset countdown fill is visible at ${time}s`);
   }
-  assert.ok(pixel('7.4', 490, 518).every(channel => channel < 60), 'countdown is hidden between short lyric gaps');
+  assert.ok(pixel('1.8', 490, 518).every(channel => channel < 60), 'short opening skips the countdown');
+  assert.ok(pixel('9.0', 490, 518).every(channel => channel < 60), 'countdown ends on the sung onset');
+  assert.ok(pixel('4.4', 490, 518).every(channel => channel < 60), 'countdown is hidden between short lyric gaps');
 
   const hasMarker = (time: string) => frame(time, '1280:230:0:240').some((red, index, pixels) =>
     index % 3 === 0 && red > 150 && pixels[index + 1] < 70 && pixels[index + 2] > 150);
-  assert.ok(hasMarker('4.5'), 'the moving lead-in is visible before the first sung word');
-  assert.ok(hasMarker('11.2'), 'the moving lead-in is visible again after the long gap');
+  assert.ok(hasMarker('1.5'), 'the moving lead-in is visible before the first sung word');
+  assert.ok(hasMarker('8.2'), 'the moving lead-in is visible again after the long gap');
 });

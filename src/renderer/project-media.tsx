@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 type ProjectFileDescription = { id: string; label: string; path: string; fallback?: string };
 export type ProjectFileIssue = ProjectFileDescription & (
   { kind: 'audio'; stemId: string } |
-  { kind: 'cdg' | 'songBackdrop' | 'lyricFont' | 'footerFont' | 'logo' | 'titleBackground' | 'openingAnimation' | 'closingAnimation' }
+  { kind: 'cdg' | 'songBackdrop' | 'lyricFont' | 'footerFont' | 'logo' | 'titleBackground' | 'openingAnimation' | 'closingAnimation' | 'openingAudio' }
 );
 
 export function ProjectFilesDialog({ issues, busy, error, locate, close }: {

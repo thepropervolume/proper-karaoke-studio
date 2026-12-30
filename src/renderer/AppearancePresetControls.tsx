@@ -28,6 +28,7 @@ const sectionLabels: Record<AppearanceSection, string> = {
   title: 'Title screen styling, backdrop and footer',
   logo: 'Overlay logo',
   openingAnimation: 'Opening animation',
+  openingAudio: 'Opening audio and count-in',
   closingAnimation: 'Closing animation',
 };
 const fontLabels: Record<AppearanceFontSection, string> = { lyrics: 'Custom lyric font', title: 'Custom footer font' };
@@ -254,9 +255,9 @@ export function AppearancePresetControls(props: Props) {
     if (!selected) return;
     if (props.kind === 'appearance' && !('colors' in selected.style)) {
       setTransferError('');
-      const { title, backdrop, logo, openingAnimation, closingAnimation } = selected.style;
+      const { title, backdrop, logo, openingAnimation, closingAnimation, openingAudio } = selected.style;
       const linkedFiles = { title: title?.backgroundPath, backdrop: backdrop?.backgroundPath,
-        logo: logo?.path, openingAnimation: openingAnimation?.path, closingAnimation: closingAnimation?.path };
+        logo: logo?.path, openingAudio: openingAudio?.path, openingAnimation: openingAnimation?.path, closingAnimation: closingAnimation?.path };
       const linkedSections = (Object.keys(linkedFiles) as (keyof typeof linkedFiles)[]).filter(section => linkedFiles[section]);
       setTransfer({ ...getExportOptions(selected.style), name: selected.name, returnFocus,
         source: { operation: 'export', id: selected.id, linkedSections } });

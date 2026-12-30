@@ -24,6 +24,7 @@ const descriptions = {
   uvrModelsPath: 'Absolute path to an additional Ultimate Vocal Remover model folder.',
   ensembleModels: 'Up to three extra separator model IDs as a JSON array.',
   backingModel: 'Optional model ID for the backing-vocal pass.',
+  notifications: 'Desktop export notifications: all, errors or off.',
   updateMode: 'Update preference: notify, download, install, or off. Toggle switches between off and notify.',
 };
 export const settingsKeys = Object.keys(descriptions);

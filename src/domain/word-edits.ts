@@ -23,7 +23,7 @@ function completeTime(time: WordTime): time is Pick<TimedWord, 'startSeconds' | 
     && Number.isFinite(startSeconds) && Number.isFinite(endSeconds) && startSeconds >= 0 && endSeconds >= startSeconds;
 }
 
-function readTimedText(line: LyricLine) {
+export function readTimedText(line: LyricLine) {
   const texts = line.words.map(word => word.text);
   if (texts.join('') === line.text) return texts;
 
@@ -152,6 +152,28 @@ function cueAt(lines: readonly LyricLine[], at: number, source?: LyricLine) {
   const contains = (line: LyricLine) => line.startSeconds <= at && at < line.endSeconds;
   if (source && contains(source)) return source;
   return lines.find(contains);
+}
+
+/** Keep original spacing and syllable joins when moving a group or clipping part of a line. */
+export function editTimedUnits(line: LyricLine, selection: ReadonlySet<number>, operation: 'extract' | 'remove' | 'move', delta = 0) {
+  const units = readUnits(line, {});
+  if (!units || !line.words.length) return null;
+  const selected = new Set(units.filter((_, i) => selection.has(i)));
+  let next = units;
+  if (operation === 'move') {
+    const shift = (at: number) => Math.max(0, Math.round((at + delta) * 1e6) / 1e6);
+    for (const unit of selected) {
+      unit.time = { startSeconds: shift(unit.time.startSeconds!), endSeconds: shift(unit.time.endSeconds!) };
+    }
+    next = [...units].sort((a, b) => a.time.startSeconds! - b.time.startSeconds!);
+  } else next = units.filter(unit => selected.has(unit) === (operation === 'extract'));
+  if (!next.length) return null;
+  const { cue } = writeCue(line, next, {}, operation !== 'move' || next.some((unit, i) => unit !== units[i]));
+  if (operation !== 'remove') {
+    cue.startSeconds = Math.min(operation === 'extract' ? Infinity : line.startSeconds, ...cue.words.map(word => word.startSeconds));
+    cue.endSeconds = Math.max(operation === 'extract' ? 0 : line.endSeconds, ...cue.words.map(word => word.endSeconds));
+  }
+  return { cue, indexes: next.flatMap((unit, i) => selected.has(unit) ? [i] : []) };
 }
 
 /** Place a timed word or syllable at its requested start without shifting its neighbors. */

@@ -26,6 +26,7 @@ const visualSettings = {
   },
 };
 const mediaFields = {
+  'presentation.openingAudio.path': operations.AUDIO_EXTENSIONS,
   'presentation.logo.path': new Set(VIDEO_LOGO_EXTENSIONS),
   'presentation.openingAnimation.path': new Set(VIDEO_ANIMATION_EXTENSIONS),
   'presentation.closingAnimation.path': new Set(VIDEO_ANIMATION_EXTENSIONS),
@@ -208,7 +209,7 @@ export async function readAppearanceBundle(file, fontDirectory, { includeBackdro
 }
 
 export function applyAppearanceBundle(project, {
-  lyrics, title, backdrop, logo, openingAnimation, closingAnimation, palette,
+  lyrics, title, backdrop, logo, openingAnimation, closingAnimation, openingAudio, palette,
 }, presetName) {
   const updated = { ...project };
   if (lyrics) updated.lyricStyle = applyLyricAppearance(project.lyricStyle, presetName ? { ...lyrics, presetName } : lyrics);
@@ -217,13 +218,14 @@ export function applyAppearanceBundle(project, {
     updated.backgroundPath = backdrop.backgroundPath;
     updated.backgroundLoop = backdrop.backgroundLoop;
   }
-  if (title || logo || openingAnimation || closingAnimation) {
+  if (title || logo || openingAnimation || closingAnimation || openingAudio) {
     const current = project.videoPresentation?.titleCard;
     updated.videoPresentation = normalizeVideoPresentation({
       ...project.videoPresentation,
       ...(title && { titleCard: { ...title, title: current?.title, subtitle: current?.subtitle } }),
       ...(logo && { logo }),
       ...(openingAnimation && { openingAnimation }),
+      ...(openingAudio && { openingAudio }),
       ...(closingAnimation && { closingAnimation }),
     });
   }

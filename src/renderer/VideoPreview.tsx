@@ -7,6 +7,7 @@ import { defaultVideoPresentation, titleCardLayout, videoCountdownBar, videoTime
 import { videoLogoIntervals, videoScenes, videoScenesAt } from '../domain/video-scene-transitions';
 import { KaraFunPlayer } from '../shared/from-booth/display/karafun-player';
 import { paintKaraFunLyrics } from '../shared/from-booth/display/karafun-lyrics';
+import { OpeningAudioPreview } from './OpeningAudioPreview';
 import { BackdropPreview } from './BackdropPreview';
 import { CdgPreview } from './CdgPreview';
 import type { CdgPlayer } from '../domain/cdg';
@@ -47,9 +48,9 @@ function AnimationPreview({ url, settings, elapsed, playing, opacity, translateX
 }
 
 type Props = {
-  lines: readonly LyricLine[]; duration: number; stems: StudioStem[]; volume: number; title: string; artist: string;
+  lines: readonly LyricLine[]; duration: number; stems: StudioStem[]; volume: number; title: string; artist: string; metadata?: import('../domain/song-metadata').SongMetadata;
   style: LyricStyle; font: string; footerCustomFamily: string; value: VideoPresentation; singers: StudioSinger[];
-  assets: { logo?: string; openingAnimation?: string; closingAnimation?: string; titleBackground?: { url: string; motion: boolean } };
+  assets: { logo?: string; openingAudio?: string; openingAnimation?: string; closingAnimation?: string; titleBackground?: { url: string; motion: boolean } };
   backdrop: { url: string; motion: boolean } | null; loop: boolean; cdg: CdgPlayer | null;
   mode?: AppearancePreviewMode;
 };
@@ -57,7 +58,7 @@ type AnimationLoop = 'clip' | 'enter' | 'exit';
 const labelTime = (time: number) => Math.floor(time / 60) + ':' + (time % 60).toFixed(1).padStart(4, '0');
 
 /** The presentation clock leaves the editor playhead on the original audio timeline. */
-export function VideoPreview({ lines, duration, stems, volume, title, artist, style, font, footerCustomFamily, value, singers,
+export function VideoPreview({ lines, duration, stems, volume, title, artist, metadata, style, font, footerCustomFamily, value, singers,
   assets, backdrop, loop, cdg, mode = 'full' }: Props) {
   const demo = useMemo(() => lyricAppearanceDemo(mode, lines, style), [mode, lines, style]);
   const renderLines = demo?.lines ?? lines;
@@ -67,8 +68,8 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
     if (mode === 'title' && !value.titleCard.enabled) return { ...value, titleCard: { ...value.titleCard, enabled: true } };
     return value;
   }, [demo, mode, value]);
-  const plan = useMemo(() => videoTimeline(renderLines, renderDuration, presentation, style),
-    [renderLines, renderDuration, presentation, style]);
+  const plan = useMemo(() => videoTimeline(renderLines, renderDuration, presentation, style, metadata?.bpm),
+    [renderLines, renderDuration, presentation, style, metadata?.bpm]);
   const lyrics = useMemo(() => toRenderTiming(renderLines, renderDuration, style, singers),
     [renderLines, renderDuration, style, singers]);
   const openingCountdown = useMemo(() => videoCountdownBar(plan, style), [plan, style]);
@@ -224,7 +225,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
       paintKaraFunLyrics(layer, lyrics, Math.min(renderDuration, songAt - plan.audioStart), {
         fontFamily: `"${font}", sans-serif`, respectPageColors: true, outlineColor: style.outlineColor,
       });
-      if (hasSong) paintStudioBars(layer, openingCountdown ? lyrics.bars.filter((bar, index) => bar.start !== 0 || index === 0 && style.progressBar.enabled) : lyrics.bars, songPosition);
+      if (hasSong) paintStudioBars(layer, lyrics.bars.filter((bar, index) => bar.start !== 0 || index === 0 && style.progressBar.enabled), songPosition);
       if (openingCountdown) paintStudioBars(layer, [openingCountdown], songAt);
     };
     paint();
@@ -234,7 +235,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
   }, [showSong, songPosition, songAt, renderDuration, lyrics, font, style, openingCountdown, plan.audioStart]);
 
   const card = presentation.titleCard;
-  const titleLayout = titleCardLayout(card, title, artist);
+  const titleLayout = titleCardLayout(card, title, artist, metadata);
   const titlePosition = {
     left: titleLayout.x / titleLayout.width * 100 + '%', width: '86%',
     transform: `translate(${card.align === 'left' ? 0 : card.align === 'right' ? -100 : -50}%, -50%)`,
@@ -250,6 +251,8 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
   return <div className="appearance-media-preview">
     <div className="appearance-media-frame">
       <div className="preview-stage presentation-preview" aria-label={stageLabel}>
+        {mode === 'full' && <OpeningAudioPreview track={assets.openingAudio} clicks={plan.clicks} playing={playing}
+          at={at} volume={volume} stopAt={presentation.openingAudio.overlapSong ? plan.duration : plan.audioStart} report={setError} />}
         {missingAnimation && <div className="preview-empty">
           <strong>{animationClip?.path ? 'Animation preview unavailable' : 'Choose an animation video'}</strong>
         </div>}
@@ -279,6 +282,8 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
                 fontSize: card.titleSize / 19.2 + 'cqw' }}>{titleLayout.title}</strong>
               {titleLayout.subtitle && <span style={{ ...titlePosition, color: card.subtitleColor, top: titleLayout.subtitleY / 10.8 + '%',
                 fontSize: card.subtitleSize / 19.2 + 'cqw' }}>{titleLayout.subtitle}</span>}
+              {titleLayout.details && <span style={{ ...titlePosition, color: card.subtitleColor, top: titleLayout.detailsY / 10.8 + '%',
+                fontSize: titleLayout.detailsSize / 19.2 + 'cqw' }}>{titleLayout.details}</span>}
               {titleLayout.footer && <span className="presentation-title-footer" style={{ color: card.footerColor,
                 left: titleLayout.footerX / 19.2 + '%', top: titleLayout.footerY / 10.8 + '%', fontFamily: `"${footerFont}", sans-serif`,
                 fontSize: card.footerSize / 19.2 + 'cqw' }}>{titleLayout.footer}</span>}
@@ -313,6 +318,8 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, st
       </div>}
       {mode === 'title' && !value.titleCard.enabled && <p className="appearance-media-status">Title screens are off in the export.</p>}
       {mode === 'full' && plan.audioStart > 0 && <p className="muted">Song audio starts at {labelTime(plan.audioStart)} to leave room for the opening and count-in.</p>}
+      {mode === 'full' && assets.openingAudio && !presentation.openingAudio.overlapSong && !plan.audioStart &&
+        <p className="muted">The song starts immediately. Allow overlap to hear your opening audio.</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   </div>;

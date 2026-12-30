@@ -173,9 +173,9 @@ test('complete appearance transfers client controls and relative media across li
   const assets = join(share, 'Assets', 'Animated Backdrops', 'TPV');
   await mkdir(styles, { recursive: true });
   await mkdir(assets, { recursive: true });
-  const filenames = ['Backdrop Version 4.mp4', 'Title Card.png', 'Logo.svg', 'Opening.webm', 'Closing.mp4'];
-  const [backdrop, title, logo, opening, closing] = filenames.map(file => join(assets, file));
-  await Promise.all([backdrop, title, logo, opening, closing].map(file => writeFile(file, 'external media')));
+  const filenames = ['Backdrop Version 4.mp4', 'Title Card.png', 'Logo.svg', 'Opening.webm', 'Closing.mp4', 'Opening.wav'];
+  const [backdrop, title, logo, opening, closing, audio] = filenames.map(file => join(assets, file));
+  await Promise.all([backdrop, title, logo, opening, closing, audio].map(file => writeFile(file, 'external media')));
 
   const style: AppearanceBundle = {
     lyrics: { ...defaultLyricStyle, progressBar: { ...defaultLyricStyle.progressBar, enabled: true, opacity: .4 },
@@ -187,6 +187,7 @@ test('complete appearance transfers client controls and relative media across li
     backdrop: { backgroundPath: backdrop, backgroundLoop: false },
     logo: { ...defaultVideoPresentation.logo, path: logo, marginX: -1, opacity: .75 },
     openingAnimation: { ...defaultVideoPresentation.openingAnimation, path: opening, duration: 6, speed: 1.5 },
+    openingAudio: { path: audio, overlapSong: false, fourClicks: true },
     closingAnimation: { ...defaultVideoPresentation.closingAnimation, path: closing, duration: 3, muted: false },
     palette: { colors: ['#007bff', '#601ce980'] },
   };
@@ -199,7 +200,7 @@ test('complete appearance transfers client controls and relative media across li
   const exported = JSON.parse(await readFile(original, 'utf8'));
   const relative = '../../Assets/Animated Backdrops/TPV/';
   assert.deepEqual([exported.style.backdrop.backgroundPath, exported.style.title.backgroundPath,
-    exported.style.logo.path, exported.style.openingAnimation.path, exported.style.closingAnimation.path],
+    exported.style.logo.path, exported.style.openingAnimation.path, exported.style.closingAnimation.path, exported.style.openingAudio.path],
   filenames.map(file => relative + file));
   assert.deepEqual(Object.keys(exported.style), [...appearanceSections]);
   assert.equal(exported.style.title.title, undefined);
@@ -219,7 +220,7 @@ test('complete appearance transfers client controls and relative media across li
   const importedStyle = imported.preset.style;
   const moved = join(relocated, 'Assets', 'Animated Backdrops', 'TPV');
   assert.deepEqual([importedStyle.backdrop.backgroundPath, importedStyle.title.backgroundPath,
-    importedStyle.logo.path, importedStyle.openingAnimation.path, importedStyle.closingAnimation.path], filenames.map(file => join(moved, file)));
+    importedStyle.logo.path, importedStyle.openingAnimation.path, importedStyle.closingAnimation.path, importedStyle.openingAudio.path], filenames.map(file => join(moved, file)));
   assert.deepEqual(importedStyle.lyrics.progressBar, style.lyrics?.progressBar);
   assert.deepEqual(importedStyle.lyrics.leadInCue, style.lyrics?.leadInCue);
   assert.deepEqual(importedStyle.lyrics.countdownBar, style.lyrics?.countdownBar);
@@ -232,6 +233,8 @@ test('complete appearance transfers client controls and relative media across li
   assert.equal(importedStyle.title.footerColor, '#ffffffaa');
   assert.equal(importedStyle.logo.opacity, .75);
   assert.equal(importedStyle.openingAnimation.speed, 1.5);
+  assert.equal(importedStyle.openingAudio.overlapSong, false);
+  assert.equal(importedStyle.openingAudio.fourClicks, true);
   assert.equal(importedStyle.closingAnimation.muted, false);
 
   await rm(join(moved, filenames[0]));
@@ -349,6 +352,7 @@ test('legacy presets omit external fields and a new selected section can explici
 test('appearance changes compare every stored section and ignore song text and excluded sections', () => {
   const original = { lyrics: defaultLyricStyle, title: defaultTitleCard,
     backdrop: { backgroundPath: null, backgroundLoop: true }, logo: defaultVideoPresentation.logo,
+    openingAudio: defaultVideoPresentation.openingAudio,
     openingAnimation: defaultVideoPresentation.openingAnimation, closingAnimation: defaultVideoPresentation.closingAnimation,
     palette: { colors: ['#007bff'] } };
   const nextSong = { ...original, lyrics: { ...original.lyrics, presetName: 'Different association' },
@@ -360,6 +364,7 @@ test('appearance changes compare every stored section and ignore song text and e
     { title: { ...original.title, footer: 'Different footer' } },
     { backdrop: { ...original.backdrop, backgroundLoop: false } },
     { logo: { ...original.logo, marginX: -1 } },
+    { openingAudio: { ...original.openingAudio, fourClicks: true } },
     { openingAnimation: { ...original.openingAnimation, speed: 1.5 } },
     { closingAnimation: { ...original.closingAnimation, muted: false } },
     { palette: { colors: [] } },

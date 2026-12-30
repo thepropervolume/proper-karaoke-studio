@@ -110,6 +110,7 @@ function buildAssetPlan(entries, data) {
   for (const [kind, name, extensions] of [
     ['logo', 'logo', VIDEO_LOGO_EXTENSIONS], ['openingAnimation', 'opening', VIDEO_ANIMATION_EXTENSIONS],
     ['closingAnimation', 'closing', VIDEO_ANIMATION_EXTENSIONS],
+    ['openingAudio', 'opening-audio', AUDIO_EXTENSIONS],
   ]) {
     const reference = data.videoPresentation?.[kind]?.path;
     presentationAssets[kind] = reference == null ? null : add(reference, 'presentation', name, new Set(extensions));

@@ -1,0 +1,41 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+.export-settings, .export-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 156px), 1fr));
+  gap: 9px;
+}
+.export-grid label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--panel-soft);
+  cursor: pointer;
+}
+.export-grid label[data-selected] { border-color: var(--accent); background: var(--panel-selected); }
+.export-grid label[data-disabled] { color: var(--muted); cursor: default; }
+.export-grid input { accent-color: var(--accent); margin: 0; }
+.export-grid small { margin-left: auto; color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+.export-grid small[data-state='complete'] { color: var(--success); }
+.export-grid small[data-state='failed'] { color: var(--danger); }
+.export-choices p { font-size: 12px; }
+.export-controls {
+  display: grid;
+  gap: 10px;
+  position: sticky;
+  bottom: -19px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  margin-bottom: -19px;
+  padding: 12px 0 16px;
+}
+.export-progress { display: grid; gap: 6px; font-size: 12px; }
+.export-progress > div { display: flex; justify-content: space-between; gap: 8px; }
+.export-progress .processing-progress progress { width: 100%; }
+@media (max-width: 620px) {
+  .export-controls { bottom: -10px; margin-bottom: -10px; }
+}

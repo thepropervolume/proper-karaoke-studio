@@ -172,7 +172,7 @@ export function LyricAppearanceFields({ value, change, backdrop, loop, changeLoo
         </div>
       </AppearanceDisclosure>
       <AppearanceDisclosure {...disclosure} value="countdown">
-      <BarControls title="Countdown Bar" description="Fill during long breaks and clear before the next lyrics fade in." value={value.countdownBar}
+      <BarControls title="Countdown Bar" description="Fill during long breaks until the next sung word. Short openings skip the countdown." value={value.countdownBar}
         defaults={defaultLyricStyle.countdownBar} change={countdownBar => change({ ...value, countdownBar })}>
         <NumberControl label="Minimum Break (seconds)" hint="The shortest gap that can show a countdown." min={2} max={120} step={.5}
           value={value.countdownBar.minimumBreak} change={minimumBreak => change({ ...value, countdownBar: { ...value.countdownBar, minimumBreak } })}

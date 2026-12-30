@@ -6,6 +6,8 @@ export function paintStudioBars(canvas: HTMLCanvasElement, bars: readonly LyricB
   const context = canvas.getContext('2d');
   if (!context) return;
   context.save();
+  // Keep upcoming lyrics readable above a centered countdown.
+  context.globalCompositeOperation = 'destination-over';
   for (const { start, end, x, y, width, height, border, style } of bars) {
     if (position < start || position >= end || !style.opacity) continue;
     const progress = (position - start) / (end - start);

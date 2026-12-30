@@ -1,11 +1,16 @@
-const { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, shell, systemPreferences } = require('electron');
+const { recordActivity, shouldNotify } = require('./activity.cjs');
+const { createLogWindow } = require('./activity-window.cjs');
+const { notify } = require('./notify.cjs');
+const control = require('./app-control.cjs');
+const { app, Notification, BrowserWindow, dialog, ipcMain, protocol, safeStorage, shell, systemPreferences } = require('electron');
 const fs = require('node:fs/promises');
 const { readFileSync, rmSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { projectOutputBase } = require('./media-filename.cjs');
-const { AUDIO_EXTENSIONS, BACKGROUND_EXTENSIONS, cloudAdapter, text, localFile, readCdg, exportKit, exportVideo, exportCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runAlignmentRange, runCloudAlignment, probeAudio, writeOutput } = require('./studio-operations.cjs');
+const { checkFormats, exportFormats } = require('../domain/export-formats.ts');
+const { runExportQueue, defaultExportName } = require('./export-queue.cjs');
+const { AUDIO_EXTENSIONS, BACKGROUND_EXTENSIONS, cloudAdapter, text, localFile, readCdg, createGifPreview, separate, alignLyrics, prepareAlignmentInput, runAlignmentRange, runCloudAlignment, probeAudio, writeOutput } = require('./studio-operations.cjs');
 const { alignSmart } = require('./smart-alignment.cjs');
 const { flaggedAlignmentInput, prepareFlaggedAlignment, alignFlaggedSections } = require('./flagged-alignment.cjs');
 const { findProjectLeadAudio } = require('./alignment-media.cjs');
@@ -72,6 +77,16 @@ let updates;
 let finishingUpdateHandoff = false;
 let recoverySavedForQuit = true;
 let projectOperations = 0;
+let editorState = {};
+let showLog;
+const activity = (operation, level) => recordActivity(app.getPath('userData'), 'Desktop', operation, level);
+const operationNames = {
+  'studio:save-project': 'Save project', 'studio:import-song-url': 'Import recording',
+  'studio:lookup-lyrics': 'Look up lyrics', 'studio:separate': 'Separate stems',
+  'studio:align-lyrics': 'AI Sync', 'studio:align-flagged-lyrics': 'AI Sync flagged cues',
+  'studio:install-alignment': 'Install alignment engine', 'studio:save-settings': 'Save preferences',
+  'studio:export-appearance-preset': 'Export preset', 'studio:open-project': 'Open project',
+};
 
 function editorUrl() {
   return process.env.VITE_DEV_SERVER_URL || pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href;
@@ -88,9 +103,18 @@ function isEditorFrame(event) {
 }
 
 function handleEditor(channel, action) {
-  ipcMain.handle(channel, (event, input) => {
+  ipcMain.handle(channel, async (event, input) => {
     if (!isEditorFrame(event)) throw new Error('Only the KaraStudio editor can perform this action.');
-    return action(event, input);
+    const name = operationNames[channel];
+    if (!name) return action(event, input);
+    try {
+      const result = await action(event, input);
+      if (result != null) activity(name, 'success');
+      return result;
+    } catch (error) {
+      activity(name, 'error');
+      throw error;
+    }
   });
 }
 
@@ -304,6 +328,7 @@ function queueExternalProject(file) {
 }
 function createWindow({ checkForUpdates = false, startupSplash } = {}) {
   externalEditorReady = false;
+  editorState = {};
   fileDialogs.currentProject(null);
   const recoveryDirectory = path.join(app.getPath('userData'), 'recovery');
   recovery = createRecoveryStore(recoveryDirectory);
@@ -347,7 +372,7 @@ function createWindow({ checkForUpdates = false, startupSplash } = {}) {
       startupSplash.close();
     });
   }
-  updateStudioMenu = createStudioMenu(window, brandIcon(), recentProjects);
+  updateStudioMenu = createStudioMenu(window, brandIcon(), recentProjects, () => showLog(window, editorState.theme));
   bindStudioShortcuts(window);
   microphoneExpiresAt = 0;
   configurePermissions(window.webContents.session);
@@ -421,10 +446,35 @@ if (instanceLock) app.whenReady().then(() => {
   fileDialogs = createFileDialogs(dialog, path.join(app.getPath('userData'), 'file-dialog-directory.json'), () => mainWindow,
     () => console.warn('KaraStudio could not remember the file picker directory.'));
   const integrationCredentials = registerIntegrations(path.join(app.getPath('userData'), 'integrations'));
-  handleEditor('studio:update-menu', (_event, state) => updateStudioMenu(state ?? {}));
+  handleEditor('studio:update-menu', (_event, state) => {
+    editorState = state ?? {};
+    updateStudioMenu(editorState);
+  });
   protocol.handle('studio-media', request => serveStudioMedia(request, media.get(new URL(request.url).hostname)));
   const preferences = createSessionPreferences(settingsPath());
   registerUpdates(preferences);
+  const profile = app.getPath('userData');
+  showLog = createLogWindow(profile);
+  activity('KaraStudio started');
+  function reportExport(result, label, source = 'Desktop') {
+    if (source === 'Desktop') activity(label + ' export', result);
+    if (shouldNotify(preferences.get().notifications, result)) notify(Notification, result, label + ' export', () => queueExternalProject());
+  }
+  const closeControl = control.listen(profile, action => {
+    if (action === 'quit') {
+      if (projectOperations || quitting || (mainWindow && !mainWindow.isDestroyed()
+        && (!editorState.canQuit || mainWindow.webContents.isLoading()))) return { status: 'busy' };
+      return { status: 'accepted', afterReply: () => app.quit() };
+    }
+    if (action === 'logs') {
+      queueExternalProject();
+      showLog(mainWindow, editorState.theme);
+      return { status: 'opened' };
+    }
+    reportExport(action, 'CLI', 'CLI');
+    return { status: 'received' };
+  });
+  app.once('will-quit', closeControl);
   shortcuts = createStudioShortcuts(shortcutsPath());
   const publishShortcuts = (event, state) => {
     event.sender.send('studio:shortcuts-changed', state);
@@ -627,6 +677,7 @@ if (instanceLock) app.whenReady().then(() => {
   handleEditor('studio:choose-presentation-media', async (_event, kind) => {
     const pickers = {
       logo: { title: 'Choose Overlay Logo', name: 'Logo Images', extensions: VIDEO_LOGO_EXTENSIONS },
+      openingAudio: { title: 'Choose Opening Audio', name: 'Audio', extensions: [...AUDIO_EXTENSIONS] },
       animation: { title: 'Choose Animation Video', name: 'Animation Video', extensions: VIDEO_ANIMATION_EXTENSIONS },
       titleBackground: { title: 'Choose Title Screen Background', name: 'Images and Videos', extensions: TITLE_BACKGROUND_EXTENSIONS },
     };
@@ -651,10 +702,6 @@ if (instanceLock) app.whenReady().then(() => {
     if (graphicsOnly && !/\.cdg$/i.test(file)) throw new Error('Choose a local CD+G graphics file.');
     return readSelectedLyricFile(file);
   });
-  ipcMain.handle('studio:export-cdg', trackProjectOperation(async (_event, input) => {
-    const destination = await chooseSave(projectOutputBase(input) + '.cdg', 'CD+G Graphics', 'cdg');
-    return destination ? exportCdg(input, destination) : null;
-  }));
   ipcMain.handle('studio:choose-audio', async () => {
     const result = await fileDialogs.open({ properties: ['openFile', 'multiSelections'], filters: [{ name: 'Audio', extensions: [...AUDIO_EXTENSIONS].map(ext => ext.slice(1)) }] });
     return result.canceled ? [] : result.filePaths;
@@ -680,9 +727,9 @@ if (instanceLock) app.whenReady().then(() => {
     event.sender.once('destroyed', abort);
     try {
       const { defaultStyle } = await appearancePresets.list('appearance');
-      const { backdrop, lyrics: lyricStyle, title: titleCard, logo, openingAnimation, closingAnimation, palette: brandPalette } = defaultStyle;
+      const { backdrop, lyrics: lyricStyle, title: titleCard, logo, openingAnimation, closingAnimation, openingAudio, palette: brandPalette } = defaultStyle;
       const result = await importSong({ url: input.url, parentDirectory: songImportDirectory,
-        artist: input.artist, title: input.title, lyricStyle, videoPresentation: { titleCard, logo, openingAnimation, closingAnimation },
+        artist: input.artist, title: input.title, lyricStyle, videoPresentation: { titleCard, logo, openingAnimation, closingAnimation, openingAudio },
         ...backdrop, brandPalette, ffmpegPath: preferences.get().ffmpegPath,
         signal: controller.signal, onProgress: message => {
           if (!controller.signal.aborted && isEditorFrame(event)) event.sender.send('studio:song-import-progress', { job, message });
@@ -765,24 +812,40 @@ if (instanceLock) app.whenReady().then(() => {
   handleEditor('studio:cancel-lyric-lookup', (_event, job) => {
     if (lyricLookup?.job === job) lyricLookup.controller.abort();
   });
-  ipcMain.handle('studio:save-text', async (_event, input) => {
-    const extension = text(input?.extension, 'file extension', 12).replace(/^\./, '');
-    if (!['json', 'lrc', 'srt'].includes(extension)) throw new Error('Unsupported lyrics file format.');
-    const content = text(input?.content, 'file contents', 4 * 1024 * 1024);
-    const destination = await chooseSave(projectOutputBase(input) + '.' + extension, extension.toUpperCase(), extension);
-    if (!destination) return null;
-    await fs.writeFile(destination, content, 'utf8');
-    return destination;
-  });
-  ipcMain.handle('studio:export-kit', trackProjectOperation(async (_event, input) => {
-    const destination = await chooseSave(projectOutputBase(input) + '.tpvkit', 'TPV Karaoke Kit', 'tpvkit');
-    if (!destination) return null;
-    return exportKit(input, destination);
-  }));
-  ipcMain.handle('studio:export-video', trackProjectOperation(async (_event, input) => {
-    const destination = await chooseSave(projectOutputBase(input) + '.mp4', 'MP4 Video', 'mp4');
-    if (!destination) return null;
-    return exportVideo(input, destination);
+  let exporting = false;
+  handleEditor('studio:export-files', trackProjectOperation(async (event, { project, formats, videoOptions, projectFile }) => {
+    checkFormats(formats);
+    if (exporting) throw new Error('An export is already running.');
+    exporting = true;
+    const single = formats.length === 1 ? exportFormats[formats[0]] : null;
+    const label = single?.label ?? 'Batch';
+    try {
+      let destination, directory;
+      if (single) {
+        destination = await chooseSave(defaultExportName(project, formats[0]), single.title, single.suffix.split('.').at(-1));
+        if (!destination) return null;
+      } else {
+        const result = await fileDialogs.open({ title: 'Choose Export Folder', properties: ['openDirectory', 'createDirectory'] });
+        if (result.canceled || !result.filePaths[0]) return null;
+        directory = result.filePaths[0];
+      }
+      const outputs = await runExportQueue({
+        project, formats, videoOptions, directory, destination, overwrite: Boolean(single),
+        ffmpegPath: preferences.get().ffmpegPath, protectedFiles: [settingsPath(), shortcutsPath(), projectFile],
+        confirmReplace: async files => (await dialog.showMessageBox(mainWindow, {
+          type: 'warning', message: 'Replace these existing exports?', detail: files.join('\n'),
+          buttons: ['Cancel', 'Replace'], defaultId: 0, cancelId: 0,
+        })).response === 1,
+        onProgress: progress => {
+          if (!event.sender.isDestroyed()) event.sender.send('studio:export-progress', progress);
+        },
+      });
+      if (outputs) reportExport('success', label);
+      return outputs;
+    } catch (error) {
+      reportExport('error', label);
+      throw error;
+    } finally { exporting = false; }
   }));
   let separationBusy = false;
   handleEditor('studio:separate', trackProjectOperation(async (event, input) => {

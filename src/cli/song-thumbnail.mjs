@@ -37,7 +37,7 @@ export async function exportSongThumbnail(project, videoPath, destination, video
   const video = await operations.localFile(path.resolve(videoPath), videoTypes);
   const input = { ...project, lyrics: offsetExportLyrics(project.lyrics, videoOptions.lyricOffsetMs ?? 0) };
   const { presentation, timeline } = await videoExport.readVideoPresentation(input, project.durationSeconds,
-    (_kind, asset) => operations.localFile(asset, presentationTypes),
+    (kind, asset) => operations.localFile(asset, kind === 'openingAudio' ? operations.AUDIO_EXTENSIONS : presentationTypes),
     file => operations.probeVideoAnimation(file, ffmpegPath));
   const { scene, timeSeconds } = titleThumbnailFrame(timeline, presentation);
   const comparable = file => process.platform === 'win32' ? file.toLowerCase() : file;
