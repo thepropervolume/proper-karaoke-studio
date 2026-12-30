@@ -1,6 +1,6 @@
 export type LyricAppearanceSection = 'lyricStyle' | 'singerColors' | 'backdrop' | 'progress' | 'leadIn' | 'countdown' | 'brandPalette';
 export type VideoPresentationSection = 'title' | 'titleText' | 'titleBackground' | 'titleFooter' | 'titleTransitions'
-  | 'logo' | 'openingAnimation' | 'closingAnimation' | 'preview';
+  | 'logo' | 'openingAudio' | 'openingAnimation' | 'closingAnimation' | 'preview';
 export type AppearanceSectionId = LyricAppearanceSection | VideoPresentationSection;
 export type AppearancePreviewMode = 'full' | 'title' | 'openingAnimation' | 'closingAnimation' | 'progress' | 'leadIn' | 'countdown';
 
@@ -19,6 +19,7 @@ const sectionLabels: Record<AppearanceSectionId, string> = {
   titleTransitions: 'Title Transitions',
   logo: 'Overlay Logo',
   openingAnimation: 'Opening Animation',
+  openingAudio: 'Opening Audio & Count-In',
   closingAnimation: 'Closing Animation',
   preview: 'Preview Video',
 };
@@ -41,6 +42,7 @@ export function appearancePreviewMode(section: AppearanceSectionId | null): Appe
     case 'leadIn':
     case 'countdown':
       return section;
+    case 'openingAudio':
     case 'preview':
       return 'full';
   }

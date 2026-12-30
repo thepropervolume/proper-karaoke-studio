@@ -9,7 +9,7 @@ const { maxBrandColors, normalizeBrandPalette, normalizeHexColor } = require('..
 const { normalizeTitleCard, normalizeVideoPresentation, TITLE_BACKGROUND_EXTENSIONS,
   VIDEO_ANIMATION_EXTENSIONS, VIDEO_LOGO_EXTENSIONS } = require('../domain/video-presentation.ts');
 const { FONT_EXTENSIONS, fontFile, fontLimit, readFontMetadata } = require('./lyric-fonts.cjs');
-const { BACKGROUND_EXTENSIONS, localFile, writeOutput } = require('./studio-operations.cjs');
+const { AUDIO_EXTENSIONS, BACKGROUND_EXTENSIONS, localFile, writeOutput } = require('./studio-operations.cjs');
 
 const portableSchema = 'com.thepropervolume.karaoke-studio.appearance-preset';
 const normalizers = { lyrics: normalizeLyricStyle, title: normalizeTitleCard, palette: normalizeBrandPalette };
@@ -19,6 +19,7 @@ const mediaSections = {
   backdrop: { field: 'backgroundPath', label: 'Backdrop', extensions: BACKGROUND_EXTENSIONS },
   logo: { field: 'path', label: 'Overlay Logo', extensions: new Set(VIDEO_LOGO_EXTENSIONS) },
   openingAnimation: { field: 'path', label: 'Opening Animation', extensions: animationExtensions },
+  openingAudio: { field: 'path', label: 'Opening audio', extensions: AUDIO_EXTENSIONS },
   closingAnimation: { field: 'path', label: 'Closing Animation', extensions: animationExtensions },
 };
 const maxRegistryBytes = 1024 * 1024;

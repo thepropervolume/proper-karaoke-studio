@@ -10,7 +10,7 @@
   </developer>
   <description>
     <p>Import a song and its audio stems, then synchronize lyrics against a resizable waveform. Style the lyrics, title screen, and backdrop while previewing the karaoke performance.</p>
-    <p>Export an MP4 video, CD+G graphics, or timed lyric files. Share audio stems and an editable project in a TPV kit.</p>
+    <p>Queue MP4 video, CD+G graphics and timed lyric files in one export. Share audio stems and an editable project in a TPV kit.</p>
   </description>
   <launchable type="desktop-id">proper-karaoke-studio.desktop</launchable>
   <categories>
@@ -23,7 +23,7 @@
   <url type="vcs-browser">https://github.com/thepropervolume/proper-karaoke-studio</url>
   <screenshots>
     <screenshot type="default">
-      <caption>Editor with karaoke preview, lyrics, and waveform</caption>
+      <caption>Singer colors and upcoming vocal cues</caption>
       <image type="source" width="1440" height="900">https://raw.githubusercontent.com/thepropervolume/proper-karaoke-studio/main/docs/screenshots/screenshot-studio-editor.png</image>
     </screenshot>
     <screenshot>
@@ -33,6 +33,22 @@
     <screenshot>
       <caption>Keyboard Shortcuts in Preferences</caption>
       <image type="source" width="1440" height="900">https://raw.githubusercontent.com/thepropervolume/proper-karaoke-studio/main/docs/screenshots/screenshot-studio-preferences.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Find and replace timed lyrics</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/thepropervolume/proper-karaoke-studio/main/docs/screenshots/screenshot-studio-search.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Title card with tempo and key</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/thepropervolume/proper-karaoke-studio/main/docs/screenshots/screenshot-studio-title.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Queue several karaoke formats together</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/thepropervolume/proper-karaoke-studio/main/docs/screenshots/screenshot-studio-export.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Assign several lines to a singer</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/thepropervolume/proper-karaoke-studio/main/docs/screenshots/screenshot-studio-assignment.png</image>
     </screenshot>
   </screenshots>
 </component>

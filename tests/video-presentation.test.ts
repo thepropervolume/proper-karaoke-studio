@@ -42,19 +42,18 @@ test('opening assets fit under existing lead-in before pushing song audio', () =
   const scenePlan = videoScenes(generous, presentation);
   assert.deepEqual(videoLogoIntervals(scenePlan, presentation.logo), [{ start: 2, end: 30.18 }]);
   assert.deepEqual(videoLogoIntervals(scenePlan, { ...presentation.logo, showOnAnimations: true }), [{ start: 0, end: 34.18 }]);
-  assert.deepEqual([videoCountdownBar(generous, style)?.start, videoCountdownBar(generous, style)?.end], [7, 18.5]);
+  assert.deepEqual([videoCountdownBar(generous, style)?.start, videoCountdownBar(generous, style)?.end], [7, 20]);
   const short = videoTimeline([line(1, 2)], 3, presentation, style);
-  assert.equal(short.audioStart, 10.5);
-  assert.equal(short.audioEnd, 13.5);
-  assert.equal(short.lyricStart, 10);
-  assert.equal(short.duration, 21.68);
+  assert.equal(short.audioStart, 7.5);
+  assert.equal(short.audioEnd, 10.5);
+  assert.equal(short.lyricStart, 7);
+  assert.equal(short.duration, 18.68);
   assert.equal(videoScenesAt(short, presentation, 7.5).at(-1)?.kind, 'song');
   const countdown = videoCountdownBar(short, style);
-  assert.equal(countdown?.start, 7);
-  assert.equal(countdown?.end, 10);
+  assert.equal(countdown, null);
   const ass = toAss('Song', 'Artist', 3, [line(1, 2)], 'video', style, { offset: short.audioStart, openingCountdown: countdown });
-  assert.match(ass, /Dialogue: 0,0:00:10\.00,0:00:12\.68/);
-  assert.match(ass, /Dialogue: 3,0:00:07\.00,0:00:10\.00/);
+  assert.match(ass, /Dialogue: 4,0:00:07\.00,0:00:09\.68/);
+  assert.doesNotMatch(ass, /\\clip\(/);
 });
 
 test('presentation transitions use bounded in/out intervals and can be previewed consistently', () => {

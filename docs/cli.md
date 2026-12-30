@@ -2,6 +2,21 @@
 
 The KaraStudio CLI creates and edits projects, downloads source audio and lyrics, aligns supplied lyrics, separates stems, and renders karaoke videos. You can configure title screens, lyric appearance, and cue bars in the CLI.
 
+### Projects, editing and desktop controls
+
+    karastudio-cli project metadata --project "Song.json.psj" --bpm 112 --key "F# minor" --dj-code TPV --track-number 007 --studio "The Proper Volume"
+    karastudio-cli project presentation --project "Song.json.psj" --set titleCard.showTempoKey=true
+    karastudio-cli app open --project "Song.json.psj"
+    karastudio-cli app logs --limit 20
+    karastudio-cli app logs --window
+    karastudio-cli app quit
+
+The same five metadata flags work with `project init`, `song import` and `song create`. MP4, MP3 in MP3+G, project kits, lyrics JSON and Enhanced LRC carry these details. The LRC headers are `[bpm:]`, `[key:]`, `[dj-code:]`, `[track:]` and `[studio:]`. SRT and standalone CD+G lack equivalent tag fields. Only tempo and key can appear on the title card. For timing, see [find, regex replace, group moves, copies and signed shifts](lyric-editing.md).
+
+Omit `--project` to launch the editor alone. Use `--profile` to target a specific desktop profile. The log window and quit command require a responding desktop instance. Quit returns 75 while busy or unsaved, 69 if unavailable, or an accepted shutdown request. It never forces a close.
+
+Add `--notify` to an export or `song create` to request a desktop notification. Use `karastudio-cli settings set notifications errors` for CLI jobs and `karastudio-cli settings desktop notifications errors` for the desktop. Supported modes are `all` (default), `errors`, and `off`. The operating system may suppress alerts. The activity log keeps operation labels, times and outcomes without project contents.
+
 ### Run the CLI
 
 After running the Windows setup EXE, open a new terminal and run `karastudio-cli --help`. The installer adds the command to the matching user or system PATH. The Debian package installs the command under `/usr/bin`. Both launchers use the runtime included with KaraStudio. For the Windows portable ZIP, run `cli\karastudio-cli.exe` from the extracted folder.
@@ -121,6 +136,11 @@ KaraStudio lyric JSON carries the singer roster and assignments through `lyrics 
     karastudio-cli export video --output "Song.mp4"
     karastudio-cli export video --output "Song UHD.mp4" --resolution 4k --quality high --lyric-offset-ms=-250
     karastudio-cli export kit --output "Song.tpvkit"
+    karastudio-cli export batch --project "Song.json.psj" --formats cdg,mp4,tpvkit --output-dir "Finished"
+
+For `export batch`, choose any combination of `mp4`, `cdg`, `mp3g` (a ZIP pairing MP3 and CD+G), `original-cdg`, `tpvkit`, `lrc`, `json`, and `srt`. KaraStudio renders one at a time in the requested order using the same project snapshot. Use `--lyric-offset-ms` for rendered or timed lyric outputs. Kits and original graphics keep the project timestamps. Video resolution and quality apply to MP4.
+
+KaraStudio checks all output names before starting. Existing exports require `--force`. If a render fails, the remaining formats still run, the command reports the failed formats and exits with an error, and completed files stay in the output folder. You can retry just the failed formats. Interactive text mode reports progress on stderr. Use `--quiet` to suppress progress or `--json` for machine-readable output paths.
 
 Reopen a portable kit into a new editable project. KaraStudio extracts its media into a sibling folder and references those copies in the new project.
 
@@ -165,12 +185,15 @@ To import a timed lyric JSON file from another application, supply a [field mapp
 
 Run `project style` or `project presentation` by itself to see the effective settings and their field names. Add one or more `--set "field=value"` arguments to save edits. The renderer uses those values when exporting from the CLI or from the editor.
 
+    karastudio-cli project presentation --set "openingAudio.path=Intro.wav" --set openingAudio.overlapSong=false --set openingAudio.fourClicks=true
     karastudio-cli project presentation --set "titleCard.enabled=true" --set "titleCard.placement=opening" --set "titleCard.duration=4" --set "titleCard.exit=cross-dissolve"
     karastudio-cli project style --set "countdownBar.enabled=true" --set "countdownBar.minimumBreak=6" --set "progressBar.enabled=true" --set "leadInCue.minimumGap=4"
 
-`project presentation` groups the title card, logo, and opening and closing animations. Use fields such as `titleCard.backgroundPath`, `titleCard.footer`, and `logo.path` to add media or text. Lyric, singer, and title colors accept `#RRGGBB` or `#RRGGBBAA`. Use `auto` to reset a singer’s highlight or upcoming color to its computed default. `--ffmpeg <executable>` selects the tool used to measure added animation media.
+Opening audio plays once from the first frame of the MP4. Set `openingAudio.overlapSong=false` to stop it when the song starts or `openingAudio.path=null` to remove it. Use `project relink opening-audio "Intro.wav"` to replace a missing file. With editable lyrics, `openingAudio.fourClicks=true` adds four beats at the project tempo (120 BPM if unset) before the first word in MP4 and MP3+G. This is off by default. Both outputs add room for the count-in when necessary. Standalone lyrics and graphics keep their original song clock.
 
-`project style` controls the lyric font, colors, rows, and cues. Both bars have `x`, `y`, `width`, and `height` as percentages of the video frame, plus fill, track, and border colors. The progress bar tracks the song and the countdown bar fills during longer breaks. `leadInCue.minimumGap` sets the minimum break for the moving cursor. Use `leadInCue.enabled=false` to turn off repeats while keeping the opening count-in.
+`project presentation` groups the title card, logo, opening audio, and opening and closing animations. Use fields such as `titleCard.backgroundPath`, `titleCard.footer`, and `logo.path` to add media or text. Lyric, singer, and title colors accept `#RRGGBB` or `#RRGGBBAA`. Use `auto` to reset a singer’s highlight or upcoming color to its computed default. `--ffmpeg <executable>` selects the tool used to measure added animation media.
+
+`project style` controls the lyric font, colors, rows, and cues. Both bars have `x`, `y`, `width`, and `height` as percentages of the video frame, plus fill, track, and border colors. The progress bar tracks the song. The countdown fills behind the lyrics and lead-in until the first sung word. An opening shorter than `countdownBar.minimumBreak` after the title and animation skips the countdown. `leadInCue.minimumGap` sets the minimum break for the moving cursor. Use `leadInCue.enabled=false` to turn off repeats while keeping the opening count-in.
 
 Use `--file` with either command to apply a partial JSON object, or use a lyric or title preset exported from the corresponding KaraStudio appearance panel. For example, save the following as `presentation.json`.
 
@@ -338,7 +361,7 @@ Use `recovery restore <id> --output <project-file>` to make an editable copy. A 
     karastudio-cli presets inspect "Blue Stage.json"
     karastudio-cli presets import appearance "Blue Stage.json" --sections title
 
-The shared appearance preset can include lyric styling (song progress, lead-in and countdown included), backdrop and loop setting, title-screen styling with footer text, overlay logo, opening and closing animations, and brand colors. A song's custom title and subtitle stay with its project. Import and export include every available section and custom font by default. Use `--sections` with a comma-separated list of `lyrics`, `title`, `backdrop`, `logo`, `openingAnimation`, `closingAnimation`, and `palette`. Use `--fonts` with `lyrics`, `title`, or `lyrics,title` to choose which custom fonts to include. On export, an omitted font is saved as a reference without its file. On import, an omitted font uses a fallback. `--no-font` omits all custom font files.
+The shared appearance preset can include lyric styling (song progress, lead-in and countdown included), backdrop and loop setting, title-screen styling with footer text, overlay logo, opening and closing animations, and brand colors. A song's custom title and subtitle stay with its project. Import and export include every available section and custom font by default. Use `--sections` with a comma-separated list of `lyrics`, `title`, `backdrop`, `logo`, `openingAnimation`, `closingAnimation`, `openingAudio`, and `palette`. Use `--fonts` with `lyrics`, `title`, or `lyrics,title` to choose which custom fonts to include. On export, an omitted font is saved as a reference without its file. On import, an omitted font uses a fallback. `--no-font` omits all custom font files.
 
 By default, presets use home-relative paths for files in your home folder, such as `~/Dropbox/Audio/Karaoke/Assets/Stage.mp4`. For other media, paths are relative to the preset. To copy the chosen media files, including videos, export with `presets export appearance "Blue Stage" --output "Blue Stage.json" --include-media`. Move the JSON and its companion media folder together. If a referenced file is unavailable, restore it or select only the sections you need.
 

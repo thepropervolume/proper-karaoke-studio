@@ -104,7 +104,7 @@
 
 .color-opacity {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 3ch;
+  grid-template-columns: auto minmax(0, 1fr) 5ch;
   align-items: center;
   gap: 5px;
   color: var(--muted);
@@ -112,6 +112,7 @@
 }
 
 .color-opacity input {
+  margin: 0;
   width: 100%;
   min-width: 0;
 }
@@ -135,6 +136,7 @@
 }
 
 .visual-settings-panel .appearance-disclosure {
+  scroll-margin-block-start: 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
 }

@@ -50,8 +50,8 @@ test('video export preserves translucent singer and title ink while CD+G composi
   const events = ass.split('\n');
   assert.match(events.find(line => line.endsWith('First turn'))!, /\\1c&H0000ff&\\2c&H0080ff&\\1a&H7f&\\2a&Hbf&/);
   const markers = events.filter(line => line.includes('\\an7\\pos(44,') && line.includes('\\p1'));
-  assert.ok(markers.some(line => /\\1c&H0080ff&\\1a&Hbf&/.test(line)), 'upcoming color paints the first singer-change indicator');
-  assert.ok(markers.some(line => /\\1c&H0000ff&\\1a&H7f&/.test(line)), 'active color replaces it when the first lyric starts');
+  assert.ok(!markers.some(line => /\\1c&H0080ff&/.test(line)), 'the marker never switches to the upcoming ink');
+  assert.ok(markers.some(line => /\\1c&H0000ff&\\1a&H7f&/.test(line)), 'the singer-change indicator uses sung ink and alpha before the lyric starts');
   assert.ok(markers.some(line => line.includes('\\fade(')), 'indicators fade with the same rows');
   const cdg = toAss('Song', 'Artist', 6, duet, 'cdg', style, undefined, singers);
   assert.doesNotMatch(cdg, /\\an7\\pos\(44,/);

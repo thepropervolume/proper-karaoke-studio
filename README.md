@@ -7,9 +7,15 @@ KaraStudio is a desktop karaoke authoring app from The Proper Volume. Bring a re
 ![KaraStudio Appearance workspace with a brand palette and per-singer controls](docs/screenshots/screenshot-studio-editor.png)
 
 <details>
-<summary>Cue review, singer assignment, and shortcuts</summary>
+<summary>Timing, search, title cards, batch export and shortcuts</summary>
 
 ![Timing Review docked below the cue sheet beside the waveform mixer](docs/screenshots/screenshot-studio-timing.png)
+
+![Find a phrase, jump to a timed word and replace lyrics](docs/screenshots/screenshot-studio-search.png)
+
+![Title screen with tempo and key](docs/screenshots/screenshot-studio-title.png)
+
+![Export MP4, CD+G and TPV Kit together](docs/screenshots/screenshot-studio-export.png)
 
 ![Assigning a singer to a range of lyric cues](docs/screenshots/screenshot-studio-assignment.png)
 
@@ -22,9 +28,9 @@ KaraStudio is a desktop karaoke authoring app from The Proper Volume. Bring a re
 ## Authoring workflow
 
 - **Prepare the song.** Import audio or a recording URL, record a take, or separate stems locally or through an integration. Adjust the mix beside the waveform.
-- **Time and edit lyrics.** Sync supplied lyrics to the recording, work through flagged cues, and edit words or syllables on the waveform. Insert and reorder lines in the Cue Sheet, switch to Compact View to read the lyrics, and undo edits as you work.
-- **Style the performance.** Give singers separate lyric colors and apply a brand palette. Save fonts, titles, backdrops, logos, and animations as a reusable appearance preset. The preview and MP4 show where the singer changes.
-- **Export your work.** Render MP4 or CD+G, share timed lyrics or a TPV kit, and reopen the same project in the desktop editor or `karastudio-cli`.
+- **Time and edit lyrics.** Sync supplied lyrics to the recording, work through flagged cues, and edit words or syllables on the waveform. Select lines and words on the waveform to move or copy them together. [Search and replace lyrics](docs/lyric-editing.md) with optional regex, jump to a word, or shift the whole song by milliseconds.
+- **Style the performance.** Give singers separate lyric colors and apply a brand palette. Save fonts, titles, backdrops, logos, and animations as a reusable appearance preset. Color cues identify the next singer in advance. Add opening audio, a four-click count-in, and tempo and key on the title card.
+- **Export your work.** Queue MP4, CD+G, MP3+G, a TPV kit and timed lyrics in one pass. Follow each file’s progress, receive desktop notifications, and review recent jobs in the Activity Log.
 
 [Read the workspace guide](docs/workspace.md) · [Explore the CLI](docs/cli.md) · [Set up lyric synchronization](docs/lyric-synchronization.md)
 

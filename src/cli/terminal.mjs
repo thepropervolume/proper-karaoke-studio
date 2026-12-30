@@ -4,6 +4,7 @@ import { appearanceSections } from '../domain/appearance-presets.ts';
 import credentialsStore from '../main/provider-credentials.cjs';
 
 const commandsByGroup = {
+  app: 'Launch KaraStudio, request a safe quit, or inspect the activity log.',
   project: 'Create, open, inspect, and style karaoke projects.',
   song: 'Import a recording into a KaraStudio project or build a karaoke review package.',
   audio: 'Download source audio or separate it into stems.',
@@ -25,11 +26,14 @@ const commandsByGroup = {
 };
 
 const examples = {
+  'app open': 'app open',
+  'app quit': 'app quit',
+  'app logs': 'app logs --limit 20',
   'project init': 'project init --title "First Song" --artist "Artist"',
   'project info': 'project info --project "Song.json.psj"',
   'project open': 'project open --project "Song.json.psj"',
   'project import-kit': 'project import-kit "Song.tpvkit" --project "Song.json.psj"',
-  'project metadata': 'project metadata --title "New Title"',
+  'project metadata': 'project metadata --bpm 112 --key "B minor" --dj-code TPV --track-number 007 --studio "The Proper Volume"',
   'project backdrop': 'project backdrop "Stage Loop.mp4"',
   'project style': 'project style --set "countdownBar.enabled=true"',
   'project presentation': 'project presentation --set "titleCard.enabled=true"',
@@ -56,6 +60,10 @@ const examples = {
   'lyrics languages': 'lyrics languages --engine qwen',
   'lyrics align': 'lyrics align --project "Song.json.psj" --first-cue 12 --last-cue 17',
   'lyrics format': 'lyrics format --lyrics "Song.txt" --output "Formatted.txt"',
+  'lyrics find': 'lyrics find "open the door" --project "Song.json.psj"',
+  'lyrics replace': "lyrics replace '([Aa])gain' '$1way' --regex --first",
+  'lyrics copy': 'lyrics copy 2:1 2:2 3 --at 00:42.500',
+  'lyrics move': 'lyrics move 2:1 2:2 3 --offset-ms=-125',
   'lyrics shift': 'lyrics shift 2 3 --offset-ms=-250',
   'lyrics split': 'lyrics split 4 --at 00:15.250',
   'lyrics merge': 'lyrics merge 4 next',
@@ -68,6 +76,7 @@ const examples = {
   'singers edit': 'singers edit 2 --name "Harmony" --color "#fe9090" --upcoming-color "#ffd1d180"',
   'singers assign': 'singers assign 2 5 8',
   'export video': 'export video --output "Karaoke.mp4" --resolution 1080p',
+  'export batch': 'export batch --project "Song.json.psj" --formats cdg,mp4,tpvkit --output-dir "Karaoke"',
   'export package': 'export package --project "Song.json.psj" --output-dir "Karaoke Review"',
   'export lyrics': 'export lyrics lrc --output "Song.lrc"',
   'export kit': 'export kit --output "Song.tpvkit"',
@@ -204,8 +213,23 @@ export function commandHelp({ commandName, productName, version, commands, stand
     const tools = ['song import', 'song create', 'audio download', 'audio process'].includes(target)
       ? ['', 'Use KARASTUDIO_YT_DLP or --yt-dlp to choose a different downloader.',
         'Install FFmpeg on PATH or set --ffmpeg to its executable.'] : [];
+    if (target === 'lyrics find' || target === 'lyrics replace') tools.push('',
+      'Searches visible cue text, ignoring case by default. Use --regex for JavaScript expressions.',
+      target === 'lyrics find' ? 'Each match includes its cue and word or line start time.' : 'Replaces all matches unless --first is set. Use $1 or $<name> for captured text.');
+    if (target === 'project presentation') tools.push('',
+      'Use --set "openingAudio.path=Intro.wav" for MP4 audio starting at the first frame.',
+      'Use --set openingAudio.overlapSong=false to stop it at the song start.',
+      'Use --set openingAudio.fourClicks=true to add four beats before the first timed lyric in MP4 and MP3+G.',
+      'The count-in is off by default and uses the song tempo or 120 BPM when unset.');
+    if (target === 'lyrics shift') tools.push('', 'Omit line numbers to shift all cues and words. Negative offsets move lyrics earlier.');
+    if (target === 'lyrics copy' || target === 'lyrics move') tools.push('',
+      'Use one-based line numbers or line:word pairs. A selected line includes all its words.',
+      target === 'lyrics copy' ? 'Create new lines starting at --at, retaining relative gaps and singers.' : 'Move the selection together. Negative offsets move it earlier.');
     if (target === 'song import') tools.push('', 'Use --output to create a song folder inside an existing directory.',
       'Use --output-dir to name the new song folder yourself.');
+    if (target === 'export batch') tools.push('', 'Choose comma-separated formats in export order. Use mp3g for a CD+G and MP3 ZIP.',
+      'Existing outputs require --force. A failed render leaves completed files in place and the remaining formats still run.',
+      'Lyric offsets apply to playback exports. Kits and original-cdg preserve the original timing.');
     if (target === 'song create') tools.push('', 'Use --project-only to save a review-ready .psj without exporting.',
       'Use --audio with --instrumental and --lead-vocal to reuse prepared stems.',
       'Use --require-lead to prevent AI Sync from falling back to the original mix.',

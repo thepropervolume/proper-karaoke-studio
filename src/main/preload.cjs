@@ -1,5 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
-contextBridge.exposeInMainWorld('studio', {
+if (process.argv.includes('--studio-log-window')) {
+  contextBridge.exposeInMainWorld('activityLog', { read: () => ipcRenderer.invoke('studio:read-activity') });
+} else contextBridge.exposeInMainWorld('studio', {
   getSettings: () => ipcRenderer.invoke('studio:get-settings'),
   getUpdateStatus: () => ipcRenderer.invoke('studio:update-status'),
   setUpdateMode: mode => ipcRenderer.invoke('studio:update-mode', mode),
@@ -81,7 +83,6 @@ contextBridge.exposeInMainWorld('studio', {
   addLyricFont: () => ipcRenderer.invoke('studio:add-lyric-font'),
   registerLyricFont: filePath => ipcRenderer.invoke('studio:register-lyric-font', filePath),
   readCdg: filePath => ipcRenderer.invoke('studio:read-cdg', filePath),
-  exportCdg: input => ipcRenderer.invoke('studio:export-cdg', input),
   chooseAudioFiles: () => ipcRenderer.invoke('studio:choose-audio'),
   chooseSongImportFolder: () => ipcRenderer.invoke('studio:choose-song-import-folder'),
   importSongFromUrl: input => ipcRenderer.invoke('studio:import-song-url', input),
@@ -104,10 +105,13 @@ contextBridge.exposeInMainWorld('studio', {
     ipcRenderer.on('studio:lyric-lookup-progress', onProgress);
     return () => ipcRenderer.removeListener('studio:lyric-lookup-progress', onProgress);
   },
-  saveText: input => ipcRenderer.invoke('studio:save-text', input),
   timingContextMenu: context => ipcRenderer.invoke('studio:timing-context-menu', context),
-  exportKit: input => ipcRenderer.invoke('studio:export-kit', input),
-  exportVideo: input => ipcRenderer.invoke('studio:export-video', input),
+  exportFiles: input => ipcRenderer.invoke('studio:export-files', input),
+  onExportProgress: listener => {
+    const onProgress = (_event, progress) => listener(progress);
+    ipcRenderer.on('studio:export-progress', onProgress);
+    return () => ipcRenderer.removeListener('studio:export-progress', onProgress);
+  },
   separate: input => ipcRenderer.invoke('studio:separate', input),
   onSeparationProgress: listener => {
     const onProgress = (_event, progress) => listener(progress);

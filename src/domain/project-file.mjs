@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
+import { songMetadata } from './song-metadata.ts';
 import { normalizeBrandPalette } from './brand-palette.ts';
 import { normalizeLyricStyle } from './lyric-style.ts';
 import { normalizeFlaggedCueIds } from './alignment-review.ts';
@@ -105,7 +106,7 @@ export function validateProject(input, projectPath) {
   const singers = normalizeSingers(value.singers, lyricStyle.highlightColor);
   if (lyricStyle.customFont) lyricStyle.customFont.path = mediaPath(lyricStyle.customFont.path, 'Lyric font');
   const videoPresentation = normalizeVideoPresentation(value.videoPresentation);
-  for (const kind of ['logo', 'openingAnimation', 'closingAnimation']) {
+  for (const kind of ['logo', 'openingAnimation', 'closingAnimation', 'openingAudio']) {
     const asset = videoPresentation[kind];
     if (asset.path) asset.path = mediaPath(asset.path, 'Presentation media');
   }
@@ -117,6 +118,7 @@ export function validateProject(input, projectPath) {
     version: 1,
     title: string(value.title, 'Song title', true),
     artist: string(value.artist, 'Artist', true),
+    ...songMetadata(value),
     durationSeconds: time(value.durationSeconds, 'Project duration'),
     stems: distinctIds(stems, 'Stems'),
     lyrics: distinctIds(lyrics, 'Lyric lines'),
@@ -129,6 +131,7 @@ export function validateProject(input, projectPath) {
     ...(singers.length ? { singers } : {}),
     ...(Object.keys(wordTimingDrafts).length ? { wordTimingDrafts } : {}),
     ...(flaggedCueIds.length ? { flaggedCueIds } : {}),
+    ...(value.lyricsDraft == null ? {} : { lyricsDraft: string(value.lyricsDraft, 'Lyric draft', true) }),
   };
 }
 

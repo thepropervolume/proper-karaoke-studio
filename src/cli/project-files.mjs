@@ -10,6 +10,7 @@ import { projectVisuals } from './project-visuals.mjs';
 const visualAssets = {
   'lyric-font': { group: 'style', field: 'customFont.path', get: p => p.lyricStyle.customFont?.path },
   logo: { group: 'presentation', field: 'logo.path', get: p => p.videoPresentation.logo.path },
+  'opening-audio': { group: 'presentation', field: 'openingAudio.path', get: p => p.videoPresentation.openingAudio.path },
   'opening-animation': { group: 'presentation', field: 'openingAnimation.path', get: p => p.videoPresentation.openingAnimation.path },
   'closing-animation': { group: 'presentation', field: 'closingAnimation.path', get: p => p.videoPresentation.closingAnimation.path },
   'title-backdrop': { group: 'presentation', field: 'titleCard.backgroundPath', get: p => p.videoPresentation.titleCard.backgroundPath },

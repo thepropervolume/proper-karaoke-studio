@@ -103,7 +103,7 @@ test('CLI transfers appearance sections and applies a partial import without rep
   const partial = path.join(directory, 'lyrics.json');
   await call('presets', 'export', ['appearance', preset.id], { output });
   assert.deepEqual(await call('presets', 'inspect', [output]), {
-    name: 'TPV Stage', sections: ['lyrics', 'title', 'backdrop', 'logo', 'openingAnimation', 'closingAnimation', 'palette'],
+    name: 'TPV Stage', sections: ['lyrics', 'title', 'backdrop', 'logo', 'openingAnimation', 'closingAnimation', 'openingAudio', 'palette'],
     fonts: ['lyrics', 'title'],
   });
   const portable = await readFile(output, 'utf8');

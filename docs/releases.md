@@ -6,7 +6,7 @@ KaraStudio installers are served from [the KaraStudio download page](https://rel
 
 - On Windows x64, run the setup EXE or extract the portable ZIP and open Studio from the extracted folder.
 - On Linux x64, install the Debian package on a compatible system or make the AppImage executable and launch it.
-- On macOS, choose Apple silicon for an M-series Mac running macOS 13 Ventura or later, or Intel for an Intel Mac running macOS 12 Monterey or later. Both 1.0.0 builds are signed with Developer ID and notarized by Apple. Open the DMG and move the app into Applications. [Apple’s explanation of macOS app alerts](https://support.apple.com/en-us/102445)
+- On macOS, choose Apple silicon for an M-series Mac running macOS 13 Ventura or later, or Intel for an Intel Mac running macOS 12 Monterey or later. Both 1.1.0 builds are signed with Developer ID and notarized by Apple. Open the DMG and move the app into Applications. [Apple’s explanation of macOS app alerts](https://support.apple.com/en-us/102445)
 
 The Windows installer registers `karastudio-cli` on PATH for the selected installation scope. Open a new terminal after setup. Windows lists the Studio name and version separately. Upgrades in the same installation folder and scope preserve the existing shortcut identity used for Start and taskbar pins. The Debian package adds the command under `/usr/bin`. Portable and drag-and-drop builds can run the CLI from the application folder. See the [CLI guide](cli.md).
 
@@ -86,7 +86,7 @@ The **Sync hosted KaraStudio downloads to GitHub Releases** workflow checks for 
 
 Capture the desktop editor, lyric timing, and Preferences from the release source using a disposable profile and synthetic project. Use at least one Day and one Night view. Keep user media, names, system notifications, account pages, and credentials out of the frame.
 
-On a machine with Node.js 24, the desktop capture helper opens a synthetic project in a disposable profile and saves the three 1440 × 900 screens. Build the checkout first, or pass the path to the packaged desktop executable as the last argument.
+On a machine with Node.js 24, the desktop capture helper opens a synthetic project in a disposable profile and saves seven 1440 × 900 screens covering Appearance, title cards, export, timing, search, singer assignments and keyboard preferences. Build the checkout first, or pass the path to the packaged desktop executable as the last argument.
 
     node scripts/screenshots/capture-studio.mjs release/screenshots
 

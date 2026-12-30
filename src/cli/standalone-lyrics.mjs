@@ -1,3 +1,4 @@
+import { songMetadata } from '../domain/song-metadata.ts';
 import { lstat, mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chooseAlignmentStem, isIsolatedAlignmentStem } from '../domain/alignment-source.ts';
@@ -76,9 +77,9 @@ export async function formatLyricsFile({ lyricsFile, output, formatting, width, 
 function getLyricOutput(output, project) {
   const ext = path.extname(output).toLowerCase();
   const { title, artist, lyrics, durationSeconds, singers } = project;
-  if (ext === '.json') return toLyricsJson(title, artist, durationSeconds, lyrics, singers);
+  if (ext === '.json') return toLyricsJson(title, artist, durationSeconds, lyrics, singers, project);
   if (ext === '.srt') return toSrt(lyrics);
-  return toLrc(title, artist, lyrics);
+  return toLrc(title, artist, lyrics, project);
 }
 
 export async function suppliedLyrics(input, requireTiming = false) {
@@ -172,7 +173,7 @@ export async function alignLyricsFromFiles({
   const lyrics = section ? [...lines.slice(0, first), ...synced, ...lines.slice(last)] : synced;
   const durationSeconds = Math.max(prior?.durationSeconds ?? 0, result.duration);
   let updated = {
-    ...prior, schema: projectSchema, version: 1, durationSeconds, lyrics, stems: prior?.stems ?? [],
+    ...songMetadata(input ?? {}), ...prior, schema: projectSchema, version: 1, durationSeconds, lyrics, stems: prior?.stems ?? [],
     title: prior?.title ?? (input?.title || path.parse(audioPath).name),
     artist: prior?.artist ?? (input?.artist || ''),
     ...(input?.singers ? { singers: input.singers } : {}),

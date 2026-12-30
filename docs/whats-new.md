@@ -1,5 +1,14 @@
 # What’s New in KaraStudio
 
+## 1.1.0
+
+- Drag a selection box over waveform lines and words to move or copy them together. Find a lyric with **Ctrl+F** or **Cmd+F** and jump to the match. Replace text with optional regular expressions and retain matching timings. Shift the whole song or selected cues by signed milliseconds.
+- Singer marks and lead-ins now show the upcoming singer’s sung color. Lyrics appear earlier when space permits. The countdown ends at the first sung word, overlaps the lead-in and stays hidden on short openings.
+- Add tempo, key, DJ code, track number and studio under **Song details**. Optionally show tempo and key on title cards. Add an MP4 opening track and an optional four-click count-in.
+- Save the project and pending Appearance edits together with **Ctrl+S** or **Cmd+S**. A saved lyric draft remains separate from timed cues until you build them.
+- Select multiple formats in **Export** to write them in order. See progress for each file. Damaged images are identified before video encoding.
+- Open **View → Activity Log** for recent events. Choose export notifications in Preferences. The companion CLI adds batch export, lyric editing, song metadata, desktop launch, safe quit and log access.
+
 ## 1.0.0
 
 - Edit word and syllable text from the Cue Sheet or waveform. Delete an individual word, cut or copy it, and paste it at the playhead. Drag words within or between lines.

@@ -14,7 +14,7 @@ export type StudioStem = {
   id: string; name: string; role: StudioRole; voice: string; path: string; url: string;
   file?: File; durationSeconds: number; volume: number;
 };
-export type StudioProject = {
+export type StudioProject = import('./song-metadata').SongMetadata & {
   schema: 'com.thepropervolume.karaoke-studio'; version: 1; title: string; artist: string;
   durationSeconds: number; stems: Omit<StudioStem, 'file' | 'url'>[]; lyrics: LyricLine[]; importedCdg?: string | null;
   backgroundPath?: string | null; backgroundLoop?: boolean; lyricStyle?: LyricStyle;
@@ -22,6 +22,7 @@ export type StudioProject = {
   brandPalette?: BrandPalette;
   wordTimingDrafts?: WordTimingDrafts;
   flaggedCueIds?: string[];
+  lyricsDraft?: string;
   singers?: StudioSinger[];
 };
 
@@ -129,7 +130,7 @@ export function toPortableKitProject(project: StudioProject): StudioProject {
       ? { ...style, customFont: { ...customFont, path: portableLyricFontPath(customFont.path) } } : style;
   }
   const videoPresentation = normalizeVideoPresentation(portable.videoPresentation);
-  for (const kind of ['logo', 'openingAnimation', 'closingAnimation'] as const) {
+  for (const kind of ['logo', 'openingAnimation', 'closingAnimation', 'openingAudio'] as const) {
     const asset = videoPresentation[kind];
     if (asset.path) asset.path = portableVideoPath(kind, asset.path);
   }

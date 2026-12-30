@@ -1,5 +1,8 @@
+import activity from '../main/activity.cjs';
+import control from '../main/app-control.cjs';
+import { metadataFromOptions } from '../domain/song-metadata.ts';
 import { spawn } from 'node:child_process';
-import { access, copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -14,19 +17,18 @@ import cloud from '../main/cloud-separators.cjs';
 import modelLibrary from '../main/model-library.cjs';
 import songSource from '../main/song-source.cjs';
 import songImport from '../main/song-import.cjs';
-import mediaNames from '../main/media-filename.cjs';
+import exportQueue from '../main/export-queue.cjs';
+import { exportProgress } from './export-progress.mjs';
+import { checkFormats, exportFormats } from '../domain/export-formats.ts';
 import { alignmentEngines, alignmentLanguageFor, isAlignmentEngine, isCloudAlignmentEngine, isLocalAlignmentEngine } from '../domain/alignment-engines.ts';
 import { appearanceSections, appearanceFontSections } from '../domain/appearance-presets.ts';
-import { toLrc, toLyricsJson, toSrt } from '../domain/lyrics-formats.ts';
-import { toPortableKitProject } from '../domain/project.ts';
 import { addProjectStems, loadProject, projectCommand, projectFile, projectRevision, saveProject } from './project-commands.mjs';
 import { alignFlaggedProject, alignLyricsFromFiles, formatLyricsFile } from './standalone-lyrics.mjs';
 import { normalizeLyricFormatOptions, validateLyricFormatOptions } from '../domain/lyric-format.ts';
 import { version } from '../../package.json';
-import { videoPresentationAssets } from '../domain/video-presentation.ts';
-import { normalizeVideoExportOptions, offsetExportLyrics } from '../domain/video-export-options.ts';
+import { normalizeVideoExportOptions } from '../domain/video-export-options.ts';
 import { applyProjectVisuals, projectVisuals } from './project-visuals.mjs';
-import { createSong, renderProjectVideo } from './song-create.mjs';
+import { createSong } from './song-create.mjs';
 import { readSongBranding } from './song-branding.mjs';
 import { exportSongPackage, requirePackageTitle } from './song-package.mjs';
 import { separatedStemRole } from '../domain/separated-stem-role.ts';
@@ -54,12 +56,16 @@ const presetKind = ' <appearance|palette|lyrics|title>';
 const presetSections = ' [--sections <' + appearanceSections.join('|') + ',...>]';
 const presetTransfer = presetSections + ' [--fonts <' + appearanceFontSections.join('|') + ',...> | --no-font]';
 
+const metadataFlags = ' [--bpm <tempo>] [--key <key>] [--dj-code <code>] [--track-number <number>] [--studio <producer>]';
 const commands = {
-  'project init': ' [--title <title>] [--artist <artist>] [--duration <seconds>] [--force]',
+  'app open': ' [--project <project-file>] [--app <desktop-executable>]',
+  'app quit': '',
+  'app logs': ' [--window | --limit <count>]',
+  'project init': ' [--title <title>] [--artist <artist>] [--duration <seconds>] [--force]' + metadataFlags,
   'project info': '',
   'project open': ' [--app <desktop-executable>]',
   'project import-kit': ' <kit.tpvkit>',
-  'project metadata': ' [--title <title>] [--artist <artist>] [--duration <seconds>]',
+  'project metadata': ' [--title <title>] [--artist <artist>] [--duration <seconds>]' + metadataFlags,
   'project backdrop': ' [<image-or-video>] [--loop | --no-loop] | --clear',
   'project files': '',
   'project relink': ' <asset> <file>',
@@ -78,18 +84,22 @@ const commands = {
   'audio process': audioSourceFlags + ' --output <directory> [--artist <artist>] [--title <title>]' + separationFlags + ' [--approve-cloud]' + credentialFlags,
   'audio download': ' --url <url> --output <file.wav> [--yt-dlp <exe>] [--ffmpeg <exe>] [--force]',
   'song import': ' --url <url> (--output <existing-directory> | --output-dir <new-directory>)' +
-    ' [--artist <artist>] [--title <title>] [--yt-dlp <exe>] [--ffmpeg <exe>]',
+    ' [--artist <artist>] [--title <title>] [--yt-dlp <exe>] [--ffmpeg <exe>]' + metadataFlags,
   'song create': audioSourceFlags + ' --artist <artist> --title <title> --output-dir <new-directory>' +
     ' [--lyrics <file> | --lyrics-source <source>] [--album <album>] [--lyrics-duration <seconds>] [--ktools-home <directory>] [--lyrics-python <exe>]' +
     separationFlags + alignmentFlags + ' [--timing <align|keep>] [--align-source <lead|original>] [--require-lead] [--backing-volume <0–1>]' +
     ' [--instrumental <file> [--lead-vocal <file>] [--backing-vocal <file>]]' +
     ' [--branding <branding.json>] [--appearance <preset.json>] [--style <preset.json>] [--presentation <preset.json>] [--backdrop <file>] [--no-loop]' +
-    videoFlags + ' [--package | --project-only] [--approve-cloud]' + credentialFlags,
+    videoFlags + metadataFlags + ' [--package | --project-only] [--approve-cloud]' + credentialFlags,
   'lyrics import': ' <file> [--mapping <mapping.json>]',
   'lyrics show': ' [<line>]',
   'lyrics set': ' <text-file> | --text <lyrics>',
   'lyrics line': ' <line> [--text <text>] [--start <seconds>] [--end <seconds>]',
   'lyrics word': ' <line> <word> [--start <seconds>] [--end <seconds>]',
+  'lyrics find': ' <pattern> [--regex] [--case-sensitive]',
+  'lyrics replace': ' <pattern> <replacement> [--regex] [--case-sensitive] [--first]',
+  'lyrics move': ' <line[:word]> ... --offset-ms <milliseconds>',
+  'lyrics copy': ' <line[:word]> ... --at <time>',
   'lyrics shift': ' [<line> ...] --offset-ms <milliseconds>',
   'lyrics resize': ' <line> [--start <seconds>] [--end <seconds>]',
   'lyrics split': ' <line> --at <time>',
@@ -117,6 +127,7 @@ const commands = {
   'export video': ' [--output <file>]' + videoFlags + ' [--ffmpeg <exe>] [--force]',
   'export package': ' --output-dir <new-directory>' + videoFlags + ' [--ffmpeg <exe>]',
   'export kit': ' [--output <file>] [--force]',
+  'export batch': ' --formats <' + Object.keys(exportFormats).join('|') + ',...> --output-dir <directory>' + videoFlags + ' [--ffmpeg <exe>] [--force]',
   'settings show': '',
   'settings get': ' <key>',
   'settings set': ' <key> <value>',
@@ -155,11 +166,15 @@ const commands = {
   upgrade: '',
 };
 
-const booleanOptions = new Set(['help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'loop', 'clear', 'original', 'status',
+for (const name of Object.keys(commands)) {
+  if (name.startsWith('export ') || name === 'song create') commands[name] += ' [--notify]';
+}
+const booleanOptions = new Set(['window', 'notify', 'regex', 'case-sensitive', 'first', 'help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'loop', 'clear', 'original', 'status',
   'approve-cloud', 'flagged', 'reassign', 'update', 'no-font', 'include-media', 'from-project', 'reset', 'default', 'package', 'create',
   'project-only', 'require-lead', 'from-stdin']);
 const profileGroups = new Set(['fonts', 'presets', 'recent', 'recovery', 'shortcuts']);
 const standaloneCommands = new Set([
+  'app open', 'app quit', 'app logs',
   'audio download', 'audio process', 'audio models', 'stems models', 'lyrics format',
   'lyrics setup', 'lyrics languages', 'models list', 'models download', 'song create', 'song import',
   'completion', 'completion install', 'update status', 'update download', 'update install', 'upgrade', 'settings desktop',
@@ -203,15 +218,6 @@ function positionals(args, count) {
   if (args.positional.length !== count) usage('Use --help after the command for its arguments.');
 }
 
-function lyricContents(project, lyrics = project.lyrics) {
-  const { title, artist, durationSeconds, singers } = project;
-  return {
-    json: toLyricsJson(title, artist, durationSeconds, lyrics, singers),
-    lrc: toLrc(title, artist, lyrics),
-    srt: toSrt(lyrics),
-  };
-}
-
 function getVideoOptions(options) {
   const rawOffset = options['lyric-offset-ms'];
   if (rawOffset !== undefined && !/^[+-]?\d+$/.test(rawOffset)) usage('Provide a whole number of milliseconds for --lyric-offset-ms.');
@@ -233,65 +239,28 @@ async function exportProject(action, args, settings) {
   }
   const file = projectFile(args);
   const project = await loadProject(file);
-  const format = args.positional[0] === 'elrc' ? 'lrc' : args.positional[0];
-  if (action === 'lyrics' && !['json', 'lrc', 'srt', 'cdg'].includes(format)) usage('Choose json, lrc, srt, or cdg.');
-  const extension = action === 'video' ? 'mp4' : action === 'kit' ? 'tpvkit' : format;
-  const destination = args.options.output === undefined
-    ? path.join(path.dirname(file), mediaNames.projectOutputBase(project) + '.' + extension)
-    : path.resolve(requiredOption(args.options, 'output'));
-  const customFontPath = project.lyricStyle?.font === 'custom' ? project.lyricStyle.customFont?.path : undefined;
-  const protectedFiles = [file, settingsFile(args.options), project.backgroundPath, project.importedCdg, customFontPath,
-    ...project.stems.map(stem => stem.path), ...videoPresentationAssets(project.videoPresentation)];
-  const resolvedDestination = await realpath(destination).catch(() => destination);
-  const samePath = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
-  for (const input of protectedFiles.filter(Boolean)) {
-    const resolvedInput = await realpath(input).catch(() => input);
-    if (samePath(resolvedInput, resolvedDestination)) throw new Error('Choose an output path different from project, settings, and source files.');
-  }
-  const overwrite = Boolean(args.options.force);
-  if (!overwrite && await access(destination).then(() => true, error => {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  })) throw new Error('Output already exists. Pass --force to replace it.');
+  const batch = action === 'batch';
+  const kind = args.positional[0] === 'elrc' ? 'lrc' : args.positional[0];
   if (action === 'lyrics') {
-    const shifted = offsetExportLyrics(project.lyrics, videoOptions.lyricOffsetMs);
-    if (format === 'cdg') {
-      if (args.options.original || !project.lyrics.length) {
-        if (!project.importedCdg) throw new Error('Attach an original CD+G file or add timed lyric cues first.');
-        if (videoOptions.lyricOffsetMs) usage('A lyric offset requires editable cues. The original CD+G is an exact copy.');
-        await operations.exportCdg({ cdgPath: project.importedCdg }, destination, overwrite);
-      } else {
-        const duration = project.durationSeconds || shifted.reduce((end, line) => Math.max(end, line.endSeconds), 0);
-        await operations.exportCdg({
-          duration,
-          title: project.title,
-          artist: project.artist,
-          lyrics: shifted,
-          lyricStyle: project.lyricStyle,
-          singers: project.singers,
-          customFontPath,
-          ffmpegPath,
-        }, destination, overwrite);
-      }
-    } else {
-      if (args.options.original || args.options.ffmpeg) usage('--original and --ffmpeg apply to CD+G export.');
-      await operations.writeOutput(destination, overwrite, file => writeFile(file, lyricContents(project, shifted)[format], 'utf8'));
-    }
-  } else if (action === 'video') {
-    await renderProjectVideo(project, videoOptions, ffmpegPath, destination, overwrite);
-  } else {
-    const { json, lrc, srt } = lyricContents(project);
-    await operations.exportKit({
-      manifest: JSON.stringify(toPortableKitProject(project), null, 2),
-      lyrics: { 'lyrics.json': json, 'lyrics.enhanced.lrc': lrc, 'lyrics.srt': srt },
-      stems: project.stems,
-      cdgPath: project.importedCdg,
-      backgroundPath: project.backgroundPath,
-      videoPresentation: project.videoPresentation,
-      customFontPath,
-    }, destination, overwrite);
+    if (!['json', 'lrc', 'srt', 'cdg'].includes(kind)) usage('Choose json, lrc, srt, or cdg.');
+    if (kind !== 'cdg' && (args.options.original || args.options.ffmpeg)) usage('--original and --ffmpeg apply to CD+G export.');
+    if (kind === 'cdg' && (args.options.original || !project.lyrics.length) && videoOptions.lyricOffsetMs)
+      usage('A lyric offset requires editable cues. The original CD+G is an exact copy.');
   }
-  return { output: destination };
+  const formats = batch ? requiredOption(args.options, 'formats').split(',').map(value => value.trim().toLowerCase())
+    : [action === 'video' ? 'mp4' : action === 'kit' ? 'tpvkit' : args.options.original ? 'original-cdg' : kind];
+  try { checkFormats(formats); } catch (error) { usage(error.message); }
+  const directory = batch ? path.resolve(requiredOption(args.options, 'output-dir')) : path.dirname(file);
+  if (batch) await mkdir(directory, { recursive: true });
+  const destination = batch || args.options.output === undefined ? undefined : path.resolve(requiredOption(args.options, 'output'));
+  const progress = exportProgress(args.reportProgress ? message => console.error(diagnosticText(message)) : undefined);
+  const outputs = await exportQueue.runExportQueue({
+    project, formats, directory, destination, ffmpegPath, videoOptions, overwrite: Boolean(args.options.force),
+    protectedFiles: [file, settingsFile(args.options)],
+    onProgress: ({ index, total, format, phase, fraction }) =>
+      progress?.((index + 1) + '/' + total + ' ' + exportFormats[format].label + ' · ' + phase, fraction),
+  });
+  return batch ? { outputs } : { output: outputs[formats[0]] };
 }
 
 async function fetchLyrics(args, dependencies) {
@@ -590,7 +559,7 @@ async function importSong(args, settings) {
   const cancel = () => controller.abort();
   process.on('SIGINT', cancel);
   try {
-    return await songImport.importSong({ url, ...destination, title: options.title, artist: options.artist,
+    return await songImport.importSong({ url, ...metadataFromOptions(options), ...destination, title: options.title, artist: options.artist,
       ffmpegPath: options.ffmpeg || settings.ffmpegPath, signal: controller.signal,
       ytDlpPath: options['yt-dlp'] === undefined ? undefined : requiredOption(options, 'yt-dlp'),
       onProgress: args.reportProgress ? message => console.error(diagnosticText(message)) : undefined });
@@ -649,7 +618,7 @@ async function produceSong(args, settings) {
       ffmpegPath, align: align.run, progress });
   }
   return createSong({
-    directory, title, artist, audio, lyricFile, timing, alignSource, backingVolume, videoOptions, ffmpegPath,
+    directory, title, artist, ...metadataFromOptions(options), audio, lyricFile, timing, alignSource, backingVolume, videoOptions, ffmpegPath,
     inputStems, projectOnly: options['project-only'], requireLead: options['require-lead'],
     backgroundPath, backgroundLoop: true,
     lyricLookup: { duration, source: optional('lyrics-source'), album: optional('album'), ktoolsHome: optional('ktools-home'),
@@ -673,10 +642,14 @@ async function produceSong(args, settings) {
   });
 }
 
-async function openDesktop(args) {
-  positionals(args, 0);
-  const file = projectFile(args);
-  await loadProject(file);
+async function openDesktop(args, { blank = false, notification } = {}) {
+  if (!notification) positionals(args, 0);
+  const file = notification || blank && !args.options.project ? undefined : projectFile(args);
+  if (file) await loadProject(file);
+  const flags = notification ? ['--studio-notify=' + notification] : [
+    ...(args.options.profile || process.env.KARASTUDIO_PROFILE ? ['--user-data-dir=' + desktopProfileDirectory(args.options)] : []),
+    ...(file ? ['--studio-project=' + file] : []),
+  ];
 
   const root = path.join(__dirname, '..');
   const electronDirectory = path.join(root, 'node_modules', 'electron', 'dist');
@@ -697,13 +670,47 @@ async function openDesktop(args) {
     await new Promise((resolve, reject) => {
       const env = { ...process.env };
       delete env.ELECTRON_RUN_AS_NODE;
-      const child = spawn(executable, [...prefix, '--studio-project=' + file], { detached: true, stdio: 'ignore', env });
+      const child = spawn(executable, [...prefix, ...flags], { detached: true, stdio: 'ignore', env });
       child.once('error', reject);
       child.once('spawn', () => { child.unref(); resolve(); });
     });
-    return { project: file, executable };
+    return { project: file, executable, status: 'launch requested' };
   }
   throw new Error(productName + ' was not found. Set --app to the installed executable.');
+}
+
+async function appCommand(action, args) {
+  positionals(args, 0);
+  const profile = desktopProfileDirectory(args.options);
+  if (action === 'open') return openDesktop(args, { blank: true });
+  if (action === 'logs' && !args.options.window) {
+    const limit = Number(args.options.limit ?? 50);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) usage('Choose --limit from 1 to 500.');
+    return activity.readActivity(profile, limit);
+  }
+  if (args.options.window && args.options.limit !== undefined) usage('Choose --window or --limit.');
+  const status = await control.request(profile, action);
+  if (status === 'busy') throw Object.assign(new Error('Finish active work and save unsaved edits before quitting KaraStudio.'), { exitCode: 75 });
+  if (status === 'unavailable') throw Object.assign(new Error('No running KaraStudio responded for this profile.'), { exitCode: 69 });
+  return { action, status };
+}
+
+async function runExport(command, args, settings, run) {
+  let result = 'error';
+  try {
+    const output = await run();
+    result = 'success';
+    return output;
+  } finally {
+    try {
+      const profile = desktopProfileDirectory(args.options);
+      activity.recordActivity(profile, 'CLI', command, result);
+      if (args.options.notify && activity.shouldNotify(settings.notifications, result)) {
+        const status = await control.request(profile, result);
+        if (status === 'unavailable') await openDesktop(args, { notification: result });
+      }
+    } catch { /* Logging and optional notifications cannot fail a successful export. */ }
+  }
 }
 
 async function dispatch(command, args) {
@@ -713,6 +720,7 @@ async function dispatch(command, args) {
     const resolve = await (resolver ??= createCliCredentialResolver(args.options));
     return resolve(...parameters);
   };
+  if (group === 'app') return appCommand(action, args);
   if (profileGroups.has(group)) return profileCommand(group, action, args);
   if (group === 'integrations') return integrationCommand(action, args);
   if (command === 'settings desktop') return desktopSettingsCommand(args, desktopProfileDirectory(args.options));
@@ -730,7 +738,7 @@ async function dispatch(command, args) {
   const dependencies = { alignmentLanguage: settings.alignmentLanguage,
     probeAudio: (file, executable) => operations.probeAudio(file, executable || settings.ffmpegPath) };
   if (group === 'settings') return settingsCommand(action, args, state);
-  if (group === 'export') return exportProject(action, args, settings);
+  if (group === 'export') return runExport(command, args, settings, () => exportProject(action, args, settings));
   if (command === 'project open') return openDesktop(args);
   if (group === 'project' && ['files', 'copy', 'relink'].includes(action)) {
     return projectFilesCommand(action, args, { ...dependencies, ffmpegPath: settings.ffmpegPath,
@@ -748,7 +756,8 @@ async function dispatch(command, args) {
   if (command === 'audio process') return separate(args, settings, dependencies, true);
   if (command === 'audio download') return downloadAudio(args, settings);
   if (command === 'song import') return importSong(args, settings);
-  if (command === 'song create') return produceSong(args, settings);
+  if (command === 'song create') return args.options['project-only'] ? produceSong(args, settings)
+    : runExport(command, args, settings, () => produceSong(args, settings));
   if (group === 'models') {
     positionals(args, action === 'download' ? 1 : 0);
     if (args.options.project !== undefined) usage('--project does not apply to model management.');
@@ -810,6 +819,10 @@ async function main(argv) {
     return;
   }
 
+  // Node treats a separate negative argument as another option unless attached.
+  for (let i = 0; i < argv.length - 1 && argv[i] !== '--'; i++) {
+    if (argv[i] === '--offset-ms' && /^-\d+$/.test(argv[i + 1])) argv.splice(i, 2, '--offset-ms=' + argv[i + 1]);
+  }
   const discovery = discover(argv);
   const [first, second, third] = discovery.positionals;
   const [group, action] = first === 'help' ? [second, third] : [first, second];

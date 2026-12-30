@@ -67,7 +67,7 @@ test('upgrades the old factory tap binding and preserves an explicitly assigned 
   const directory = await mkdtemp(join(tmpdir(), 'studio-keybindings-migration-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, 'keybindings.json');
-  const { 'split-line': _splitLine, 'undo-project': _undoProject, 'redo-project': _redoProject, ...legacyDefaults } = DEFAULT_STUDIO_SHORTCUTS;
+  const { 'find-lyrics': _findLyrics, 'split-line': _splitLine, 'undo-project': _undoProject, 'redo-project': _redoProject, ...legacyDefaults } = DEFAULT_STUDIO_SHORTCUTS;
   const previousDefaults = { ...legacyDefaults, 'tap-timing': ['Space'] };
   await writeFile(file, JSON.stringify(previousDefaults, null, 2) + '\n', 'utf8');
   const shortcuts = createStudioShortcuts(file);

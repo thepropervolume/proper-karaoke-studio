@@ -59,6 +59,15 @@ applies the chosen preset to the saved project.
 Omit
 .B \-\-output
 for video, lyric, CD+G, or kit export to use Artist \- Track Name beside the project.
+.PP
+.B "export batch \-\-formats cdg,mp4,tpvkit \-\-output-dir Karaoke"
+exports several formats in the specified order. Choose from mp4, cdg,
+original-cdg, mp3g (paired MP3 and CD+G in a ZIP), tpvkit, json, lrc and srt.
+Kits and original graphics preserve the source timing. Existing outputs require
+.BR \-\-force .
+The queue checks destinations first, then tries each format even if a render
+fails. Any failure results in a nonzero exit. Interactive text mode reports
+progress on stderr. Use \-\-quiet to suppress it.
 .SH LOCAL LYRIC ALIGNMENT
 .B lyrics align
 accepts
@@ -81,6 +90,14 @@ dismisses all saved flags.
 sets the sung and upcoming colors independently. Use #RRGGBB or #RRGGBBAA,
 or use auto for the computed color. Color slots are included in lyric appearance
 presets. Singer names and cue assignments stay in the project.
+.SH OPENING AUDIO AND COUNT-IN
+.B project presentation --set openingAudio.path=Intro.wav
+plays a sound from the first frame of the MP4. Set
+.B openingAudio.overlapSong=false
+to cut it when the song starts. Set
+.B openingAudio.fourClicks=true
+to add four clicks before the first timed lyric in MP4 and MP3+G.
+The count-in is off by default and uses the song tempo or 120 BPM if unset.
 .SH APPEARANCE PRESETS
 .B presets save appearance
 saves lyric styling and cue bars, title screens, the backdrop, logo,
@@ -97,7 +114,7 @@ lists the sections and font references in an exported preset.
 select all available sections and fonts by default.
 .B --sections
 accepts a comma-separated list of lyrics, title, backdrop, logo,
-openingAnimation, closingAnimation, and palette.
+openingAnimation, closingAnimation, openingAudio, and palette.
 .B --fonts
 chooses custom fonts for lyrics and title.
 .B --no-font
@@ -176,6 +193,27 @@ Genius via ktools. Save the access token in
 .PP
 Cloud separation and lyric alignment still require
 .BR \-\-approve-cloud .
+.SH EDITING AND PRODUCTION
+Use lyrics find PATTERN or lyrics replace PATTERN REPLACEMENT with optional
+.BR \-\-regex " and " \-\-case-sensitive .
+Replacement applies to all occurrences unless you specify
+.BR \-\-first .
+Use lyrics move 2 3:1 \-\-offset-ms=250 to move line 2 and the first word of line 3.
+Use lyrics copy 2 3:1 \-\-at 45.5 to duplicate them at 45.5 seconds.
+Use lyrics shift \-\-offset-ms=-125 to move the whole song earlier by 125 milliseconds.
+.PP
+Project metadata, project init, song import and song create accept
+.BR \-\-bpm ", " \-\-key ", " \-\-dj-code ", " \-\-track-number " and " \-\-studio .
+Project presentation accepts repeated
+.B \-\-set
+options including titleCard.showTempoKey=true, openingAudio.path=Intro.wav,
+openingAudio.overlapSong=false and openingAudio.fourClicks=true.
+Clicks default off and use 120 BPM when tempo is unset.
+.SH DESKTOP
+Use app open with an optional \-\-project FILE, app logs with \-\-window or \-\-limit N,
+and app quit. An accepted quit requests shutdown. Busy or unsaved editors return 75.
+Use \-\-notify on export or song create to request a desktop alert.
+Configure settings set notifications or settings desktop notifications with all, errors or off.
 .SH UPGRADE
 Save your project, let other bundled commands finish, and quit KaraStudio.
 Run the CLI bundled with the installed application.

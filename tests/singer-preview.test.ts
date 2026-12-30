@@ -56,7 +56,7 @@ test('Studio keeps the configured color when the active singer has no singer-one
   assert.deepEqual(singerLyricColors(style, 1), { activeColor: style.highlightColor, inactiveColor: style.textColor });
 });
 
-test('singer marks follow visible row runs and paint the upcoming or sung ink', () => {
+test('singer marks follow visible row runs and always use the sung ink', () => {
   const rows = [
     { singer: 1 as const, showAt: 0, hideAt: 2, centerY: 300, fontSize: 85 },
     { singer: 1 as const, showAt: 0, hideAt: 3, centerY: 420, fontSize: 85 },
@@ -80,7 +80,7 @@ test('singer marks follow visible row runs and paint the upcoming or sung ink', 
   };
   const canvas = { width: 640, height: 360, getContext: () => context } as unknown as HTMLCanvasElement;
   paintKaraFunLyrics(canvas, timing, 1.25, { respectPageColors: true });
-  assert.deepEqual(fills, ['#ff6600a0', '#ff000080', '#7373ff'], 'one mark per singer run plus the active-color approach cursor');
+  assert.deepEqual(fills, ['#ff000080', '#ff000080', '#0000ff'], 'one mark per singer run plus the active-color approach cursor');
   fills.length = 0;
   paintKaraFunLyrics(canvas, timing, 2.9, { respectPageColors: true });
   assert.deepEqual(fills, ['#ff000080', '#0000ff']);

@@ -1,8 +1,11 @@
+import { metadataFromOptions, songMetadata } from '../domain/song-metadata.ts';
 import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname, resolve } from 'node:path';
 import { newLyricLines, seedTimedWords } from '../domain/project.ts';
 import { editLyricTimingText, lyricTimingTokens } from '../domain/lyric-timing-text.ts';
+import { findLyrics, replaceLyrics } from '../domain/lyric-search.ts';
+import { copyBlocks, moveBlocks, pasteBlocks } from '../domain/waveform-selection.ts';
 import { shiftLyricTimings } from '../domain/shift-lyrics.ts';
 import { parseLyricsFile, parseStamp } from '../domain/lyrics-formats.ts';
 import { mapJsonLyrics } from '../domain/json-lyric-mapping.ts';
@@ -104,6 +107,25 @@ function lyricIndexes(lines, positional, { allByDefault = false } = {}) {
     ? lines.keys() : positional.map(key => findIndex(lines, key, 'line')));
 }
 
+function offsetMilliseconds(options) {
+  const rawOffset = option(options, 'offset-ms');
+  const offsetMs = Number(rawOffset);
+  if (!rawOffset || !/^[+-]?\d+$/.test(rawOffset) || !Number.isSafeInteger(offsetMs)) {
+    throw Object.assign(new Error('Provide a signed whole number of milliseconds with --offset-ms. For example, --offset-ms=-250.'), { exitCode: 2 });
+  }
+  return offsetMs;
+}
+
+function blockReference(lines, selector) {
+  const match = /^(.+):(\d+)$/.exec(selector);
+  const lineId = match?.[1] ?? selector;
+  const line = lines[findIndex(lines, lineId, 'line')];
+  if (!match) return { lineId: line.id };
+  const wordIndex = Number(match[2]) - 1;
+  if (!line.words[wordIndex]) throw new Error('No timed word matches ' + selector + '. Use one-based line:word indexes.');
+  return { lineId: line.id, wordIndex };
+}
+
 function requiredTime(options, name) {
   const value = timeOption(options, name);
   if (value === undefined) throw Object.assign(new Error(`Supply --${name} in seconds or as a lyric timestamp.`), { exitCode: 2 });
@@ -136,8 +158,9 @@ function withTiming(cue, options) {
 }
 
 function updateMetadata(project, options) {
+  const { bpm, key, trackNumber, studio, djCode, ...rest } = project;
   return {
-    ...project,
+    ...rest, ...metadataFromOptions(options, project),
     title: option(options, 'title') ?? project.title,
     artist: option(options, 'artist') ?? project.artist,
     durationSeconds: timeOption(options, 'duration') ?? project.durationSeconds,
@@ -171,6 +194,7 @@ async function importLyrics(project, source, mapping) {
   if (!imported.lines.length) throw new Error('The file contains no timed lyrics. Import a .txt file for plain text.');
   return {
     ...project,
+    ...songMetadata(imported),
     title: imported.title || project.title,
     artist: imported.artist || project.artist,
     lyrics: imported.lines,
@@ -570,12 +594,41 @@ export async function projectCommand(group, action, args, { probeAudio, expected
     });
     return { projectPath, singers };
   }
-  if (group === 'lyrics' && action === 'shift') {
-    const rawOffset = option(options, 'offset-ms');
-    const offsetMs = Number(rawOffset);
-    if (!rawOffset || !/^[+-]?\d+$/.test(rawOffset) || !Number.isSafeInteger(offsetMs)) {
-      throw Object.assign(new Error('Provide a signed whole number of milliseconds with --offset-ms. For example, --offset-ms=-250.'), { exitCode: 2 });
+  if (group === 'lyrics' && (action === 'find' || action === 'replace')) {
+    const length = action === 'find' ? 1 : 2;
+    count(positional, length, length, 'lyrics ' + action + ' <pattern>' + (length === 2 ? ' <replacement>' : '') + ' [--regex] [--case-sensitive]');
+    let hits;
+    try {
+      hits = findLyrics(project.lyrics, { pattern: positional[0], regex: flag(options, 'regex'), caseSensitive: flag(options, 'case-sensitive') });
+    } catch (error) { throw Object.assign(error, { exitCode: 2 }); }
+    if (action === 'find') return { projectPath, matches: hits.map(({ cue, lineId, text, index, startSeconds, wordIndex }) => ({
+      cue, lineId, text, index, startSeconds, ...(wordIndex === undefined ? {} : { word: wordIndex + 1 }), line: project.lyrics[cue - 1].text,
+    })) };
+    const selected = flag(options, 'first') ? hits.slice(0, 1) : hits;
+    const result = replaceLyrics(project.lyrics, project.wordTimingDrafts ?? {}, selected, positional[1]);
+    if (result.affectedIds.length) await saveProject(projectPath, { ...project, lyrics: result.lines, wordTimingDrafts: result.wordTimingDrafts }, { expectedRevision: revision });
+    return { projectPath, matches: selected.length, changedLines: result.affectedIds.length };
+  }
+  if (group === 'lyrics' && (action === 'copy' || action === 'move')) {
+    count(positional, 1, Infinity, 'lyrics ' + action + ' <line[:word]> ... ' + (action === 'copy' ? '--at <time>' : '--offset-ms <milliseconds>'));
+    const blocks = positional.map(selector => blockReference(project.lyrics, selector));
+    const drafts = project.wordTimingDrafts ?? {};
+    const duration = project.durationSeconds || Infinity;
+    let result;
+    if (action === 'copy') {
+      const clip = copyBlocks(project.lyrics, drafts, blocks);
+      if (!clip) throw new Error('The selection could not be copied. Check its word timings.');
+      result = pasteBlocks(project.lyrics, drafts, clip, requiredTime(options, 'at'), duration);
+      if (!result) throw new Error('The selection does not fit at this time. Choose an earlier point.');
+    } else {
+      result = moveBlocks(project.lyrics, drafts, blocks, offsetMilliseconds(options) / 1000, duration);
+      if (!result) return { projectPath, affectedIds: [], offsetMs: 0 };
     }
+    await saveProject(projectPath, { ...project, lyrics: result.lines, wordTimingDrafts: result.wordTimingDrafts }, { expectedRevision: revision });
+    return { projectPath, affectedIds: result.affectedIds, ...(action === 'move' ? { offsetMs: Math.round(result.delta * 1e6) / 1000 } : {}) };
+  }
+  if (group === 'lyrics' && action === 'shift') {
+    const offsetMs = offsetMilliseconds(options);
     if (!project.lyrics.length) throw new Error('Import or set lyrics before shifting their timing.');
     const indexes = lyricIndexes(project.lyrics, positional, { allByDefault: true });
     const selected = new Set(Array.from(indexes, index => project.lyrics[index].id));

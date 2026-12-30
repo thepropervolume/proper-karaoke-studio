@@ -1,9 +1,10 @@
+import type { OpeningAudio } from './opening-audio';
 import { normalizeLyricStyle, type LyricStyle } from './lyric-style';
 import { normalizeBrandPalette, type BrandPalette } from './brand-palette';
 import { normalizeTitleCard, normalizeVideoPresentation, type TitleCardStyle, type VideoAnimation, type VideoLogo } from './video-presentation';
 
 export const appearanceFontSections = ['lyrics', 'title'] as const;
-export const appearanceSections = [...appearanceFontSections, 'backdrop', 'logo', 'openingAnimation', 'closingAnimation', 'palette'] as const;
+export const appearanceSections = [...appearanceFontSections, 'backdrop', 'logo', 'openingAnimation', 'closingAnimation', 'openingAudio', 'palette'] as const;
 export type AppearanceSection = typeof appearanceSections[number];
 export type AppearanceFontSection = typeof appearanceFontSections[number];
 export type AppearanceBackdrop = { backgroundPath: string | null; backgroundLoop: boolean };
@@ -13,6 +14,7 @@ export type AppearanceBundle = {
   backdrop?: AppearanceBackdrop;
   logo?: VideoLogo;
   openingAnimation?: VideoAnimation;
+  openingAudio?: OpeningAudio;
   closingAnimation?: VideoAnimation;
   palette?: BrandPalette;
 };
@@ -43,9 +45,9 @@ export type AppearanceLibrary<K extends AppearanceKind> = {
 function normalizedSections(value: AppearanceBundle): Required<AppearanceBundle> {
   const { presetName: _name, ...lyrics } = normalizeLyricStyle(value.lyrics);
   const { title: _song, subtitle: _artist, ...title } = normalizeTitleCard(value.title);
-  const { logo, openingAnimation, closingAnimation } = normalizeVideoPresentation(value);
+  const { logo, openingAnimation, closingAnimation, openingAudio } = normalizeVideoPresentation(value);
   const backdrop = { backgroundPath: value.backdrop?.backgroundPath ?? null, backgroundLoop: value.backdrop?.backgroundLoop !== false };
-  return { lyrics, title, backdrop, logo, openingAnimation, closingAnimation, palette: normalizeBrandPalette(value.palette) };
+  return { lyrics, title, backdrop, logo, openingAnimation, closingAnimation, openingAudio, palette: normalizeBrandPalette(value.palette) };
 }
 
 /** Compare saved sections while keeping song metadata and the preset association out of the comparison. */

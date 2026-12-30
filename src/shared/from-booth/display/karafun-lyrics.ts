@@ -90,7 +90,7 @@ function paintLine(context: CanvasRenderingContext2D, line: KaraFunLine, page: K
     context.save();
     context.beginPath();
     context.roundRect(indicator.x, indicator.y, indicator.width, indicator.height, indicator.width / 2);
-    context.fillStyle = position < line.syllables[0].startSeconds ? inactiveColor : activeColor;
+    context.fillStyle = activeColor;
     context.strokeStyle = indicator.strokeColor;
     context.lineWidth = indicator.strokeWidth;
     context.fill();

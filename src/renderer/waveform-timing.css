@@ -108,3 +108,10 @@
 .waveform-track[data-zoom-cursor="in"] * { cursor: zoom-in; }
 .waveform-track[data-zoom-cursor="out"],
 .waveform-track[data-zoom-cursor="out"] * { cursor: zoom-out; }
+.waveform-marquee {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid var(--waveform-selection);
+  background: color-mix(in srgb, var(--waveform-selection) 25%, transparent);
+  z-index: 4;
+}

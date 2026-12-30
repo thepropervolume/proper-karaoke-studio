@@ -1,3 +1,4 @@
+import { lrcMetadata, readLrcMetadata, songMetadata, type SongMetadata } from './song-metadata';
 import { parseLrc, parseSrt, toLrc as writeLrc, toSrt as writeSrt } from '@thepropervolume/karaoke-core';
 import type { LyricLine, TimedWord } from './project';
 import { cdgSingerRasterColors } from './cdg-encode';
@@ -14,9 +15,9 @@ const asLine = (text: string, startSeconds: number, endSeconds: number, words: T
   id: crypto.randomUUID(), text, startSeconds, endSeconds, words,
 });
 
-export function parseLyricsFile(name: string, content: string): { title?: string; artist?: string; lines: LyricLine[]; singers?: StudioSinger[] } {
+export function parseLyricsFile(name: string, content: string): SongMetadata & { title?: string; artist?: string; lines: LyricLine[]; singers?: StudioSinger[] } {
   const extension = name.toLowerCase().split('.').at(-1);
-  if (extension === 'lrc' || extension === 'elrc') return parseLrc(content);
+  if (extension === 'lrc' || extension === 'elrc') return { ...parseLrc(content), ...readLrcMetadata(content) };
   if (extension === 'srt') return { lines: parseSrt(content) };
   if (extension === 'json') {
     const value = JSON.parse(content);
@@ -32,6 +33,7 @@ export function parseLyricsFile(name: string, content: string): { title?: string
     });
     const singers = normalizeSingers(value.singers, normalizeLyricStyle(value.lyricStyle).highlightColor);
     return {
+      ...songMetadata(value),
       title: typeof value.title === 'string' ? value.title : undefined,
       artist: typeof value.artist === 'string' ? value.artist : undefined,
       lines,
@@ -41,9 +43,9 @@ export function parseLyricsFile(name: string, content: string): { title?: string
   throw new Error('Choose a TPV lyrics JSON, Enhanced LRC, or SRT file.');
 }
 
-export function toLrc(title: string, artist: string, lines: readonly LyricLine[]): string {
+export function toLrc(title: string, artist: string, lines: readonly LyricLine[], metadata: SongMetadata = {}): string {
   // Studio edits line bounds and words independently. Export a valid sequence without rewriting the project.
-  return writeLrc(title, artist, lines.map(line => {
+  return lrcMetadata(metadata) + writeLrc(title, artist, lines.map(line => {
     const startSeconds = Math.max(0, Math.min(line.startSeconds, line.words[0]?.startSeconds ?? line.startSeconds));
     let cursor = startSeconds;
     const words = line.words.map(word => {
@@ -59,9 +61,9 @@ export function toSrt(lines: readonly LyricLine[]): string {
     return { ...line, startSeconds, endSeconds: Math.max(startSeconds, line.endSeconds) };
   }));
 }
-export function toLyricsJson(title: string, artist: string, durationSeconds: number, lines: readonly LyricLine[], singers?: readonly StudioSinger[]): string {
+export function toLyricsJson(title: string, artist: string, durationSeconds: number, lines: readonly LyricLine[], singers?: readonly StudioSinger[], metadata: SongMetadata = {}): string {
   return JSON.stringify({
-    schema: 'com.thepropervolume.karaoke-studio', version: 1, title, artist, durationSeconds, lyrics: lines,
+    schema: 'com.thepropervolume.karaoke-studio', version: 1, title, artist, ...songMetadata(metadata), durationSeconds, lyrics: lines,
     ...(singers?.length ? { singers } : {}),
   }, null, 2) + '\n';
 }
@@ -88,8 +90,8 @@ const titleAssHeader = (width: number, height: number, font: string, bold: numbe
 const titlePosition = (align: number, x: number, y: number, size: number, color: string, value: string) =>
   `{\\an${align}\\pos(${x},${y})\\fs${size}\\1c&H${bgr(color)}&\\1a&H${assAlpha(color)}&}` + escapeAss(value);
 
-export function toTitleAss(title: string, artist: string, card: TitleCardStyle, appearance?: LyricStyle, fontSizeScale?: number) {
-  const layout = titleCardLayout(card, title, artist);
+export function toTitleAss(title: string, artist: string, card: TitleCardStyle, appearance?: LyricStyle, fontSizeScale?: number, metadata?: SongMetadata) {
+  const layout = titleCardLayout(card, title, artist, metadata);
   const style = normalizeLyricStyle(appearance);
   const font = card.font === 'lyrics' ? lyricFontFamily(style) : lyricFonts[card.font].family;
   const bold = card.font === 'lyrics' && style.font === 'custom' ? 0 : -1;
@@ -97,7 +99,8 @@ export function toTitleAss(title: string, artist: string, card: TitleCardStyle, 
   const cue = (text: string, y: number, size: number, color: string) => assDialogue(0, 0, card.duration,
     titlePosition(align, layout.x, y, assFontSize(size, fontSizeScale), color, text));
   return titleAssHeader(layout.width, layout.height, font, bold) + cue(layout.title, layout.titleY, card.titleSize, card.textColor) + '\n'
-    + (layout.subtitle ? cue(layout.subtitle, layout.subtitleY, card.subtitleSize, card.subtitleColor) + '\n' : '');
+    + (layout.subtitle ? cue(layout.subtitle, layout.subtitleY, card.subtitleSize, card.subtitleColor) + '\n' : '')
+    + (layout.details ? cue(layout.details, layout.detailsY, layout.detailsSize, card.subtitleColor) + '\n' : '');
 }
 
 export function toTitleFooterAss(card: TitleCardStyle, appearance: LyricStyle, fontSizeScale?: number) {
@@ -138,15 +141,14 @@ function capsule(width: number, height: number) {
 function singerIndicatorEvents(entries: ReturnType<typeof layoutLyrics>['entries'], style: LyricStyle, offset: number,
   singers: readonly StudioSinger[] | undefined, multiple: boolean) {
   const events: string[] = [];
-  for (const { showAt, hideAt, fadeIn, fadeOut, words, singer, singerIndicator } of entries) {
+  for (const { showAt, hideAt, fadeIn, fadeOut, singer, singerIndicator } of entries) {
     if (!singerIndicator) continue;
     const { x, y, width, height, strokeWidth, strokeColor, ranges } = singerIndicator;
-    const { activeColor, inactiveColor } = singerLyricColors(style, singer, singers, multiple);
-    const paintAt = words[0].startSeconds;
+    const { activeColor: color } = singerLyricColors(style, singer, singers, multiple);
     const fadedAlphaAt = (time: number) => 255 - Math.round(255 * Math.max(0,
       Math.min(1, fadeIn > 0 ? (time - showAt) / fadeIn : 1, fadeOut > 0 ? (hideAt - time) / fadeOut : 1)));
     for (const { startSeconds, endSeconds } of ranges) {
-      const points = [startSeconds, ...new Set([showAt + fadeIn, hideAt - fadeOut, paintAt]
+      const points = [startSeconds, ...new Set([showAt + fadeIn, hideAt - fadeOut]
         .filter(time => time > startSeconds && time < endSeconds))].sort((a, b) => a - b);
       points.push(endSeconds);
       for (let i = 0; i + 1 < points.length; i++) {
@@ -155,10 +157,9 @@ function singerIndicatorEvents(entries: ReturnType<typeof layoutLyrics>['entries
         if (span <= 0) continue;
         const startAlpha = fadedAlphaAt(start), endAlpha = fadedAlphaAt(end);
         const fade = startAlpha || endAlpha ? `\\fade(${startAlpha},${endAlpha},${endAlpha},0,${span},${span},${span})` : '';
-        const color = start < paintAt ? inactiveColor : activeColor;
         const tags = `\\an7\\pos(${x},${y})\\bord${strokeWidth / 2}\\shad0${fade}\\1c&H${bgr(color)}&\\1a&H${assAlpha(color)}&`
           + `\\3c&H${bgr(strokeColor)}&\\3a&H${assAlpha(strokeColor)}&\\p1`;
-        events.push(assDialogue(1, start + offset, end + offset, `{${tags}}${capsule(width, height)}{\\p0}`));
+        events.push(assDialogue(style.countdownBar.enabled ? 5 : 1, start + offset, end + offset, `{${tags}}${capsule(width, height)}{\\p0}`));
       }
     }
   }
@@ -180,6 +181,9 @@ export function toAss(title: string, artist: string, duration: number, lines: re
   const header = '[Script Info]\nTitle: ' + escapeAss(title) + ' - ' + escapeAss(artist) + '\nScriptType: v4.00+\n' + resolution + '\n\n' +
     assStyles + styleLine + assEvents;
   const offset = presentation?.offset ?? Math.max(0, -(entries[0]?.showAt ?? 0));
+  // Countdowns now overlap the words. Leave the lyric ink, marker and
+  // approach in front even when the bar is centered over a lyric row.
+  const lyricLayer = !cdg && style.countdownBar.enabled ? 4 : 0;
   const events = entries.map(({ showAt, hideAt, fadeIn, fadeOut, words, centerY, fontSize, letterSpacing, singer }) => {
     const border = cdg ? 0 : Math.max(.5, fontSize * .0425).toFixed(2);
     const size = assFontSize(fontSize, cdg ? undefined : presentation?.fontSizeScale);
@@ -195,7 +199,7 @@ export function toAss(title: string, artist: string, duration: number, lines: re
       return '{\\kt' + delay + '\\kf' + span + '}' + escapeAss(word.text);
     }).join('');
     const fade = cdg ? '' : '{\\fad(' + Math.round(fadeIn * 1000) + ',' + Math.round(fadeOut * 1000) + ')}';
-    return assDialogue(0, showAt + offset, hideAt + offset, position + fade + lyrics);
+    return assDialogue(lyricLayer, showAt + offset, hideAt + offset, position + fade + lyrics);
   });
   if (!cdg) events.push(...singerIndicatorEvents(entries, style, offset, singers, multiple));
   for (const { leadInCue, centerY, words, fontSize, letterSpacing, singer } of entries) {
@@ -212,12 +216,12 @@ export function toAss(title: string, artist: string, duration: number, lines: re
     const marker = `{\\an5\\move(${x - travel},${y},${x},${y})\\fs${size}\\bord${border}\\shad0`
       + `\\1c&H${bgr(activeColor)}&\\1a&H${assAlpha(activeColor)}&\\3c&H${bgr(style.outlineColor)}&\\p1}${path}`
       + `{\\p0\\alpha&HFF&${assTracking(letterSpacing)}}` + escapeAss(words.map(word => word.text).join(''));
-    events.push(assDialogue(1, startSeconds + offset, endSeconds + offset, marker));
+    events.push(assDialogue(lyricLayer + 1, startSeconds + offset, endSeconds + offset, marker));
   }
   const rectangle = (left: number, top: number, right: number, bottom: number, color: string, opacity: number, motion = '') =>
     `{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${bgr(color)}&\\1a&H${assAlpha(color, opacity)}&${motion}\\p1}m `
       + left + ' ' + top + ' l ' + right + ' ' + top + ' ' + right + ' ' + bottom + ' ' + left + ' ' + bottom + '{\\p0}';
-  const outputBars = bars.filter(bar => !presentation?.openingCountdown || bar.style !== style.countdownBar || bar.start !== 0)
+  const outputBars = bars.filter(bar => !presentation || bar.style !== style.countdownBar || bar.start !== 0)
     .map(bar => ({ ...bar, start: bar.start + offset, end: bar.end + offset }));
   if (presentation?.openingCountdown) outputBars.push(presentation.openingCountdown);
   for (const bar of outputBars) {

@@ -77,6 +77,27 @@ test('an export without an explicit destination uses artist and title beside the
   assert.match(run('export', 'lyrics', 'lrc', ...args).stderr, /Output already exists/);
 });
 
+test('batch CLI preserves order, reports JSON output paths and offers unused formats in completion', () => {
+  const file = join(work, 'batch.json.psj');
+  const directory = join(work, 'Batch Results');
+  const args = ['--project', file, '--profile', join(work, 'disposable-profile'), '--json'];
+  assert.equal(run('project', 'init', '--title', 'Demo', ...args).status, 0);
+  assert.equal(run('lyrics', 'set', '--text', 'Sample', ...args).status, 0);
+  const batch = ['export', 'batch', '--output-dir', directory, ...args];
+  const saved = run(...batch, '--formats', 'SRT,lrc,json', '--lyric-offset-ms', '250');
+  assert.equal(saved.status, 0, saved.stderr);
+  assert.equal(saved.stderr, '');
+  const { outputs } = JSON.parse(saved.stdout);
+  assert.deepEqual(Object.keys(outputs), ['srt', 'lrc', 'json']);
+  assert.equal(outputs.json, join(directory, 'Demo.json'));
+  assert.equal(JSON.parse(readFileSync(outputs.json, 'utf8')).lyrics[0].startSeconds, 0.25);
+  assert.equal(run(...batch, '--formats', 'srt,srt').status, 2);
+  assert.equal(run(...batch, '--formats', 'mp4,unknown').status, 2);
+  assert.match(run(...batch, '--formats', 'srt,lrc').stderr, /Output already exists/);
+  assert.equal(run(...batch, '--formats', 'srt,lrc', '--force').status, 0);
+  assert.equal(run('__complete', 'export', 'batch', '--formats', '@cursor=mp4,mp').stdout, 'mp4,mp3g\n');
+});
+
 test('song create uses every appearance section and accepts an explicit backdrop override', {
   skip: spawnSync('ffmpeg', ['-version'], { windowsHide: true }).status !== 0, timeout: 45_000,
 }, async () => {

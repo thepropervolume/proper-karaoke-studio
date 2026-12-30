@@ -2,7 +2,7 @@ const { app, dialog, Menu, shell } = require('electron');
 const path = require('node:path');
 const { openDocumentationWindow } = require('./documentation-window.cjs');
 
-function createStudioMenu(window, icon, recentProjects) {
+function createStudioMenu(window, icon, recentProjects, showLog) {
   const notify = (id, file) => {
     if (!window.isDestroyed()) window.webContents.send('studio:menu-action', id, file);
   };
@@ -66,9 +66,12 @@ function createStudioMenu(window, icon, recentProjects) {
       { role: 'undo', label: 'Undo Text Edit' }, { role: 'redo', label: 'Redo Text Edit' }, { type: 'separator' },
       { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
       { type: 'separator' },
+      action('find-lyrics', 'Find and Replace Lyrics…'),
       action('preferences', 'Preferences…'),
     ] },
     { label: 'View', submenu: [
+      { id: 'activity-log', label: 'Activity Log…', click: showLog },
+      { type: 'separator' },
       action('appearance', 'App Appearance…'),
       { label: 'Theme', submenu: [choice('theme-day', 'Day'), choice('theme-night', 'Night')] },
       { label: 'Accent Color', submenu: [choice('accent-blue', 'Blue'), choice('accent-pink', 'Pink'), choice('accent-purple', 'Purple')] },
@@ -122,7 +125,7 @@ function createStudioMenu(window, icon, recentProjects) {
     const editing = state.editing === true;
     const stems = editing && state.stems === true, lyrics = editing && state.lyrics === true, cdg = editing && state.cdg === true;
     enable(['open', 'open-recent', 'save-as', 'import-url'], editing && state.projectSwitch !== false);
-    enable(['save'], editing && state.save === true);
+    enable(['save'], state.save === true);
     enable(['undo-project'], state.undo === true);
     enable(['redo-project'], state.redo === true);
     enable(['preferences', 'appearance', 'theme-day', 'theme-night', 'accent-blue', 'accent-pink', 'accent-purple'], editing);
@@ -131,7 +134,7 @@ function createStudioMenu(window, icon, recentProjects) {
     enable(['export-mp4', 'export-kit'], stems);
     enable(['export-cdg', 'export-lrc', 'export-srt', 'export-json'], lyrics);
     enable(['export-cdg-original'], cdg);
-    enable(['lyrics-style'], editing);
+    enable(['find-lyrics', 'lyrics-style'], editing);
     menu.getMenuItemById(state.theme === 'day' ? 'theme-day' : 'theme-night').checked = true;
     menu.getMenuItemById('accent-' + (['blue', 'pink', 'purple'].includes(state.accent) ? state.accent : 'blue')).checked = true;
     if (changed) Menu.setApplicationMenu(menu);

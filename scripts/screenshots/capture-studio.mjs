@@ -114,7 +114,7 @@ async function createFixture() {
       return [{ text: prefix + 'tem', startSeconds: start, endSeconds: start + slot * .56 },
         { text: 'po', startSeconds: start + slot * .56, endSeconds: end }];
     });
-    return { id: 'cue-' + (index + 1), text, startSeconds, endSeconds, words };
+    return { id: 'cue-' + (index + 1), singer: [1, 2, 2, 1][index % 4], text, startSeconds, endSeconds, words };
   });
   const stems = [
     { id: 'music', name: 'Instrumental', role: 'instrumental', path: 'Instrumental.wav', volume: 1 },
@@ -128,9 +128,15 @@ async function createFixture() {
     writeFile(projectFile, JSON.stringify({
       schema: 'com.thepropervolume.karaoke-studio', version: 1, title: sampleTitle, artist: sampleArtist,
       durationSeconds: duration, stems: stems.map(stem => ({ ...stem, durationSeconds: duration, voice: '' })),
+      bpm: 114, key: 'F minor', studio: 'The Proper Volume', trackNumber: '014', djCode: 'TPV',
+      singers: [{ name: 'Robin', color: '#38c5ff' }, { name: 'Lee', color: '#ff73ae' }],
+      flaggedCueIds: ['cue-5', 'cue-10'],
+      videoPresentation: { titleCard: { enabled: true, duration: 3, showTempoKey: true } },
       lyrics: cues, backgroundPath: 'Afterglow.png',
       lyricStyle: {
         allCaps: true, fontSize: 87, leading: 159, textColor: '#fffff3', highlightColor: '#38c5ff',
+        singerColors: [{ color: '#38c5ff', upcomingColor: '#f9f7ff' }, { color: '#ff73ae', upcomingColor: '#ffdeea' }],
+        countdownBar: { enabled: true, y: 91, height: 1.5, width: 65 },
         progressBar: { enabled: true, fillColor: '#b979ff', trackColor: '#372354' },
       },
     })),
@@ -228,14 +234,39 @@ try {
     await command(editor, 'Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   }
   await until(() => ui('innerWidth === ' + width + ' && innerHeight === ' + height), 'capture viewport');
-  const movePlayback = seconds => ui('(() => { const wave = document.querySelector(".waveform-timeline canvas"); const bounds=wave.getBoundingClientRect();' +
-    ' wave.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true,button:0,pointerId:1,clientX:bounds.left+bounds.width*(' + seconds + '/' + duration + '),clientY:bounds.top+8}));'
-    + ' return true; })()');
-  await until(() => button('Audio Stems', 'document.querySelector(".sidebar")'), 'audio workspace');
+  async function movePlayback(seconds) {
+    const point = await ui('(() => { const b = document.querySelector(".waveform-timeline canvas").getBoundingClientRect();' +
+      'return {x:b.left+b.width*(' + seconds + '/' + duration + '),y:b.top+8}; })()');
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await command(editor, 'Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    }
+    await command(editor, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: 10, y: 1 });
+  }
+  const workspace = name => until(() => button(name, 'document.querySelector(".sidebar")'), name);
+  const disclosure = async label => {
+    const where = 'document.querySelector(".visual-settings-content")';
+    const find = '[...' + where + '.querySelectorAll("h3 button")].find(b=>b.textContent.includes(' + JSON.stringify(label) + '))';
+    await until(() => ui('(() => {const b=' + find + ';if(!b)return false;if(b.getAttribute("aria-expanded")!=="true") b.click();return true;})()'), label);
+    await delay(130);
+    await ui('(' + find + ').scrollIntoView({block:"start"})');
+  };
+  const typeText = async (label, text) => {
+    await ui('document.querySelector(' + JSON.stringify('[aria-label="' + label + '"]') + ').focus()');
+    await command(editor, 'Input.insertText', { text });
+  };
+  await workspace('Audio Stems');
   await movePlayback(33.6);
-  await until(() => ui('Math.abs(Number(document.querySelector(\'[aria-label="Playback position"]\').value) - 33.6) < .2'), 'active lyrics');
+  await until(() => ui('Math.abs(Number(document.querySelector(\'[aria-label="Playback position"]\').value) - 33.6) < .25'), 'active lyrics');
+  await workspace('Appearance');
+  await disclosure('Singer Colors');
   await capture('screenshot-studio-editor.png', 'night');
-
+  await disclosure('Title Screens');
+  await capture('screenshot-studio-title.png', 'night');
+  await workspace('Export');
+  await until(() => ui('document.querySelectorAll(".export-grid input").length >= 7'), 'export formats');
+  for (const index of [1, 3]) await ui('document.querySelectorAll(".export-grid input")[' + index + '].click()');
+  await until(() => ui('document.querySelector(".export-controls button").textContent.includes("3 files")'), 'batch');
+  await capture('screenshot-studio-export.png', 'night');
   async function chooseTheme(theme) {
     await evaluate(main, '(() => {const { Menu } = process.mainModule.require("electron");' +
       ' Menu.getApplicationMenu().getMenuItemById("theme-' + theme + '").click(); return true; })()');
@@ -255,7 +286,21 @@ try {
   await until(() => button('Zoom into waveform'), 'waveform zoom');
   await capture('screenshot-studio-timing.png', 'day');
 
+  await until(() => button('Find and replace lyrics'), 'lyric search');
+  await typeText('Find lyrics', 'tempo');
+  await until(() => button('Replace…'), 'replace controls');
+  await typeText('Replace with', 'rhythm');
+  await until(() => ui('!!document.querySelector(".lyric-search-hit")'), 'match');
+  await capture('screenshot-studio-search.png', 'day');
+  await button('Close search');
   await chooseTheme('night');
+  await ui('document.querySelector(".singer-controls summary").click()');
+  await until(() => button('Assign Cues…'), 'singer assignment');
+  await until(() => ui('!!document.querySelector(".singer-assignment[open]")'), 'assignment dialog');
+  await ui('for(const i of [1,2,5,6]) document.querySelectorAll(".singer-assignment [role=option]")[i].click()');
+  await capture('screenshot-studio-assignment.png', 'night');
+  await until(() => button('Close', 'document.querySelector(".singer-assignment")'), 'close assignment');
+
   await until(() => button('Preferences'), 'Preferences button');
   await until(() => ui('document.querySelector("#preferences-title")?.textContent === "KaraStudio Preferences"'), 'Preferences');
   await until(() => button('Keyboard Shortcuts', 'document.querySelector(".settings-card")'), 'Keyboard Shortcuts tab');

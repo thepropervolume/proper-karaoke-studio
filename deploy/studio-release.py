@@ -254,13 +254,13 @@ def page(manifest, *, index=False, versions=(), archived_versions=(), older_asse
     platform_names = ", ".join(name for platform, name in PLATFORM_LABELS.items() if platform in available)
     partial = f" Version {version} is available for {platform_names}." if manifest["partial"] else ""
     mac_notes = ""
-    if manifest["version"] in {"0.26.4", "0.27.2", "1.0.0"} and {"macos-arm64", "macos-x64"} & available:
+    if manifest["version"] in {"0.26.4", "0.27.2", "1.0.0", "1.1.0"} and {"macos-arm64", "macos-x64"} & available:
         requirements = []
         if "macos-arm64" in available:
             requirements.append("Apple silicon requires macOS 13 Ventura or later.")
         if "macos-x64" in available:
             intel = "The Intel compatibility build supports macOS 12 Monterey or later."
-            if manifest["version"] in {"0.26.4", "1.0.0"}:
+            if manifest["version"] in {"0.26.4", "1.0.0", "1.1.0"}:
                 intel += (' Its <a href="https://releases.electronjs.org/schedule">Electron 43 support</a> '
                           "is scheduled to end January 5, 2027.")
             requirements.append(intel)

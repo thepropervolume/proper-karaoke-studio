@@ -106,7 +106,7 @@ async function resolveAsset(file, kind, projectFile, fontRoots, dropboxRoots) {
 export async function mapProjectMedia(project, map) {
   const reference = (file, kind) => file ? map(file, kind) : file;
   const mapFont = async (font, kind) => font ? { ...font, path: await reference(font.path, kind) } : font;
-  const [stems, importedCdg, backgroundPath, lyricFont, logo, opening, closing, titleBackdrop, footer] = await Promise.all([
+  const [stems, importedCdg, backgroundPath, lyricFont, logo, opening, closing, openingAudio, titleBackdrop, footer] = await Promise.all([
     Promise.all(project.stems.map(async stem => ({ ...stem, path: await reference(stem.path, 'stem') }))),
     reference(project.importedCdg, 'graphic'),
     reference(project.backgroundPath, 'backdrop'),
@@ -114,6 +114,7 @@ export async function mapProjectMedia(project, map) {
     reference(project.videoPresentation.logo.path, 'logo'),
     reference(project.videoPresentation.openingAnimation.path, 'opening'),
     reference(project.videoPresentation.closingAnimation.path, 'closing'),
+    reference(project.videoPresentation.openingAudio?.path, 'opening-audio'),
     reference(project.videoPresentation.titleCard.backgroundPath, 'title-backdrop'),
     mapFont(project.videoPresentation.titleCard.footerCustomFont, 'footer-font'),
   ]);
@@ -126,6 +127,7 @@ export async function mapProjectMedia(project, map) {
       logo: { ...presentation.logo, path: logo },
       openingAnimation: { ...presentation.openingAnimation, path: opening },
       closingAnimation: { ...presentation.closingAnimation, path: closing },
+      openingAudio: { ...presentation.openingAudio, path: openingAudio },
     },
   };
 }

@@ -84,11 +84,11 @@ function selectedPreset(library, selector) {
 
 function projectStyle(project, kind) {
   if (kind === 'lyrics') return captureSingerAppearance(project.lyricStyle, project.singers);
-  const { titleCard, logo, openingAnimation, closingAnimation } = project.videoPresentation;
+  const { titleCard, logo, openingAnimation, closingAnimation, openingAudio } = project.videoPresentation;
   const { title, subtitle, ...cardStyle } = titleCard;
   if (kind !== 'appearance') return cardStyle;
   return {
-    lyrics: captureSingerAppearance(project.lyricStyle, project.singers), title: cardStyle, logo, openingAnimation, closingAnimation,
+    lyrics: captureSingerAppearance(project.lyricStyle, project.singers), title: cardStyle, logo, openingAnimation, closingAnimation, openingAudio,
     backdrop: { backgroundPath: project.backgroundPath ?? null, backgroundLoop: project.backgroundLoop !== false },
     palette: project.brandPalette ?? defaultBrandPalette,
   };
@@ -162,9 +162,9 @@ async function presetCommand(action, args, profile, options) {
       usage('Choose one of --preset, --file, --from-project, or --reset.');
     }
     if (preset === undefined && file === undefined && !fromProject && !reset) return { kind, defaultStyle: library.defaultStyle };
-    const { logo, openingAnimation, closingAnimation } = defaultVideoPresentation;
+    const { logo, openingAnimation, closingAnimation, openingAudio } = defaultVideoPresentation;
     const resetStyle = kind === 'appearance' ? {
-      ...defaultAppearance.appearance, logo, openingAnimation, closingAnimation,
+      ...defaultAppearance.appearance, logo, openingAnimation, closingAnimation, openingAudio,
       lyrics: { ...defaultLyricStyle, singerColors: [] },
       backdrop: { backgroundPath: null, backgroundLoop: true },
       palette: defaultBrandPalette,
@@ -186,7 +186,7 @@ async function presetCommand(action, args, profile, options) {
     const { style } = preset;
     const assets = [style.customFont?.path, style.footerCustomFont?.path, style.backgroundPath,
       style.lyrics?.customFont?.path, style.title?.footerCustomFont?.path, style.title?.backgroundPath,
-      style.backdrop?.backgroundPath, style.logo?.path, style.openingAnimation?.path, style.closingAnimation?.path].filter(Boolean);
+      style.backdrop?.backgroundPath, style.logo?.path, style.openingAnimation?.path, style.closingAnimation?.path, style.openingAudio?.path].filter(Boolean);
     const destination = pathKey(await existingPath(output));
     const assetPaths = await Promise.all(assets.map(existingPath));
     if (assetPaths.some(asset => pathKey(asset) === destination)) usage('Choose an output different from the preset’s fonts and media.');
