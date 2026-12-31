@@ -209,6 +209,12 @@ Project presentation accepts repeated
 options including titleCard.showTempoKey=true, openingAudio.path=Intro.wav,
 openingAudio.overlapSong=false and openingAudio.fourClicks=true.
 Clicks default off and use 120 BPM when tempo is unset.
+.PP
+Use titleCard.autoDuration=true for independent opening and closing titles.
+The minDuration and maxDuration defaults are 2 and 4 seconds.
+Use openingAnimation.autoSpeed=true or closingAnimation.autoSpeed=true
+to fit each full clip within its minSpeed and maxSpeed bounds (1 to 2 by default).
+Fixed settings remain available when Auto is off.
 .SH DESKTOP
 Use app open with an optional \-\-project FILE, app logs with \-\-window or \-\-limit N,
 and app quit. An accepted quit requests shutdown. Busy or unsaved editors return 75.

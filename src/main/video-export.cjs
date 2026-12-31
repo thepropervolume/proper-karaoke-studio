@@ -116,7 +116,9 @@ function appendVideoPresentation({ args, filters, presentation, timeline, titleF
       }
       const duration = entrance && (entrance.kind === 'fade' || entrance.kind === 'cross-dissolve') ? entrance.end - entrance.start : 0;
       const fade = duration ? `,fade=t=in:st=0:d=${decimal(duration)}:alpha=1` : '';
-      const startPts = kind === 'song' ? `round(${frameAt(visibleStart)}/(30*TB))` : `${decimal(visibleStart)}/TB`;
+      // Start on the first frame allowed by the overlay gate, including at
+      // fractional cuts. Truncation here can exhaust the source a frame early.
+      const startPts = `round(${frameAt(visibleStart)}/(30*TB))`;
       filters.push(`${visual},format=yuva420p${fade},setpts=PTS-STARTPTS+${startPts}[${kind}Layer]`);
       const active = `enable='gte(t,${decimal(visibleStart)})*lt(t,${decimal(visibleEnd)})'`;
       const next = kind + 'Mix';

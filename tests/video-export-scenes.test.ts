@@ -53,6 +53,29 @@ test('the backdrop continues until a closing sequence that ends on the final aud
   assert.ok(color(timeline.audioEnd - .2)[2] > 100, 'no black tail while music is playing');
 });
 
+test('Auto cuts between fractional title and animation lengths without losing a frame', { skip: !hasLibass, timeout: 90000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'tpv-auto-cut-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const song = join(root, 'song.wav'), ending = join(root, 'ending.mp4'), output = join(root, 'cut.mp4');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=duration=8.413', song]);
+  ffmpeg(['-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=30:d=4', '-c:v', 'libx264', ending]);
+  const style = normalizeVideoPresentation({
+    titleCard: { enabled: true, placement: 'closing', autoDuration: true, backgroundSource: 'solid',
+      backgroundColor: '#00ff00', backgroundOpacity: 1, enter: 'cut', exit: 'cut' },
+    closingAnimation: { path: ending, duration: 4, autoSpeed: true, enter: 'cut', exit: 'cut' },
+  });
+  const lyrics = [line(1.57, 1.95)];
+  const timeline = videoTimeline(lyrics, 8.413, style);
+  const cut = Math.ceil(30 * timeline.closingAnimation!.start);
+  assert.equal(cut, 159);
+  await exportVideo({ title: 'Test', artist: '', duration: 8.413, stems: [{ path: song, volume: 1 }], ffmpegPath: 'ffmpeg',
+    resolution: '720p', videoPresentation: style, lyrics }, output);
+  const color = (n: number) => frame(output, ((n - .1) / 30).toFixed(5), '2:2:80:60');
+  assert.ok(color(cut - 1)[1] > 220, 'the last green title frame is present');
+  assert.ok(color(cut)[0] > 220, 'the first red animation frame starts immediately');
+  assert.ok(color(Math.round(30 * 8.413) - 1)[0] > 220, 'the animation lasts through the final frame');
+});
+
 test('title media and tint, independent footer, and shifted lyrics are composited at 4K', { skip: !hasLibass, timeout: 90000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'tpv-title-assets-'));
   t.after(() => rm(root, { recursive: true, force: true }));

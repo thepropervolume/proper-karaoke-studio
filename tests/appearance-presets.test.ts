@@ -181,12 +181,13 @@ test('complete appearance transfers client controls and relative media across li
     lyrics: { ...defaultLyricStyle, progressBar: { ...defaultLyricStyle.progressBar, enabled: true, opacity: .4 },
       singerColors: [{ color: '#007bff88', upcomingColor: '#aaffdd66' }, null, { color: '#bf55cc99' }],
       leadInCue: { enabled: true, minimumGap: 12 }, countdownBar: { ...defaultLyricStyle.countdownBar, enabled: true, minimumBreak: 5 } },
-    title: { ...defaultTitleCard, enabled: true, backgroundSource: 'custom', backgroundPath: title, backgroundLoop: false,
+    title: { ...defaultTitleCard, enabled: true, autoDuration: true, minDuration: 1.75, maxDuration: 5,
+      backgroundSource: 'custom', backgroundPath: title, backgroundLoop: false,
       textColor: '#4477ef99', subtitleColor: '#ffaaff88', footer: 'By The Proper Volume', footerColor: '#ffffffaa',
       backgroundColor: '#221133bb', backgroundOpacity: .48 },
     backdrop: { backgroundPath: backdrop, backgroundLoop: false },
     logo: { ...defaultVideoPresentation.logo, path: logo, marginX: -1, opacity: .75 },
-    openingAnimation: { ...defaultVideoPresentation.openingAnimation, path: opening, duration: 6, speed: 1.5 },
+    openingAnimation: { ...defaultVideoPresentation.openingAnimation, path: opening, duration: 6, speed: 1.5, autoSpeed: true, maxSpeed: 2.25 },
     openingAudio: { path: audio, overlapSong: false, fourClicks: true },
     closingAnimation: { ...defaultVideoPresentation.closingAnimation, path: closing, duration: 3, muted: false },
     palette: { colors: ['#007bff', '#601ce980'] },
@@ -233,6 +234,12 @@ test('complete appearance transfers client controls and relative media across li
   assert.equal(importedStyle.title.footerColor, '#ffffffaa');
   assert.equal(importedStyle.logo.opacity, .75);
   assert.equal(importedStyle.openingAnimation.speed, 1.5);
+  assert.equal(importedStyle.openingAnimation.autoSpeed, true);
+  assert.equal(importedStyle.openingAnimation.maxSpeed, 2.25);
+  assert.equal(importedStyle.closingAnimation.autoSpeed, false);
+  assert.equal(importedStyle.title.autoDuration, true);
+  assert.equal(importedStyle.title.minDuration, 1.75);
+  assert.equal(importedStyle.title.maxDuration, 5);
   assert.equal(importedStyle.openingAudio.overlapSong, false);
   assert.equal(importedStyle.openingAudio.fourClicks, true);
   assert.equal(importedStyle.closingAnimation.muted, false);

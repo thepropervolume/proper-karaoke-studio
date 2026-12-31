@@ -130,8 +130,11 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, me
   const at = mode === 'title' && titleScene
     ? (titleScene.start + titleScene.end) / 2
     : Math.max(start, Math.min(position, sample ? Math.max(start, end - .0001) : plan.duration));
-  const scenes = missingAnimation ? [] : videoScenesAt(plan, presentation, at);
-  const showLogo = videoLogoIntervals(scenes, presentation.logo).some(({ start, end }) => at >= start && at < end);
+  // Scene ends are exclusive. At the transport endpoint display the last
+  // 30 fps output frame while leaving the clock and scrubber at the end.
+  const frameTime = at >= plan.duration ? Math.max(0, (Math.round(plan.duration * 30) - 1) / 30) : at;
+  const scenes = missingAnimation ? [] : videoScenesAt(plan, presentation, frameTime);
+  const showLogo = videoLogoIntervals(scenes, presentation.logo).some(({ start, end }) => frameTime >= start && frameTime < end);
   const song = scenes.find(scene => scene.kind === 'song');
   const showSong = Boolean(song);
   const songAt = song ? song.mediaStart + song.elapsed : at;

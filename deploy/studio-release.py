@@ -218,13 +218,15 @@ def screenshot_section(version, screenshots, *, version_label=False):
 def studio_features(version):
     if version_key(version) < (0, 27, 2):
         return ""
-    return """<section class="documents" aria-labelledby="studio-features">
+    timing = (" Auto timing fits titles and animations to the music before and after the lyrics."
+              if version_key(version) >= (1, 2, 0) else "")
+    return f"""<section class="documents" aria-labelledby="studio-features">
       <h2 id="studio-features">KaraStudio features</h2>
       <div class="grid documents">
         <div class="card"><h3>Time your lyrics</h3>
           <p>Sync supplied lyrics to a recording, review flagged cues, and edit word and syllable timings on the waveform.</p></div>
         <div class="card"><h3>Style each performance</h3>
-          <p>Assign cues to singers, give each singer a color, and save the fonts, brand palette, backdrop, titles, and animations as a reusable preset.</p></div>
+          <p>Assign cues to singers, give each singer a color, and save the fonts, brand palette, backdrop, titles, and animations as a reusable preset.{timing}</p></div>
         <div class="card"><h3>Mix and export</h3>
           <p>Adjust stems beside the waveform. Export MP4, CD+G, timed lyric files, and reusable TPV kits from the editor or CLI.</p></div>
       </div>
@@ -254,13 +256,13 @@ def page(manifest, *, index=False, versions=(), archived_versions=(), older_asse
     platform_names = ", ".join(name for platform, name in PLATFORM_LABELS.items() if platform in available)
     partial = f" Version {version} is available for {platform_names}." if manifest["partial"] else ""
     mac_notes = ""
-    if manifest["version"] in {"0.26.4", "0.27.2", "1.0.0", "1.1.0"} and {"macos-arm64", "macos-x64"} & available:
+    if manifest["version"] in {"0.26.4", "0.27.2", "1.0.0", "1.1.0", "1.2.0"} and {"macos-arm64", "macos-x64"} & available:
         requirements = []
         if "macos-arm64" in available:
             requirements.append("Apple silicon requires macOS 13 Ventura or later.")
         if "macos-x64" in available:
             intel = "The Intel compatibility build supports macOS 12 Monterey or later."
-            if manifest["version"] in {"0.26.4", "1.0.0", "1.1.0"}:
+            if manifest["version"] in {"0.26.4", "1.0.0", "1.1.0", "1.2.0"}:
                 intel += (' Its <a href="https://releases.electronjs.org/schedule">Electron 43 support</a> '
                           "is scheduled to end January 5, 2027.")
             requirements.append(intel)

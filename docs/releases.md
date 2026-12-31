@@ -6,7 +6,7 @@ KaraStudio installers are served from [the KaraStudio download page](https://rel
 
 - On Windows x64, run the setup EXE or extract the portable ZIP and open Studio from the extracted folder.
 - On Linux x64, install the Debian package on a compatible system or make the AppImage executable and launch it.
-- On macOS, choose Apple silicon for an M-series Mac running macOS 13 Ventura or later, or Intel for an Intel Mac running macOS 12 Monterey or later. Both 1.1.0 builds are signed with Developer ID and notarized by Apple. Open the DMG and move the app into Applications. [Apple’s explanation of macOS app alerts](https://support.apple.com/en-us/102445)
+- On macOS, choose Apple silicon for an M-series Mac running macOS 13 Ventura or later, or Intel for an Intel Mac running macOS 12 Monterey or later. Both 1.2.0 builds are signed with Developer ID and notarized by Apple. Open the DMG and move the app into Applications. [Apple’s explanation of macOS app alerts](https://support.apple.com/en-us/102445)
 
 The Windows installer registers `karastudio-cli` on PATH for the selected installation scope. Open a new terminal after setup. Windows lists the Studio name and version separately. Upgrades in the same installation folder and scope preserve the existing shortcut identity used for Start and taskbar pins. The Debian package adds the command under `/usr/bin`. Portable and drag-and-drop builds can run the CLI from the application folder. See the [CLI guide](cli.md).
 

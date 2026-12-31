@@ -57,6 +57,61 @@ test('opening assets fit under existing lead-in before pushing song audio', () =
   assert.doesNotMatch(ass, /\\clip\(/);
 });
 
+test('Auto fits each side independently using visible lyrics, preserving fixed values and the recording', () => {
+  const clip = { path: 'clip.mp4', duration: 6, autoSpeed: true, speed: 1.75 };
+  const settings = normalizeVideoPresentation({
+    titleCard: { enabled: true, duration: 1.5, autoDuration: true, enter: 'cross-dissolve', exit: 'cross-dissolve' },
+    openingAnimation: clip, closingAnimation: clip,
+  });
+  const long = videoTimeline([line(30, 35)], 65, settings);
+  assert.equal(long.audioStart, 0);
+  assert.deepEqual(long.openingTitle, { start: 6, end: 10 });
+  assert.deepEqual(long.closingTitle, { start: 55, end: 59 });
+  assert.deepEqual(long.closingAnimation, { start: 59, end: 65 });
+  assert.deepEqual(long.speeds, { openingAnimation: 1, closingAnimation: 1 });
+  assert.deepEqual(videoScenesAt(long, settings, 54.9).map(s => s.kind), ['song']);
+  assert.equal(videoScenesAt(long, settings, 54.9)[0].elapsed + videoScenesAt(long, settings, 54.9)[0].mediaStart, 54.9);
+  const middle = videoTimeline([line(11, 15)], 45, settings);
+  assert.equal(middle.lyricStart, 7.5);
+  assert.deepEqual(middle.openingTitle, { start: 4.5, end: 7.5 });
+  assert.equal(middle.speeds.openingAnimation, 6 / 4.5);
+  assert.equal(middle.speeds.closingAnimation, 1);
+  const short = videoTimeline([line(1, 9)], 10, settings);
+  assert.deepEqual(short.speeds, { openingAnimation: 2, closingAnimation: 2 });
+  assert.deepEqual(short.openingTitle, { start: 3, end: 5 });
+  assert.equal(short.audioStart, 5.5);
+  assert.ok(Math.abs(short.closingTitle!.start - short.lyricEnd) < 1e-9);
+  assert.ok(Math.abs(short.duration - short.lyricEnd - 5) < 1e-9);
+  assert.ok(!videoScenesAt(short, settings, short.lyricEnd - .01).some(s => s.kind.startsWith('closing')));
+  assert.equal(settings.titleCard.duration, 1.5);
+  assert.equal(settings.openingAnimation.speed, 1.75);
+});
+
+test('Auto respects independent bounds, fixed companions, optional clips and one-sided placements', () => {
+  const presentation = normalizeVideoPresentation({
+    titleCard: { enabled: true, placement: 'closing', autoDuration: true, minDuration: 1, maxDuration: 5 },
+    openingAnimation: { path: 'start.mp4', duration: 8, autoSpeed: true, minSpeed: 1.25, maxSpeed: 2.5 },
+    closingAnimation: { path: 'end.mp4', duration: 6, speed: 1.5 },
+  });
+  const result = videoTimeline([line(8.5, 13.82)], 21, presentation);
+  assert.equal(result.openingTitle, null);
+  assert.equal(result.speeds.openingAnimation, 1.6);
+  assert.deepEqual(result.closingTitle, { start: 14, end: 17 });
+  assert.equal(result.speeds.closingAnimation, 1.5);
+  assert.equal(result.duration, 21);
+  const card = videoTimeline([line(2, 15)], 22, normalizeVideoPresentation({ titleCard: presentation.titleCard }));
+  assert.deepEqual(card.closingTitle, { start: 17, end: 22 });
+  assert.equal(card.closingAnimation, null);
+  const video = videoTimeline([line(2, 15)], 22, normalizeVideoPresentation({ closingAnimation: presentation.openingAnimation }));
+  assert.equal(video.closingTitle, null);
+  assert.equal(video.closingAnimation!.end, 22);
+  assert.equal(video.speeds.closingAnimation, 1.25);
+  const unchanged = videoTimeline([line(2, 15)], 22);
+  assert.equal(unchanged.duration, 22);
+  assert.equal(unchanged.closingTitle, null);
+  assert.equal(unchanged.closingAnimation, null);
+});
+
 test('presentation transitions use bounded in/out intervals and can be previewed consistently', () => {
   const presentation = normalizeVideoPresentation({
     titleCard: { enabled: true, placement: 'opening', duration: 2, enter: 'slide-right', exit: 'fade', transitionDuration: 5 },
@@ -117,7 +172,7 @@ test('FFmpeg composites a transparent SVG logo with negative margins only over t
   assert.ok(sample('0.85', 112, 60)[0] < 15, 'transparent SVG shows the title backdrop and logo crosses the frame edge');
   assert.ok(sample('3.00', 60, 60)[1] > 180, 'logo stays visible over the song');
   assert.ok(sample('0.20', 60, 60)[1] < 15, 'opening animation hides the logo by default');
-  assert.ok(sample('4.90', 60, 60)[2] > 220, 'closing animation hides the logo by default');
+  assert.ok(sample('5.05', 60, 60)[2] > 220, 'closing animation hides the logo by default');
   assert.ok(sample('5.33', 60, 60)[0] < 15, 'animation has no logo');
   const audioSamples = (time: string) => ffmpeg(['-ss', time, '-i', output, '-vn', '-t', '0.03', '-ac', '1', '-f', 's16le', '-']);
   assert.ok(audioSamples('0.20').some(sample => sample > 50), 'unmuted intro audio is mixed');
