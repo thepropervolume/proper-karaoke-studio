@@ -9,6 +9,49 @@
   !endif
 !macroend
 
+!macro WaitForUpgradeCaller
+  System::Call 'kernel32::OpenProcess(i 0x100000, i 0, i R9) p.R6'
+  ${If} $R6 != 0
+    System::Call 'kernel32::WaitForSingleObject(p R6, i 30000) i.R7'
+    System::Call 'kernel32::CloseHandle(p R6)'
+    ${If} $R7 != 0
+      SetErrorLevel 1618
+      Quit
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!ifndef BUILD_UNINSTALLER
+Var studioInstallCli
+!endif
+
+!macro customInit
+  ClearErrors
+  ReadRegDWORD $studioInstallCli SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" KaraStudioAddCli
+  ${If} ${Errors}
+    StrCpy $studioInstallCli 1
+  ${EndIf}
+  ; Only the verified CLI path passes these switches. Allow both installed
+  ; executables to exit normally before the stock uninstaller moves files.
+  ${If} ${Silent}
+    ${GetParameters} $R8
+    ${GetOptions} $R8 "/TPVCLI=" $R9
+    ${IfNot} ${Errors}
+      !insertmacro WaitForUpgradeCaller
+      ${GetOptions} $R8 "/TPVWRAPPER=" $R9
+      ${IfNot} ${Errors}
+        !insertmacro WaitForUpgradeCaller
+      ${EndIf}
+      ${GetOptions} $R8 "/TPVPATH=" $R9
+      ${If} $R9 == "1"
+      ${OrIf} $R9 == "0"
+        StrCpy $studioInstallCli $R9
+      ${EndIf}
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+!macroend
+
 !macro UpdateStudioCliPath operation
   InitPluginsDir
   File /oname=$PLUGINSDIR\studio-path.exe "${PROJECT_DIR}\dist-electron\windows-cli\studio-path.exe"
@@ -56,7 +99,10 @@
 
 !macro customInstall
   !insertmacro UpdateStartMenuSearchTerms
-  !insertmacro UpdateStudioCliPath "add"
+  WriteRegDWORD SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" KaraStudioAddCli $studioInstallCli
+  ${If} $studioInstallCli == 1
+    !insertmacro UpdateStudioCliPath "add"
+  ${EndIf}
   ; Differentiate an installed copy from the portable ZIP without guessing
   ; the user's installation directory or registry scope.
   ClearErrors

@@ -162,14 +162,14 @@ const commands = {
   'completion install': ' [<bash|zsh|fish|powershell>] [--profile-file <file>]',
   'update status': '',
   'update download': ' --output <file> [--kind <nsis|zip|appimage|deb|dmg|pkg>]',
-  'update install': '',
-  upgrade: '',
+  'update install': ' [--no-changes] [--use-defaults] [--yes-to-all] [--no-to-all] [--global] [--local] [--location <folder>] [--destination <folder>] [--add-cli] [--no-add-cli] [--launch] [--no-launch]',
+  upgrade: ' [--no-changes] [--use-defaults] [--yes-to-all] [--no-to-all] [--global] [--local] [--location <folder>] [--destination <folder>] [--add-cli] [--no-add-cli] [--launch] [--no-launch]',
 };
 
 for (const name of Object.keys(commands)) {
   if (name.startsWith('export ') || name === 'song create') commands[name] += ' [--notify]';
 }
-const booleanOptions = new Set(['window', 'notify', 'regex', 'case-sensitive', 'first', 'help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'loop', 'clear', 'original', 'status',
+const booleanOptions = new Set(['no-changes', 'use-defaults', 'yes-to-all', 'no-to-all', 'global', 'local', 'add-cli', 'no-add-cli', 'launch', 'no-launch', 'window', 'notify', 'regex', 'case-sensitive', 'first', 'help', 'json', 'force', 'add', 'import', 'no-format', 'no-loop', 'loop', 'clear', 'original', 'status',
   'approve-cloud', 'flagged', 'reassign', 'update', 'no-font', 'include-media', 'from-project', 'reset', 'default', 'package', 'create',
   'project-only', 'require-lead', 'from-stdin']);
 const profileGroups = new Set(['fonts', 'presets', 'recent', 'recovery', 'shortcuts']);

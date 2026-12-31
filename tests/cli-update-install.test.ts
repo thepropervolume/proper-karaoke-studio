@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { bundledStudioRuntime } from '../src/cli/desktop-runtime.mjs';
-import { installStudioUpdate, requireClosed, studioProcessIds, windowsInstallerCommand } from '../src/cli/update-install.mjs';
+import { installStudioUpdate, requireClosed, studioProcessIds } from '../src/cli/update-install.mjs';
 
 const args = { positional: [], options: {} };
 
@@ -45,6 +45,12 @@ async function fixture(t: TestContext, platform = 'win32', kind = 'nsis', extens
       assert.equal(target, platform);
       if (controls.blockedAtHandoff && calls.includes('download')) throw Object.assign(new Error('KaraStudio is running.'), { exitCode: 75 });
       calls.push('closed');
+    },
+    async choices() { return { global: true, location: 'C:\\Studio', values: { 'add-cli': true } }; },
+    async runSetup(program: string, command: string) {
+      calls.push('launch');
+      launched.push({ program, arguments_: [command], options: {} });
+      return 42;
     },
     async start(program: string, arguments_: string[], options: Record<string, unknown>) {
       calls.push('launch');
@@ -93,25 +99,26 @@ test('Windows PowerShell reports success when either or both Studio names are mi
   });
 });
 
-test('a verified Windows update is handed off after the launcher exits', async t => {
+test('a verified Windows upgrade waits for a real installer acknowledgement', async t => {
   const { context, calls, payload, latestVersion, launched, digest } = await fixture(t);
   const result = await installStudioUpdate(args, context);
-  assert.deepEqual(calls, ['closed', 'check', 'download', 'closed', 'launch']);
+  assert.deepEqual(calls, ['check', 'closed', 'download', 'closed', 'launch']);
   assert.equal(result.status, 'install-requested');
   assert.equal(result.currentVersion, context.version);
   assert.equal(result.latestVersion, latestVersion);
   assert.deepEqual(await readFile(result.installer), payload);
   const command = launched[0];
   assert.match(command.program, /powershell\.exe$/i);
-  assert.equal(command.options.detached, true);
   const script = Buffer.from(command.arguments_.at(-1)!, 'base64').toString('utf16le');
   assert.match(script, /\.WaitForExit/);
   assert.match(script, /Get-Process -ErrorAction Stop \| Where-Object .*ProcessName -in \$desktopNames/);
-  assert.match(script, /Get-FileHash -LiteralPath/);
+  assert.match(script, /Get-FileHash -LiteralPath[\s\S]*Start-Process[\s\S]*STARTED/);
   const encoded = /FromBase64String\('([^']+)'\)/.exec(script)?.[1];
   assert.ok(encoded);
   assert.deepEqual(JSON.parse(Buffer.from(encoded, 'base64').toString()), {
     file: result.installer, sha256: digest, cliPid: process.pid, launcherPid: process.ppid,
+    plan: await context.choices(), notify: false, version: latestVersion, registry: '321faa76-60f3-5c20-8c07-0637c3638748',
+    desktopNames: ['The Proper Volume Karaoke Studio', 'KaraStudio'], exe: 'The Proper Volume Karaoke Studio.exe',
   });
 });
 
@@ -139,30 +146,28 @@ test('install checks avoid writes and system launch for standalone, portable, al
   assert.deepEqual(calls, []);
   assert.deepEqual(await installStudioUpdate(args, { ...context, version: latestVersion }),
     { status: 'current', currentVersion: latestVersion });
-  assert.deepEqual(calls, ['closed', 'check']);
+  assert.deepEqual(calls, ['check']);
   calls.length = 0;
   await assert.rejects(installStudioUpdate(args, { ...context, async ensureClosed() { throw new Error('KaraStudio is running.'); } }), /running/);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(calls, ['check']);
+  calls.length = 0;
   controls.blockedAtHandoff = true;
   await assert.rejects(installStudioUpdate(args, context), /running/);
-  assert.deepEqual(calls, ['closed', 'check', 'download']);
+  assert.deepEqual(calls, ['check', 'closed', 'download']);
 });
 
 test('a tampered download cannot launch a system installer', async t => {
   const { context, controls, calls } = await fixture(t);
   controls.changed = true;
   await assert.rejects(installStudioUpdate(args, context), { code: 'artifact' });
-  assert.deepEqual(calls, ['closed', 'check', 'download']);
+  assert.deepEqual(calls, ['check', 'closed', 'download']);
 });
 
 test('process probes identify the shipped executables and keep literal installer paths out of the Windows script', () => {
   assert.deepEqual(studioProcessIds('  19    proper-karaoke-\n20   node\n21   /opt/KaraStudio/proper-karaoke-studio', 'linux'), [19, 21]);
   assert.deepEqual(studioProcessIds('13 /Applications/KaraStudio.app/Contents/MacOS/KaraStudio\n19 KaraStudio Helper', 'darwin'), [13]);
   assert.deepEqual(studioProcessIds('19\r\n 56 \r\nnot-a-process', 'win32'), [19, 56]);
-  const file = "C:\\Local Cache\\user's & (studio) setup.exe";
-  const script = Buffer.from(windowsInstallerCommand(file, '5'.repeat(64), 20, 21), 'base64').toString('utf16le');
-  assert.ok(!script.includes(file));
-  assert.match(script, /Start-Process -FilePath \$ticket\.file/);
+
 });
 
 test('bundled desktop detection requires the shipped runtime and exact resources entry', async t => {

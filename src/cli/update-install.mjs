@@ -1,11 +1,13 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import { execFile, spawn } from 'node:child_process';
-import { lstat } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { lstat, mkdtemp, rmdir, unlink } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { createDesktopUpdater } from '@thepropervolume/karaoke-core/desktop-updates';
 import { bundledStudioRuntime, isStudioExecutable, updateDownloadExample } from './desktop-runtime.mjs';
+
+import { chooseSetup, modes, readInstall, startSetup, validateOptions, windowsInstallerCommand } from './windows-upgrade.ts';
 
 const exec = promisify(execFile);
 const windowsProcessNames = "'The Proper Volume Karaoke Studio','KaraStudio'";
@@ -79,51 +81,33 @@ export async function requireClosed(platform, signal, run = exec) {
 }
 
 /** Leave the native launcher and Electron behind before Windows Setup replaces either file. */
-export function windowsInstallerCommand(file, sha256, cliPid, launcherPid) {
-  const ticket = Buffer.from(JSON.stringify({ file, sha256, cliPid, launcherPid }), 'utf8').toString('base64');
-  const script = `
-$ErrorActionPreference = 'Stop'
-try {
-  $ticket = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${ticket}')) | ConvertFrom-Json
-  $desktopNames = @(${windowsProcessNames})
-  $cli = Get-Process -Id $ticket.cliPid -ErrorAction SilentlyContinue
-  if ($cli -and $cli.ProcessName -in $desktopNames -and !$cli.WaitForExit(30000)) {
-    throw 'Close the KaraStudio command and try again.'
-  }
-  $launcher = Get-Process -Id $ticket.launcherPid -ErrorAction SilentlyContinue
-  $launcherNames = @('karastudio-cli','tpv-karastudio','tpv-karaoke-studio','tpv-studio')
-  if ($launcher -and $launcher.ProcessName -in $launcherNames -and !$launcher.WaitForExit(30000)) {
-    throw 'Close the KaraStudio command launcher and try again.'
-  }
-  if (${windowsDesktopProcesses}) {
-    throw 'KaraStudio is running. Save your work, quit, and try again.'
-  }
-  if ((Get-FileHash -LiteralPath $ticket.file -Algorithm SHA256).Hash -ne $ticket.sha256) {
-    throw 'The update file changed. Run karastudio-cli upgrade again.'
-  }
-  Start-Process -FilePath $ticket.file
-} catch {
-  Add-Type -AssemblyName System.Windows.Forms
-  [void][System.Windows.Forms.MessageBox]::Show('KaraStudio Setup could not start. Quit KaraStudio and retry. ${manual('win32')}', 'KaraStudio update')
-}
-`;
-  return Buffer.from(script, 'utf16le').toString('base64');
+const registry = '321faa76-60f3-5c20-8c07-0637c3638748';
+
+async function studioChoices(options, interactive) {
+  const location = path.dirname(process.execPath);
+  const current = await readInstall(systemPowerShell(), registry, location);
+  return chooseSetup({
+    global: current.global, location, folder: 'The Proper Volume Karaoke Studio',
+    choices: [
+      { key: 'add-cli', label: 'Add karastudio-cli to PATH?', current: current.path, initial: true },
+      { key: 'launch', label: 'Launch KaraStudio after setup?', current: false, initial: true },
+    ],
+  }, options, interactive);
 }
 
-function launch(program, args, { detached = false, showOutput = false, signal } = {}) {
+function launch(program, args, { showOutput = false, signal } = {}) {
   signal?.throwIfAborted();
   const child = spawn(program, args, {
-    env: systemEnvironment(), detached, windowsHide: true, stdio: showOutput ? ['inherit', process.stderr, process.stderr] : 'ignore',
-    signal: detached ? undefined : signal,
+    env: systemEnvironment(), windowsHide: true, stdio: showOutput ? ['inherit', process.stderr, process.stderr] : 'ignore',
+    signal,
   });
   return new Promise((resolve, reject) => {
     child.once('error', reject);
-    if (detached) child.once('spawn', () => { child.unref(); resolve(); });
-    else child.once('exit', code => code === 0 ? resolve() : reject(new Error('The system installer did not complete.')));
+    child.once('exit', code => code === 0 ? resolve() : reject(new Error('The system installer did not complete.')));
   });
 }
 
-async function applyVerifiedRelease(desktop, updater, candidate, { platform, signal, ensureClosed, start }) {
+async function applyVerifiedRelease(desktop, updater, candidate, { platform, signal, ensureClosed, start, plan, notify, runSetup }) {
   if (desktop.kind === 'appimage') {
     await ensureClosed(platform, signal);
     await updater.applyAppImageUpdate(candidate, desktop.appImage, { signal });
@@ -132,8 +116,12 @@ async function applyVerifiedRelease(desktop, updater, candidate, { platform, sig
   const prepared = await updater.prepareInstall(candidate, { signal });
   await ensureClosed(platform, signal);
   if (desktop.kind === 'nsis') {
-    await start(systemPowerShell(), ['-NoProfile', '-NonInteractive', '-EncodedCommand',
-      windowsInstallerCommand(prepared.path, candidate.artifact.sha256, process.pid, process.ppid)], { detached: true, signal });
+    const command = windowsInstallerCommand({
+      file: prepared.path, sha256: candidate.artifact.sha256, version: candidate.version,
+      cliPid: process.pid, launcherPid: process.ppid, plan, notify, registry,
+      desktopNames: ['The Proper Volume Karaoke Studio', 'KaraStudio'], exe: 'The Proper Volume Karaoke Studio.exe',
+    });
+    await runSetup(systemPowerShell(), command, path.dirname(prepared.path), systemEnvironment());
     return 'install-requested';
   }
   if (desktop.kind === 'dmg') {
@@ -148,9 +136,9 @@ async function applyVerifiedRelease(desktop, updater, candidate, { platform, sig
   return 'installed';
 }
 
-export async function installStudioUpdate({ positional }, {
+export async function installStudioUpdate({ positional, options = {}, reportProgress = false }, {
   version, platform = process.platform, arch = process.arch, fetchImpl, publicKey, signal, progress,
-  resolveDesktop = bundledStudioRuntime, ensureClosed = requireClosed, start = launch, cacheDirectory,
+  resolveDesktop = bundledStudioRuntime, ensureClosed = requireClosed, start = launch, cacheDirectory, choices = studioChoices, runSetup = startSetup,
 } = {}) {
   if (positional.length) throw commandError('Run karastudio-cli update install without arguments.', 2);
   signal?.throwIfAborted();
@@ -160,26 +148,39 @@ export async function installStudioUpdate({ positional }, {
   if (desktop.kind === 'deb' && start === launch && !await lstat('/usr/bin/apt-get').then(() => true, () => false)) {
     throw commandError('The Debian package manager is unavailable. ' + manual(platform), 69);
   }
-  await ensureClosed(platform, signal);
-  const updater = createDesktopUpdater({
-    product: 'studio', runningVersion: version, platform, arch, mode: 'notify', preferredKind: desktop.kind,
-    cacheDirectory: cacheDirectory ?? cachePath({ platform }), fetch: fetchImpl, publicKey,
-  });
-  progress?.('Checking for a signed KaraStudio update…');
-  const checked = await updater.check({ manual: true, signal });
-  if (checked.status !== 'available') return { status: checked.status, currentVersion: version };
-  const candidate = checked.update;
-  progress?.('Downloading and verifying KaraStudio ' + candidate.version + '…');
-  const { path: installer } = await updater.download(candidate, { signal });
-  let status;
-  try { status = await applyVerifiedRelease(desktop, updater, candidate, { platform, signal, ensureClosed, start }); }
-  catch (error) {
-    if (error?.exitCode || signal?.aborted) throw error;
-    throw commandError('KaraStudio could not finish the update. ' + manual(platform));
+  const setup = Object.fromEntries(Object.entries(options).filter(([key]) => ['global','local','location','destination','add-cli','no-add-cli','launch','no-launch','no-changes','use-defaults','yes-to-all','no-to-all'].includes(key)));
+  try { validateOptions(setup, ['add-cli','launch']); } catch (error) { throw commandError(error.message, 2); }
+  if (platform !== 'win32' && Object.keys(setup).some(key => !['no-changes','use-defaults','yes-to-all','no-to-all'].includes(key)))
+    throw commandError('Windows installation options require Windows Setup.', 2);
+  const temporary = !cacheDirectory ? await mkdtemp(path.join(tmpdir(), 'karastudio-upgrade-')) : undefined;
+  try {
+    const updater = createDesktopUpdater({
+      product: 'studio', runningVersion: version, platform, arch, mode: 'notify', preferredKind: desktop.kind,
+      cacheDirectory: cacheDirectory ?? temporary ?? cachePath({ platform }), fetch: fetchImpl, publicKey,
+    });
+    progress?.('Checking for a signed KaraStudio update…');
+    const checked = await updater.check({ manual: true, signal });
+    if (checked.status !== 'available') return { status: checked.status, currentVersion: version };
+    const candidate = checked.update;
+    await ensureClosed(platform, signal);
+    progress?.('KaraStudio ' + candidate.version + ' is available.');
+    const plan = desktop.kind === 'nsis' ? await choices(setup, reportProgress) : undefined;
+    progress?.('Downloading and verifying KaraStudio ' + candidate.version + '…');
+    const { path: installer } = await updater.download(candidate, { signal });
+    if (plan) progress?.("Starting Windows Setup. Approve the Windows prompt if shown.");
+    let status;
+    try { status = await applyVerifiedRelease(desktop, updater, candidate, { platform, signal, ensureClosed, start, plan, notify: reportProgress && !modes.some(mode => setup[mode]), runSetup }); }
+    catch (error) {
+      if (error?.exitCode || signal?.aborted) throw error;
+      throw commandError('KaraStudio could not finish the update. Check Setup and administrator approval. Verified installer: ' + installer);
+    }
+    const message = status === 'installed' ? 'KaraStudio was updated. Run karastudio-cli --version in a new invocation.'
+      : desktop.kind === 'dmg' ? 'The verified disk image was opened. Drag KaraStudio to Applications and approve the replacement.'
+        : 'Windows Setup started. It will finish after this command exits. Check karastudio-cli --version before reopening your project.';
+    if (temporary && status === 'installed') await unlink(installer).catch(() => {});
+    return { status, currentVersion: status === 'installed' ? candidate.version : version,
+      latestVersion: candidate.version, installer, message };
+  } finally {
+    if (temporary) await rmdir(temporary).catch(() => {});
   }
-  const message = status === 'installed' ? 'KaraStudio was updated. Run karastudio-cli --version in a new invocation.'
-    : desktop.kind === 'dmg' ? 'The verified disk image was opened. Drag KaraStudio to Applications and approve the replacement.'
-      : 'The verified package was handed off to Windows Setup. Follow the installer prompts, then run karastudio-cli --version.';
-  return { status, currentVersion: status === 'installed' ? candidate.version : version,
-    latestVersion: candidate.version, installer, message };
 }
