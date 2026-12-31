@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "product": "studio",
-  "version": "1.1.0",
-  "sourceCommit": "f2cb719205e30bc25ef680ed74da63f2528c7012",
+  "version": "1.2.0",
+  "sourceCommit": "cff795b43413f6857f60032e2a29e21d202ef1e1",
   "screenshots": [
     {
       "file": "screenshot-studio-editor.png",
@@ -11,20 +11,20 @@
       "theme": "night",
       "width": 1440,
       "height": 900,
-      "bytes": 461116,
-      "sha256": "6aec3470f89ef26071cb994ed00cb553ab394da1b4dc7df2e980d5ab20448dad",
+      "bytes": 461235,
+      "sha256": "73ec82a058a2eba4731f99580e7011117116064d79b5925c0fa2ca8bc2c9e87d",
       "caption": "See the next singer’s color before their first word"
     },
     {
       "file": "screenshot-studio-title.png",
-      "alt": "Title screen preview with the song title, artist and an optional line showing 114 BPM and F minor",
+      "alt": "Title preview with Auto set to 2–4 seconds and separate opening and closing timings below the preview",
       "platform": "windows-x64",
       "theme": "night",
       "width": 1440,
       "height": 900,
-      "bytes": 393054,
-      "sha256": "554996239518076f86ab8fcc8cbacd7dc5bdff4ab9ed14fa32e196a532a0b4aa",
-      "caption": "Add tempo and key to the title screen"
+      "bytes": 398223,
+      "sha256": "0d46ceaf11843e3f662ce7aee4fb1460e7a8358ffb613e181ceb76e60535d801",
+      "caption": "Fit each title to the available music with Auto"
     },
     {
       "file": "screenshot-studio-search.png",
@@ -33,8 +33,8 @@
       "theme": "day",
       "width": 1440,
       "height": 900,
-      "bytes": 434898,
-      "sha256": "28dd3283f8bafb2d756b997749bf035fb10e5bea199b0af9a7d5529541b84426",
+      "bytes": 434843,
+      "sha256": "1d3597d451238cd2b15b8573fbb296a058cbb57cd9bf1984918260317f449be5",
       "caption": "Jump to a matching word and replace text without starting over"
     },
     {
@@ -44,8 +44,8 @@
       "theme": "night",
       "width": 1440,
       "height": 900,
-      "bytes": 451619,
-      "sha256": "83e0fab3258315854bbc1c4740d5f12f77232464b412927f8b2e9fa42c8c6781",
+      "bytes": 451739,
+      "sha256": "b9f17a7b252d6e1878812db851c55cce465d87fcbae36e91615c5fb25ae33e45",
       "caption": "Queue multiple formats in one export"
     },
     {
@@ -55,8 +55,8 @@
       "theme": "day",
       "width": 1440,
       "height": 900,
-      "bytes": 437031,
-      "sha256": "c19100a46e18bcb6d91e2ff8aa6ac11482a53fec9cd2eee77a313fce98e54598",
+      "bytes": 436978,
+      "sha256": "2fdf1cab2f0e5e943b96b9b43ba6acba72c1aa250ab0a1b64104300b9cff263e",
       "caption": "Review timing and fine-tune syllables on the waveform"
     },
     {
@@ -66,8 +66,8 @@
       "theme": "night",
       "width": 1440,
       "height": 900,
-      "bytes": 194803,
-      "sha256": "9eab9985c6883bd7ca2bfdb7c3d2aae900e1831cbcf8e526c45fbc0708c29bfb",
+      "bytes": 194848,
+      "sha256": "c0457c4c57d6aa1adf7616fd54067949efdd46a7d662555b29b3e06316de97a8",
       "caption": "Assign lyric lines to singers"
     },
     {
@@ -77,8 +77,8 @@
       "theme": "night",
       "width": 1440,
       "height": 900,
-      "bytes": 172630,
-      "sha256": "7d604a555a2fdb633008f54cba84afc081c6b034bbb9a01092344128e73ac2a5",
+      "bytes": 172536,
+      "sha256": "85b8d76cba7cd9937ca0360980a4b213ce1d98a00f7f2aba708771d4bb73a326",
       "caption": "Customize editing and playback shortcuts"
     }
   ]
