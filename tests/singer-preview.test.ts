@@ -65,9 +65,11 @@ test('singer marks follow visible row runs and always use the sung ink', () => {
   ];
   const markers = planSingerIndicators(rows, 1920);
   assert.deepEqual(markers.map(marker => marker?.ranges), [
-    [{ startSeconds: 0, endSeconds: 2 }], [{ startSeconds: 2, endSeconds: 3 }],
+    [{ startSeconds: 0, endSeconds: 2 }], undefined,
     [{ startSeconds: 0, endSeconds: 5 }], [{ startSeconds: 0, endSeconds: 5 }],
   ]);
+  const pages = [...rows, { ...rows[0], showAt: 5, hideAt: 7 }, { ...rows[0], showAt: 8, hideAt: 10 }];
+  assert.deepEqual(planSingerIndicators(pages, 1920).map(Boolean), [true, false, true, true, false, true]);
   assert.ok(markers.every(mark => !mark || mark.x + mark.width < 1920 * .035), 'marks stay outside the lead-in gutter');
 
   const upcoming = { ...style, linesPerScreen: 4, singerColors: [{ color: '#ff000080', upcomingColor: '#ff6600a0' }, { color: '#0000ff' }] };

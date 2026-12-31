@@ -12,6 +12,8 @@ const paths = {
   zoomOut: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15 15 5 5M8 10.5h5" /></>,
   folder: <path d="M3 6h7l2 2h9v11H3z" />,
   save: <><path d="M4 3h13l3 3v15H4zM8 3v6h8V3M8 21v-8h8v8" /></>,
+  panelLeft: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>,
+  panelRight: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></>,
   undo: <path d="m8 5-5 5 5 5M3 10h12a5 5 0 0 1 0 10h-3" />,
   redo: <path d="m16 5 5 5-5 5m5-5H9a5 5 0 0 0 0 10h3" />,
   reset: <path d="M4 10a8 8 0 1 1 2 8M4 5v5h5" />,

@@ -1,3 +1,5 @@
+import { audioSectionsFrom, videoSectionsFrom } from '../domain/production-settings.ts';
+import { normalizeVideoExportOptions } from '../domain/video-export-options.ts';
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
 import { lstat, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -82,12 +84,14 @@ function selectedPreset(library, selector) {
   return preset;
 }
 
-function projectStyle(project, kind) {
+function projectStyle(project, kind, profileSettings) {
   if (kind === 'lyrics') return captureSingerAppearance(project.lyricStyle, project.singers);
   const { titleCard, logo, openingAnimation, closingAnimation, openingAudio } = project.videoPresentation;
   const { title, subtitle, ...cardStyle } = titleCard;
   if (kind !== 'appearance') return cardStyle;
   return {
+    ...videoSectionsFrom(normalizeVideoExportOptions(project.videoExportOptions)),
+    ...(profileSettings && audioSectionsFrom(profileSettings)), ...project.audioSettings,
     lyrics: captureSingerAppearance(project.lyricStyle, project.singers), title: cardStyle, logo, openingAnimation, closingAnimation, openingAudio,
     backdrop: { backgroundPath: project.backgroundPath ?? null, backgroundLoop: project.backgroundLoop !== false },
     palette: project.brandPalette ?? defaultBrandPalette,
@@ -106,7 +110,7 @@ async function readPresetStyle(kind, args, profile, options) {
   }
   if (kind === 'palette') usage('Provide --file with a JSON object containing a colors array.');
   const project = await loadProject(projectFile(args), { fontRoots: [profile.fontDirectory] });
-  return projectStyle(project, kind);
+  return projectStyle(project, kind, operations.loadSettings(path.join(profile.directory, 'settings.json')));
 }
 
 function appearanceSelection(kind, options) {
@@ -164,6 +168,7 @@ async function presetCommand(action, args, profile, options) {
     if (preset === undefined && file === undefined && !fromProject && !reset) return { kind, defaultStyle: library.defaultStyle };
     const { logo, openingAnimation, closingAnimation, openingAudio } = defaultVideoPresentation;
     const resetStyle = kind === 'appearance' ? {
+      ...videoSectionsFrom(operations.defaultSettings), ...audioSectionsFrom(operations.defaultSettings),
       ...defaultAppearance.appearance, logo, openingAnimation, closingAnimation, openingAudio,
       lyrics: { ...defaultLyricStyle, singerColors: [] },
       backdrop: { backgroundPath: null, backgroundLoop: true },

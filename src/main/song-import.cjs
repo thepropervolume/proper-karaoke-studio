@@ -49,7 +49,7 @@ async function importSong(input, { download = downloadSongRecording, probe = pro
     // After the WAV has committed, finish saving its editable project even if Cancel was clicked late.
     onProgress?.('Saving project…');
     await saveProject(project, { schema: projectSchema, version: 1, title, artist, ...songMetadata(input), durationSeconds, lyricStyle, videoPresentation,
-      backgroundPath, backgroundLoop, brandPalette,
+      backgroundPath, backgroundLoop, brandPalette, videoExportOptions: input.videoExportOptions, audioSettings: input.audioSettings,
       stems: [originalSongStem(recording.audio, durationSeconds)], lyrics: [] }, { createOnly: true });
     return { directory, project, audio: recording.audio, title, artist, durationSeconds, suggestedDetails };
   } catch (error) {

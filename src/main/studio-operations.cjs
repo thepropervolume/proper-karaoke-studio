@@ -48,6 +48,7 @@ const separationDefaults = {
 const { isStudioUpdateMode } = require('../domain/desktop-update-preference.ts');
 
 const defaultSettings = {
+  ...normalizeVideoExportOptions(),
   ffmpegPath: 'ffmpeg', separatorAdapter: 'audio-separator', separatorExecutable: 'audio-separator', separatorModel: 'UVR-MDX-NET-Inst_HQ_3.onnx',
   lyricAlignerExecutable: '', alignmentEngine: 'whisperx', alignmentLanguage: 'en', lyricFormat: DEFAULT_LYRIC_FORMAT_OPTIONS,
   syllableMarker: DEFAULT_SYLLABLE_MARKER,
@@ -97,6 +98,10 @@ function loadSettings(file) {
     const separatorAdapter = Object.hasOwn(separationDefaults, value.separatorAdapter) ? value.separatorAdapter : defaultSettings.separatorAdapter;
     const alignmentEngine = isAlignmentEngine(value.alignmentEngine) ? value.alignmentEngine : defaultSettings.alignmentEngine;
     return {
+      ...Object.fromEntries(Object.keys(normalizeVideoExportOptions()).map(key => {
+        try { return [key, normalizeVideoExportOptions({ [key]: value[key] })[key]]; }
+        catch { return [key, defaultSettings[key]]; }
+      })),
       ffmpegPath: typeof value.ffmpegPath === 'string' ? value.ffmpegPath : defaultSettings.ffmpegPath,
       separatorAdapter,
       separatorExecutable: typeof value.separatorExecutable === 'string' ? value.separatorExecutable : separationDefaults[separatorAdapter].executable,
@@ -120,6 +125,7 @@ function validateSettings(value) {
   const alignmentEngine = value?.alignmentEngine ?? defaultSettings.alignmentEngine;
   if (!isAlignmentEngine(alignmentEngine)) throw new Error('Choose a supported AI Sync engine.');
   const result = {
+    ...normalizeVideoExportOptions(value),
     ffmpegPath: text(value?.ffmpegPath, 'FFmpeg executable', 4096).trim() || 'ffmpeg',
     separatorAdapter,
     separatorExecutable: text(value?.separatorExecutable, 'separator executable', 4096).trim() || separationDefaults[separatorAdapter].executable,

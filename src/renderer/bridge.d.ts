@@ -12,7 +12,7 @@ import type { LyricSyncRepair } from '../domain/lyric-sync-scope';
 declare global {
   type SeparatorAdapter = 'audio-separator' | 'demucs' | 'dango' | 'mvsep' | 'gaudio';
   type PreferenceScope = 'session' | 'default';
-  type StudioSettings = {
+  type StudioSettings = VideoExportOptions & {
     ffmpegPath: string; separatorAdapter: SeparatorAdapter; separatorExecutable: string; separatorModel: string;
     lyricAlignerExecutable: string; alignmentEngine: AlignmentEngine; alignmentLanguage: string; lyricFormat: LyricFormatOptions; syllableMarker: string;
     uvrModelsPath: string; ensembleModels: string[]; backingModel: string; notifications: 'off' | 'errors' | 'all'; updateMode: StudioUpdateMode;
@@ -141,11 +141,11 @@ declare global {
         'insert-before' | 'insert-after' | 'merge-previous' | 'merge-next' | 'delete-cue' | null>;
     exportFiles(input: { project: StudioProject; projectFile?: string; formats: ExportFormat[]; videoOptions: VideoExportOptions }): Promise<Partial<Record<ExportFormat, string>> | null>;
     onExportProgress(listener: (value: ExportProgress) => void): () => void;
-    separate(input: { job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;
+    separate(input: { audioSettings?: import('../domain/production-settings').AudioSections; job: string; sourcePath: string; project: StudioProjectOrigin }): Promise<{ files: string[]; outputDirectory: string; roles?: Record<string, StudioRole> }>;
     onSeparationProgress(listener: (value: StudioSeparationProgress) => void): () => void;
-    alignLyrics(input: { audioPath: string; language: string; lyrics: string[]; range?: { startSeconds: number; endSeconds: number }; repair?: LyricSyncRepair }):
+    alignLyrics(input: { audioSettings?: import('../domain/production-settings').AudioSections; audioPath: string; language: string; lyrics: string[]; range?: { startSeconds: number; endSeconds: number }; repair?: LyricSyncRepair }):
       Promise<StudioAlignmentResult | null>;
-    alignFlaggedLyrics(input: { audioPath: string; language: string; cues: LyricLine[]; ids: string[];
+    alignFlaggedLyrics(input: { audioSettings?: import('../domain/production-settings').AudioSections; audioPath: string; language: string; cues: LyricLine[]; ids: string[];
       isolatedVocal: boolean; discoverLeadForProject?: string }): Promise<{
         sections: (StudioAlignmentSpan & StudioAlignmentResult)[]; issues: (StudioAlignmentSpan & { message: string })[];
         usedDiscoveredLead?: boolean;

@@ -21,12 +21,12 @@ export type VideoExportOptions = {
   lyricOffsetMs: number;
 };
 
-export const defaultVideoExportOptions: VideoExportOptions = { resolution: '1080p', quality: 'standard', lyricOffsetMs: 0 };
+export const defaultVideoExportOptions: VideoExportOptions = { resolution: '4k', quality: 'high', lyricOffsetMs: 0 };
 
 export function normalizeVideoExportOptions(value?: Partial<VideoExportOptions>): VideoExportOptions {
-  const { resolution = '1080p', quality = 'standard', lyricOffsetMs = 0 } = value ?? defaultVideoExportOptions;
-  if (!Object.hasOwn(videoResolutions, resolution)) throw new Error('Choose 720p, 1080p, or 4K video resolution.');
-  if (!Object.hasOwn(videoQualities, quality)) throw new Error('Choose Standard, High, or Maximum video quality.');
+  const { resolution = defaultVideoExportOptions.resolution, quality = defaultVideoExportOptions.quality, lyricOffsetMs = 0 } = value ?? defaultVideoExportOptions;
+  if (typeof resolution !== 'string' || !Object.hasOwn(videoResolutions, resolution)) throw new Error('Choose 720p, 1080p, or 4K video resolution.');
+  if (typeof quality !== 'string' || !Object.hasOwn(videoQualities, quality)) throw new Error('Choose Standard, High, or Maximum video quality.');
   if (!Number.isInteger(lyricOffsetMs) || Math.abs(lyricOffsetMs) > maxLyricOffsetMs) {
     throw new Error('Enter a lyric offset between −60,000 and 60,000 milliseconds.');
   }

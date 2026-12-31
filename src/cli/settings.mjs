@@ -1,3 +1,4 @@
+import { readAudioSections } from '../domain/production-settings.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -12,6 +13,9 @@ const profileFolder = 'tpv-karaoke-studio-cli';
 const projectSettingsName = '.karastudiorc.json';
 const maxConfigSize = 64 * 1024;
 const descriptions = {
+  resolution: 'Video resolution (720p, 1080p or 4k).',
+  quality: 'Video quality (standard, high or maximum).',
+  lyricOffsetMs: 'Signed lyric offset in milliseconds.',
   ffmpegPath: 'FFmpeg executable used for audio and video.',
   separatorAdapter: 'Default stem-separation engine.',
   separatorExecutable: 'Executable for the selected local stem separator.',
@@ -30,7 +34,7 @@ const descriptions = {
 export const settingsKeys = Object.keys(descriptions);
 
 // A project may be shared by someone else. Do not load paths, executables, or model files from it.
-const projectKeys = new Set(['separatorAdapter', 'alignmentEngine', 'alignmentLanguage', 'lyricFormat']);
+const projectKeys = new Set(['resolution', 'quality', 'lyricOffsetMs', 'syllableMarker', 'separatorAdapter', 'alignmentEngine', 'alignmentLanguage', 'lyricFormat']);
 const jsonKeys = new Set(['lyricFormat', 'ensembleModels']);
 const optionNames = {
   ffmpegPath: 'ffmpeg',
@@ -95,6 +99,10 @@ function configValues(config, keys, label) {
 }
 
 function inputValue(key, value, label, exitCode) {
+  if (key === 'lyricOffsetMs') {
+    if (!/^[+-]?\d+$/.test(value)) throw failure(label + ' requires a whole number of milliseconds.', exitCode);
+    return Number(value);
+  }
   if (!jsonKeys.has(key)) return value;
   try { return JSON.parse(value); }
   catch { throw failure(`${label} requires valid JSON for ${key}.`, exitCode); }
@@ -171,7 +179,9 @@ export function resolveSettings(options = {}, command = '', context = {}) {
   }
 
   const config = readConfig(candidate, 'Project settings', options['project-config'] !== undefined);
-  const project = applyLayer(userState, configValues(config, [...projectKeys], 'Project settings'), 'project');
+  const { stemSeparation, lyricSynchronization, lyricFormatting } = readAudioSections(context.audioSettings);
+  const preset = applyLayer(userState, { ...stemSeparation, ...lyricSynchronization, ...lyricFormatting }, 'preset');
+  const project = applyLayer(preset, configValues(config, [...projectKeys], 'Project settings'), 'project');
   const environment = applyLayer(project, environmentValues(env), 'environment');
   const flags = flagValues(options, command);
   const hasFlags = Object.keys(flags).length > 0;

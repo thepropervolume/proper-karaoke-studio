@@ -191,6 +191,10 @@ test('complete appearance transfers client controls and relative media across li
     openingAudio: { path: audio, overlapSong: false, fourClicks: true },
     closingAnimation: { ...defaultVideoPresentation.closingAnimation, path: closing, duration: 3, muted: false },
     palette: { colors: ['#007bff', '#601ce980'] },
+    videoResolution: { resolution: '720p' }, videoQuality: { quality: 'maximum' }, lyricOffset: { lyricOffsetMs: -250 },
+    stemSeparation: { separatorAdapter: 'audio-separator', separatorModel: 'example.onnx', ensembleModels: ['extra.onnx'], backingModel: 'backing.pth' },
+    lyricSynchronization: { alignmentEngine: 'whisperx', alignmentLanguage: 'fr' },
+    lyricFormatting: { syllableMarker: '+', lyricFormat: { minLength: 8, targetLength: 16, maxLength: 20 } },
   };
   const studio = library('original');
   const { preset } = await studio.save({ kind: 'appearance', name: 'Brand', style });
@@ -227,6 +231,14 @@ test('complete appearance transfers client controls and relative media across li
   assert.deepEqual(importedStyle.lyrics.countdownBar, style.lyrics?.countdownBar);
   assert.deepEqual(importedStyle.lyrics.singerColors, style.lyrics?.singerColors);
   assert.deepEqual(importedStyle.palette, style.palette);
+  for (const key of ['videoResolution', 'videoQuality', 'lyricOffset', 'stemSeparation', 'lyricSynchronization', 'lyricFormatting'] as const) {
+    assert.deepEqual(importedStyle[key], style[key]);
+    const one = join(directory, key + '.json');
+    await studio.export('appearance', preset.id, one, { sections: [key] });
+    assert.deepEqual((await newStudio.inspect('appearance', one)).sections, [key]);
+    const single = await library(key).import('appearance', file, { sections: [key] });
+    assert.deepEqual(single.preset.style, { [key]: style[key] });
+  }
   assert.equal(importedStyle.backdrop.backgroundLoop, false);
   assert.equal(importedStyle.title.backgroundLoop, false);
   assert.equal(importedStyle.title.backgroundColor, '#221133bb');

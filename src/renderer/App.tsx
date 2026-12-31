@@ -1,3 +1,4 @@
+import { audioSectionsFrom, applyAudioSections, presetVideoOptions, readAudioSections, videoSectionsFrom, type AudioSections } from '../domain/production-settings';
 import { flushSync } from 'react-dom';
 import { songMetadata as pickMetadata, type SongMetadata } from '../domain/song-metadata';
 import { SongDetails } from './SongDetails';
@@ -9,7 +10,7 @@ import type { ExportFormat, ExportProgress } from '../domain/export-formats';
 import { ExportChoices, exportProgressLabel } from './ExportChoices';
 import { completeTimingSession, completedDraftWords, normalizeWordTimingDrafts, recordTimingTap, splitLineWords, startTimingSession,
   stepTimingHistory, timingPosition, type CaptureMode, type TimingField, type TimingSession, type WordTimingDrafts } from '../domain/manual-timing';
-import { canonicalTimingMarker, displayTimingMarker, editLyricTimingText, lyricTimingInput, lyricTimingTokens } from '../domain/lyric-timing-text';
+import { canonicalTimingMarker, displayTimingMarker, editCueText, editLyricTimingText, lyricTimingInput, lyricTimingTokens } from '../domain/lyric-timing-text';
 import { DEFAULT_SYLLABLE_MARKER } from '../domain/syllable-marker';
 import { suggestLyricSyllables } from '../domain/lyric-syllables';
 import { replaceLyrics, type LyricHit } from '../domain/lyric-search';
@@ -98,13 +99,14 @@ const workspaces = [
 type Workspace = typeof workspaces[number]['id'];
 type SongBackdrop = { url: string; path: string; motion: boolean };
 type VisualSettingsDraft = {
+  video: VideoExportOptions; audio?: AudioSections;
   style: LyricStyle; presentation: VideoPresentation;
   backdrop: SongBackdrop | null; loop: boolean; palette?: BrandPalette; session: symbol;
 };
 
 function sameVisualSettings(left: Omit<VisualSettingsDraft, 'session'>, right: Omit<VisualSettingsDraft, 'session'>) {
   const values = (visuals: Omit<VisualSettingsDraft, 'session'>) =>
-    [visuals.style, visuals.presentation, visuals.backdrop?.path ?? null, visuals.loop, visuals.palette];
+    [visuals.style, visuals.presentation, visuals.backdrop?.path ?? null, visuals.loop, visuals.palette, visuals.video, visuals.audio];
   return JSON.stringify(values(left)) === JSON.stringify(values(right));
 }
 
@@ -233,6 +235,8 @@ export function App() {
   const [separationResult, setSeparationResult] = useState<{ files: string[]; roles?: Record<string, StudioRole>; outputDirectory: string; adapter: SeparatorAdapter } | null>(null);
   const [workspace, setWorkspace] = useState<Workspace>('audio');
   const [appearance, setAppearance] = useState(readAppearance);
+  const [hideNavigation, setHideNavigation] = useState(false);
+  const [hideInspector, setHideInspector] = useState(false);
   const [storedInspectorWidth, setInspectorWidth] = useState(readInspectorWidth);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
@@ -300,11 +304,14 @@ export function App() {
   const [lyricLookupProject, setLyricLookupProject] = useState(0);
   const [status, setStatus] = useState('Create a project by importing audio stems.');
   const [error, setError] = useState('');
-  const [settings, setSettings] = useState<StudioSettings>({
+  const [audioSettings, setAudioSettings] = useState<AudioSections>();
+  const [profile, setSettings] = useState<StudioSettings>({
+    ...defaultVideoExportOptions,
     ffmpegPath: 'ffmpeg', separatorAdapter: 'audio-separator', separatorExecutable: 'audio-separator', separatorModel: 'UVR-MDX-NET-Inst_HQ_3.onnx',
     lyricAlignerExecutable: '', alignmentEngine: 'whisperx', alignmentLanguage: 'en', lyricFormat: DEFAULT_LYRIC_FORMAT_OPTIONS,
     uvrModelsPath: '', ensembleModels: [], backingModel: '', notifications: 'all', updateMode: 'notify', syllableMarker: DEFAULT_SYLLABLE_MARKER,
   });
+  const settings = useMemo(() => applyAudioSections(profile, audioSettings ?? {}), [profile, audioSettings]);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const aligner = alignmentEngines[settings.alignmentEngine];
   const [settingsOpen, setSettingsOpen] = useState(false), [busy, setBusy] = useState(false);
@@ -327,13 +334,14 @@ export function App() {
   const videoPresentation = visualSettingsOpen ? visualDraft.presentation : projectPresentation;
   const previewMode = visualSettingsOpen ? appearancePreviewMode(activeAppearanceSection) : undefined;
   const videoPreviewOwnsPlayback = previewMode === 'full';
+  const [videoExportOptions, setVideoExportOptions] = useState(defaultVideoExportOptions);
+  const lyricOffset = videoExportOptions.lyricOffsetMs;
+  const [offsetDraft, setOffsetDraft] = useState<string>();
   const projectVisuals = useMemo(() => ({
     style: projectLyricStyle, presentation: projectPresentation, backdrop: projectBackdrop,
-    loop: projectBackdropLoop, palette: projectPalette,
-  }), [projectLyricStyle, projectPresentation, projectBackdrop, projectBackdropLoop, projectPalette]);
+    loop: projectBackdropLoop, palette: projectPalette, video: videoExportOptions, audio: audioSettings,
+  }), [projectLyricStyle, projectPresentation, projectBackdrop, projectBackdropLoop, projectPalette, videoExportOptions, audioSettings]);
   const visualChangesPending = visualSettingsOpen && !sameVisualSettings(visualDraft, projectVisuals);
-  const [videoExportOptions, setVideoExportOptions] = useState<Pick<VideoExportOptions, 'resolution' | 'quality'>>(defaultVideoExportOptions);
-  const [lyricOffset, setLyricOffset] = useState('0');
   const [exportFormats, setExportFormats] = useState<ExportFormat[]>();
   const [exportProgress, setExportProgress] = useState<ExportProgress>();
   const [exportResults, setExportResults] = useState<Partial<Record<ExportFormat, ExportProgress['state']>>>({});
@@ -406,11 +414,9 @@ export function App() {
         setPlaying(false);
       }
     } });
-    void window.studio.getSettings().then(setSettings).catch(cause => setError(String(cause)))
-      .finally(() => setSettingsLoaded(true));
     const timer = window.setInterval(() => {
       const snapshot = player.current?.snapshot();
-      if (snapshot) { setPosition(snapshot.position); setPlaybackDuration(snapshot.duration); setPlaying(snapshot.status === 'playing'); }
+      if (generation.current && snapshot?.generation === generation.current && snapshot.ready) { setPosition(snapshot.position); setPlaybackDuration(snapshot.duration); setPlaying(snapshot.status === 'playing'); }
     }, 150);
     return () => {
       if (countInFrame.current !== null) cancelAnimationFrame(countInFrame.current);
@@ -459,13 +465,17 @@ export function App() {
     if (timing) captureBar.current?.focus({ preventScroll: true });
   }, [timing]);
   const renderTiming = useMemo(() => toRenderTiming(lines, duration, lyricStyle, singers), [lines, duration, lyricStyle, singers]);
+  const previewOffset = visualSettingsOpen ? visualDraft.video.lyricOffsetMs : lyricOffset;
   const videoPreviewLines = useMemo(() => {
-    const offset = Number(lyricOffset);
+    const offset = previewOffset;
     return Number.isInteger(offset) && Math.abs(offset) <= maxLyricOffsetMs ? offsetExportLyrics(lines, offset) : lines;
-  }, [lines, lyricOffset]);
+  }, [lines, previewOffset]);
   const cdgPlayer = lines.length ? null : decodedCdg;
   const previewDuration = Math.max(duration, playbackDuration) || cdgPlayer?.durationSeconds || 0;
-  const livePosition = useCallback(() => player.current?.snapshot()?.position, []);
+  const livePosition = useCallback(() => {
+    const snapshot = player.current?.snapshot();
+    return generation.current && snapshot?.generation === generation.current && snapshot.ready ? snapshot.position : undefined;
+  }, []);
   const customFontPath = lyricStyle.font === 'custom' ? lyricStyle.customFont?.path : undefined;
   const lyricPreviewFont = useProjectPreviewFont(customFontPath, 'Studio Project Font',
     lyricFonts[lyricStyle.font === 'custom' ? 'sans' : lyricStyle.font].family, assetRevision);
@@ -567,6 +577,9 @@ export function App() {
     setSongMetadata(pickMetadata(project));
     setSearchRequest(0);
     setSearchPosition(undefined);
+    setOffsetDraft(undefined);
+    setVideoExportOptions(normalizeVideoExportOptions(project.videoExportOptions));
+    setAudioSettings(project.audioSettings);
     setLines(project.lyrics);
     setSingers(project.singers ?? []);
     setSingersOpen(false);
@@ -590,6 +603,7 @@ export function App() {
     draft ??= project.lyricsDraft ?? null;
     setLyricsDraft(draft ?? project.lyrics.map(lyricTimingInput).join('\n'));
     setDraftPending(draft !== null);
+    setHideInspector(false);
     setWorkspace(project.lyrics.length || project.importedCdg || draft ? 'lyrics' : 'audio');
     setDraftOpen(!project.lyrics.length || draft !== null);
     timingSessionRef.current = null;
@@ -625,6 +639,13 @@ export function App() {
     setBusy(true);
     void (async () => {
       let initial: OpenedStudioProject | null = null;
+      let defaults: VideoExportOptions = defaultVideoExportOptions;
+      try {
+        const loaded = await window.studio.getSettings();
+        defaults = normalizeVideoExportOptions(loaded);
+        setSettings(loaded);
+      } catch (cause) { setError(preferenceError(cause)); }
+      finally { setSettingsLoaded(true); }
       try {
         initial = await window.studio.initialProject();
         if (initial) await applyOpenedProject(initial);
@@ -643,6 +664,9 @@ export function App() {
           setBackground(image);
           setBackgroundLoop(backdrop?.backgroundLoop !== false);
           setProjectPalette(palette);
+          setVideoExportOptions(presetVideoOptions(defaultStyle, defaults));
+          const audio = readAudioSections(defaultStyle);
+          setAudioSettings(Object.keys(audio).length ? audio : undefined);
         }
       } catch (cause) { setError(preferenceError(cause)); }
       try {
@@ -920,6 +944,7 @@ export function App() {
     const stopProgress = window.studio.onAlignmentProgress(progress => { setStatus(progress.message); setSyncProgress(progress); });
     try {
       const result = await window.studio.alignLyrics({
+        audioSettings,
         audioPath: source.path,
         language: settings.alignmentLanguage, lyrics: selected.map(line => line.text),
         ...(manual ? { range: { startSeconds: manual.startSeconds, endSeconds: manual.endSeconds } } : {
@@ -977,6 +1002,7 @@ export function App() {
     });
     try {
       const result = await window.studio.alignFlaggedLyrics({
+        audioSettings,
         audioPath: alignmentSource.path, language: settings.alignmentLanguage, cues: lines, ids, isolatedVocal,
         discoverLeadForProject: !alignmentStemOverride && !isolatedVocal ? openedProject?.file : undefined,
       });
@@ -1220,18 +1246,42 @@ export function App() {
   const assignSinger = (slot: LyricSinger, ids: ReadonlySet<string>) => {
     changeCueSingers(line => ids.has(line.id) ? slot : getLyricSinger(line));
   };
+  const cueEdit = useRef<{ source: LyricLine; last: LyricLine; flagged: boolean; draft?: WordTimingDrafts[string] } | null>(null);
   const updateCueText = (line: LyricLine, input: string) => {
+    const edit = cueEdit.current?.last === line ? cueEdit.current
+      : { source: line, last: line, draft: wordTimingDrafts[line.id], flagged: flaggedCueIds.has(line.id) || alignmentReview.get(line.id) === line };
     const canonical = canonicalTimingMarker(input, splitMarker);
-    let next = editLyricTimingText(line, canonical, 'even');
-    if (next === line) return;
-    setSelectedWord(current => current?.lineId === line.id ? undefined : current);
-    if (!line.words.length && next.text === line.text && !Object.hasOwn(wordTimingDrafts, line.id)
-      && lyricTimingTokens(next).length > lyricTimingTokens(line).length) {
+    const { line: updated, changedCount } = editCueText(edit.source, canonical);
+    let next = updated;
+    if (!edit.source.words.length && next.text === edit.source.text && !Object.hasOwn(wordTimingDrafts, line.id)
+      && lyricTimingTokens(next).length > lyricTimingTokens(edit.source).length) {
       const approximate = splitLineWords(lines, lines.indexOf(line)).words;
-      if (approximate.length) next = editLyricTimingText({ ...line, words: approximate }, canonical, 'even');
+      if (approximate.length) next = editLyricTimingText({ ...edit.source, words: approximate }, canonical, 'even');
     }
+    cueEdit.current = { ...edit, last: next };
+    setSelectedWord(current => current?.lineId === line.id ? undefined : current);
     if (next.words.length > line.words.length) setWordsOpen(line.id, true);
-    updateLine(line.id, { text: next.text, timingText: next.timingText, words: next.words });
+    setFlaggedCueIds(current => {
+      const flag = edit.flagged || (changedCount && !!next.text.trim());
+      if (current.has(line.id) === flag) return current;
+      const flags = new Set(current);
+      if (flag) flags.add(line.id); else flags.delete(line.id);
+      return flags;
+    });
+    const originalDraft = edit.draft;
+    if (originalDraft) {
+      const count = lyricTimingTokens(next).length;
+      setWordTimingDrafts(current => {
+        const drafts = { ...current };
+        if (!count) delete drafts[line.id];
+        else drafts[line.id] = Array.from({ length: count }, (_, i) => {
+          const slot = Math.round(i * (originalDraft.length - 1) / Math.max(1, count - 1));
+          return count > originalDraft.length && i > 0 && i < count - 1 ? {} : originalDraft[slot];
+        });
+        return drafts;
+      });
+    }
+    setLines(current => current.map(item => item.id === line.id ? next : item));
   };
   const addSyllableSuggestions = (lineId?: string) => {
     if (timingSessionRef.current || busy) return;
@@ -1370,7 +1420,7 @@ export function App() {
         if (!project) return;
       }
       setSeparationProgress({ job, message: 'Preparing stem separation…', started: Date.now() });
-      const result = await window.studio.separate({ job, sourcePath: source, project: { file: project.file, revision: project.revision } });
+      const result = await window.studio.separate({ audioSettings, job, sourcePath: source, project: { file: project.file, revision: project.revision } });
       if (!result.files.length) { setStatus('Stem separation canceled.'); return; }
       ready = true;
       setSeparationResult({ ...result, adapter: settings.separatorAdapter });
@@ -1489,9 +1539,11 @@ export function App() {
     if (!visualSettingsOpen) visualHistory.reset();
     setVisualDraft(current => current ?? { ...projectVisuals, session: Symbol() });
     if (section) changeAppearanceSection(section, section === 'brandPalette');
+    setHideInspector(false);
     setWorkspace('appearance');
   };
   const selectWorkspace = (next: Workspace) => {
+    setHideInspector(false);
     if (next === workspace) return;
     if (next === 'appearance') {
       openVisualDraft();
@@ -1523,6 +1575,9 @@ export function App() {
         }),
         ...(backdrop ? { backdrop: preview ?? null, loop: backdrop.backgroundLoop } : {}),
         palette: style.palette ?? current.palette,
+        video: presetVideoOptions(style, current.video),
+        audio: style.stemSeparation || style.lyricSynchronization || style.lyricFormatting
+          ? readAudioSections({ ...current.audio, ...style }) : current.audio,
       };
     });
   };
@@ -1530,6 +1585,10 @@ export function App() {
     if (!visualDraft) return;
     endInputHistory();
     visualHistory.reset();
+    setOffsetDraft(undefined);
+    setVideoExportOptions(visualDraft.video);
+    if (visualDraft.audio?.lyricFormatting !== audioSettings?.lyricFormatting) setLyricFormatOverride(null);
+    setAudioSettings(visualDraft.audio);
     setLyricStyle(visualDraft.style);
     setVideoPresentation(visualDraft.presentation);
     setBackground(visualDraft.backdrop);
@@ -1560,18 +1619,21 @@ export function App() {
         { id, text, startSeconds, endSeconds, timingText, singer, words }
       )),
       importedCdg: cdgPath, backgroundPath: projectBackdrop?.path ?? null, backgroundLoop: projectBackdropLoop,
-      lyricStyle: projectLyricStyle, videoPresentation: projectPresentation,
+      lyricStyle: projectLyricStyle, videoPresentation: projectPresentation, videoExportOptions,
+      ...(audioSettings ? { audioSettings } : {}),
       ...(projectPalette ? { brandPalette: projectPalette } : {}),
       ...(roster.length ? { singers: roster } : {}), ...(Object.keys(drafts).length ? { wordTimingDrafts: drafts } : {}),
       ...(flags.length ? { flaggedCueIds: flags } : {}),
       ...(draftPending ? { lyricsDraft } : {}),
     };
-  }, [title, artist, songMetadata, duration, stems, projectLines, cdgPath, projectBackdrop?.path, projectBackdropLoop, projectLyricStyle, projectPresentation, projectPalette, wordTimingDrafts, singers, flaggedCueIds, draftPending, lyricsDraft]);
+  }, [videoExportOptions, audioSettings, title, artist, songMetadata, duration, stems, projectLines, cdgPath, projectBackdrop?.path, projectBackdropLoop, projectLyricStyle, projectPresentation, projectPalette, wordTimingDrafts, singers, flaggedCueIds, draftPending, lyricsDraft]);
   useEffect(() => {
     setExportResults(current => Object.keys(current).length ? {} : current);
   }, [currentProject, videoExportOptions, lyricOffset]);
   const projectChanged = useMemo(() => openedProject ? openedProject.snapshot !== JSON.stringify(currentProject)
-    : Boolean(draftPending || stems.length || lines.length || singers.length || cdgPath || title || artist || Object.values(songMetadata).some(Boolean)
+    : Boolean(JSON.stringify(videoExportOptions) !== JSON.stringify(presetVideoOptions(freshAppearance, profile))
+      || JSON.stringify(audioSettings ?? {}) !== JSON.stringify(readAudioSections(freshAppearance))
+      || draftPending || stems.length || lines.length || singers.length || cdgPath || title || artist || Object.values(songMetadata).some(Boolean)
       || JSON.stringify(projectLyricStyle) !== JSON.stringify(normalizeLyricStyle(freshAppearance.lyrics))
       || JSON.stringify(projectPresentation) !== JSON.stringify(normalizeVideoPresentation({
         ...freshAppearance, titleCard: freshAppearance.title,
@@ -1579,7 +1641,7 @@ export function App() {
       || (projectBackdrop?.path ?? null) !== (freshAppearance.backdrop?.backgroundPath ?? null)
       || projectBackdropLoop !== (freshAppearance.backdrop?.backgroundLoop !== false)
       || JSON.stringify(projectPalette ?? fallbackPalette) !== JSON.stringify(freshAppearance.palette ?? fallbackPalette)),
-  [openedProject, currentProject, stems.length, lines.length, singers.length, cdgPath, title, artist,
+  [profile, audioSettings, videoExportOptions, openedProject, currentProject, stems.length, lines.length, singers.length, cdgPath, title, artist,
     projectBackdrop?.path, projectBackdropLoop, projectLyricStyle, projectPresentation, projectPalette, freshAppearance, fallbackPalette]);
   const pendingLyrics = draftPending ? lyricsDraft : null;
   const historyFlags = useMemo(() => normalizeFlaggedCueIds([...flaggedCueIds], projectLines), [flaggedCueIds, projectLines]);
@@ -1587,9 +1649,9 @@ export function App() {
   const editSnapshot = useMemo(() => ({
     title, artist, songMetadata, stems, duration, lines: projectLines, singers, wordTimingDrafts, lyricsDraft, draftPending,
     cdgPath, decodedCdg, backdrop: projectBackdrop, loop: projectBackdropLoop, style: projectLyricStyle,
-    presentation: projectPresentation, palette: projectPalette, flags: historyFlags, review: historyReview,
+    presentation: projectPresentation, palette: projectPalette, video: videoExportOptions, audio: audioSettings, flags: historyFlags, review: historyReview,
   }), [title, artist, songMetadata, stems, duration, projectLines, singers, wordTimingDrafts, lyricsDraft, draftPending,
-    cdgPath, decodedCdg, projectBackdrop, projectBackdropLoop, projectLyricStyle, projectPresentation, projectPalette, historyFlags, historyReview]);
+    cdgPath, decodedCdg, projectBackdrop, projectBackdropLoop, projectLyricStyle, projectPresentation, projectPalette, videoExportOptions, audioSettings, historyFlags, historyReview]);
   const history = useProjectHistory(editSnapshot, snapshot => {
     setTitle(snapshot.title);
     setArtist(snapshot.artist);
@@ -1607,12 +1669,16 @@ export function App() {
     setLyricStyle(snapshot.style);
     setVideoPresentation(snapshot.presentation);
     setProjectPalette(snapshot.palette);
+    cueEdit.current = null;
+    setOffsetDraft(undefined);
+    setVideoExportOptions(snapshot.video);
+    setAudioSettings(snapshot.audio);
     setFlaggedCueIds(new Set(snapshot.flags));
     setAlignmentReview(snapshot.review);
     if (visualSettingsOpen) {
       visualHistory.reset();
       setVisualDraft(current => current && {
-        style: snapshot.style, presentation: snapshot.presentation, backdrop: snapshot.backdrop, loop: snapshot.loop, palette: snapshot.palette,
+        style: snapshot.style, presentation: snapshot.presentation, backdrop: snapshot.backdrop, loop: snapshot.loop, palette: snapshot.palette, video: snapshot.video, audio: snapshot.audio,
         session: Symbol(),
       });
     }
@@ -1636,7 +1702,7 @@ export function App() {
       a.lines === b.lines && a.singers === b.singers && a.wordTimingDrafts === b.wordTimingDrafts &&
       a.lyricsDraft === b.lyricsDraft && a.draftPending === b.draftPending && a.cdgPath === b.cdgPath &&
       a.decodedCdg === b.decodedCdg && a.backdrop === b.backdrop && a.loop === b.loop && a.style === b.style &&
-      a.presentation === b.presentation && a.palette === b.palette && a.flags.length === b.flags.length && a.flags.every((id, i) => id === b.flags[i]) &&
+      a.video === b.video && a.audio === b.audio && a.presentation === b.presentation && a.palette === b.palette && a.flags.length === b.flags.length && a.flags.every((id, i) => id === b.flags[i]) &&
       a.review.size === b.review.size && [...a.review].every(([id, line]) => b.review.get(id) === line)
     ),
   });
@@ -1735,6 +1801,8 @@ export function App() {
       snapshot.backgroundPath = background?.path ?? null;
       snapshot.backgroundLoop = backgroundLoop;
       snapshot.brandPalette = visualDraft.palette;
+      snapshot.videoExportOptions = visualDraft.video;
+      snapshot.audioSettings = visualDraft.audio;
       snapshot.singers = normalizeSingers(singers, lyricStyle.highlightColor);
     }
     if (timingSession) snapshot.lyrics = completeTimingSession(timingSession, currentPlayhead());
@@ -1839,6 +1907,7 @@ export function App() {
   };
   const pickLyrics = () => {
     setVisualDraft(null);
+    setHideInspector(false);
     setWorkspace('lyrics');
     setBusy(true);
     void window.studio.chooseLyricFile().then(file => { if (file) importLyrics(file); })
@@ -2026,6 +2095,8 @@ export function App() {
   const { logo, openingAnimation: opening, closingAnimation: closing } = videoPresentation;
   const palette = (visualSettingsOpen ? visualDraft.palette : projectPalette) ?? fallbackPalette;
   const presetControls = <AppearancePresetControls kind="appearance" value={{
+    ...videoSectionsFrom(visualDraft?.video ?? videoExportOptions),
+    ...audioSectionsFrom(applyAudioSections(profile, visualDraft?.audio ?? audioSettings ?? {})),
     lyrics: captureSingerAppearance(lyricStyle, singers), title: titleStyle, logo, openingAudio: videoPresentation.openingAudio, openingAnimation: opening, closingAnimation: closing, palette,
     backdrop: { backgroundPath: background?.path ?? null, backgroundLoop },
   }} onChange={applyAppearancePreset} onDefaultSaved={setFreshAppearance} />;
@@ -2283,6 +2354,14 @@ export function App() {
           aria-label={`KaraStudio ${updates.version} ${updates.status === 'downloaded' ? 'ready' : 'available'}`} onClick={() => openPreferences('updates')}>
           {updates.status === 'downloaded' ? 'Update Ready' : 'Update Available'}</button>}
       </div>
+      <div className="panel-switches" role="group" aria-label="Workspace layout">
+        <button type="button" aria-controls="workspace-nav" aria-expanded={!hideNavigation}
+          aria-label={hideNavigation ? 'Show navigation' : 'Hide navigation'} data-tip={hideNavigation ? 'Show navigation' : 'Hide navigation'}
+          onClick={() => setHideNavigation(hidden => !hidden)}><StudioIcon name="panelLeft" /></button>
+        <button type="button" aria-controls="editor-panel" aria-expanded={!hideInspector}
+          aria-label={hideInspector ? 'Show editor panel' : 'Hide editor panel'} data-tip={hideInspector ? 'Show editor panel' : 'Hide editor panel'}
+          onClick={() => setHideInspector(hidden => !hidden)}><StudioIcon name="panelRight" /></button>
+      </div>
       <div className="history-actions" aria-label="Project history">
         <IconButton icon="undo" label="Undo" hint={shortcutHint('Undo project edit', 'undo-project')}
           disabled={!historyEnabled || !canUndo} disabledReason="Nothing to undo right now."
@@ -2315,8 +2394,8 @@ export function App() {
         <button type="button" disabled={projectSwitchDisabled} onClick={() => { setProjectFilesError(''); setProjectFilesOpen(true); }}>Review Files</button>
       </aside>}
     </div>
-    <main className="studio-workspace" data-workspace={workspace} inert={editorInert}>
-      <nav className="sidebar" aria-label="Workspace">
+    <main className="studio-workspace" data-workspace={workspace} data-hide-navigation={hideNavigation || undefined} data-hide-inspector={hideInspector || undefined} inert={editorInert}>
+      <nav id="workspace-nav" className="sidebar" aria-label="Workspace">
         <div className="eyebrow">Workspace</div>
         {workspaces.map(item => {
           const progress = item.id === 'audio' ? separationProgress?.message : item.id === 'lyrics' ? syncProgress?.message
@@ -2373,7 +2452,7 @@ export function App() {
                 <StudioIcon name="display" />
                 <strong>Preview is ready</strong>
                 <span>Import lyrics to see them here.</span>
-                <button type="button" disabled={visualSettingsOpen} onClick={() => { setWorkspace('lyrics'); setDraftOpen(true); }}>Add Lyrics</button>
+                <button type="button" disabled={visualSettingsOpen} onClick={() => { setHideInspector(false); setWorkspace('lyrics'); setDraftOpen(true); }}>Add Lyrics</button>
               </div>}
             </>}
             <PreviewLogo url={presentationLogo?.url} value={videoPresentation.logo} />
@@ -2471,7 +2550,7 @@ export function App() {
                 onClick={() => setSearchRequest(request => request ? 0 : 1)}><StudioIcon name="search" /></button>
               <span className="summary-pill">{lines.length} {lines.length === 1 ? 'cue' : 'cues'}</span>
               <button type="button" aria-pressed={compactCueSheet} disabled={timing}
-                data-tip="Show just the lyric lines. Drag a line by its handle to change its position."
+                data-tip="Click a lyric to seek and edit it. Drag its handle to reorder lines."
                 onClick={() => {
                   setCompactCueSheet(compact => !compact);
                   if (selectedCueId) setTimelineCue({ id: selectedCueId });
@@ -2614,6 +2693,11 @@ export function App() {
                 : draft ? lyricTimingTokens(line).map((text, index) => ({ text, ...draft[index] })) : [];
               const canSplit = !timing && !busy && !words.length && Boolean(line.text.trim());
               const dropTarget = cueReorder.preview?.target === line.id && index !== reorderSourceIndex;
+              const seekCue = () => {
+                if (busy || timing) return;
+                seek(line.startSeconds);
+                setSearchPosition({ at: line.startSeconds });
+              };
               const selectCue = () => {
                 setSelectedCueId(line.id);
                 setSelectedWord(current => current?.lineId === line.id ? current : undefined);
@@ -2631,7 +2715,10 @@ export function App() {
                 data-review={needsReview || undefined} data-selected={selectedCue?.id === line.id}
                 key={line.id} onFocusCapture={event => {
                   if (!(event.target instanceof Element && event.target.closest('.cue-insert'))) selectCue();
-                }} onClick={selectCue}
+                }} onClick={event => {
+                  selectCue();
+                  if (event.target === event.currentTarget) seekCue();
+                }}
                 onMouseDown={event => {
                   // Right-button focus can move the cue controls before Chromium
                   // dispatches contextmenu at the original screen coordinates.
@@ -2667,14 +2754,15 @@ export function App() {
                         disabled={busy || timing} onChange={() => {}} onClick={event => selectCueRange(line.id, event.shiftKey)} />
                       <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                     </label>
-                    : <button type="button" className="cue-number" disabled={busy || timing} onClick={() => seek(line.startSeconds)} aria-label={'Seek to cue ' + (index + 1)}>
+                    : <button type="button" className="cue-number" disabled={busy || timing} onClick={seekCue} aria-label={'Seek to cue ' + (index + 1)}>
                       {String(index + 1).padStart(2, '0')}
                     </button>}
                 </div>
-                {compactCueSheet ? <span className="cue-compact-text">{line.text}</span> : <>
-                <input className="cue-text" aria-label={'Lyric line ' + (index + 1)} value={visibleLyricInputs[index]} disabled={busy || timing}
-                  data-tip={splitMarkerTip} data-history-edit
+                <input className={compactCueSheet ? 'cue-text cue-compact-text' : 'cue-text'} aria-label={'Lyric line ' + (index + 1)} value={visibleLyricInputs[index]} disabled={busy || timing}
+                  data-tip={compactCueSheet ? undefined : splitMarkerTip} aria-description={splitMarkerTip} data-history-edit
+                  onClick={seekCue} onBlur={() => { cueEdit.current = null; }}
                   onChange={event => updateCueText(line, event.target.value)} />
+                {!compactCueSheet && <>
                 <div className="cue-times">
                   {(['startSeconds', 'endSeconds'] as const).map(field => <input key={field}
                     aria-label={'Line ' + (index + 1) + ' ' + (field === 'startSeconds' ? 'start' : 'end')} type="number" min="0" step="0.001"
@@ -2805,8 +2893,13 @@ export function App() {
               {Object.entries(videoQualities).map(([key, option]) => <option key={key} value={key}>{option.label}</option>)}
             </select></label>
             <label className="field-label" data-tip="Positive delays editable lyrics. Negative brings them forward in exported video and lyric files.">Lyric Offset (ms)
-              <input type="number" min={-maxLyricOffsetMs} max={maxLyricOffsetMs} step="1" value={lyricOffset}
-                disabled={busy || !lines.length} onChange={event => setLyricOffset(event.target.value)} />
+              <input type="number" min={-maxLyricOffsetMs} max={maxLyricOffsetMs} step="1" value={offsetDraft ?? lyricOffset} onBlur={() => setOffsetDraft(undefined)}
+                disabled={busy} data-history-edit onChange={event => {
+                  setOffsetDraft(event.target.value);
+                  const value = Number(event.target.value);
+                  if (Number.isInteger(value) && Math.abs(value) <= maxLyricOffsetMs)
+                    setVideoExportOptions(current => ({ ...current, lyricOffsetMs: value }));
+                }} />
             </label>
           </div>
           <ExportChoices audio={hasStems} lyrics={hasLyrics} original={hasCdg} disabled={busy || timing}
@@ -2856,8 +2949,12 @@ export function App() {
           </div>
           <div className="scrub row" data-tip={playbackDisabledReason}>
             <span>{seconds(position)}</span>
-            <input aria-label="Playback position" className="grow" type="range" min={0} max={previewDuration || 1} step="0.05" value={Math.min(position, previewDuration || 1)}
-              disabled={!previewDuration || videoPreviewOwnsPlayback} onChange={event => seek(Number(event.target.value))} />
+            <input aria-label="Playback position" className="grow" type="range" min={0} max={previewDuration || 1} step="0.001" value={Math.min(position, previewDuration || 1)}
+              disabled={!previewDuration || videoPreviewOwnsPlayback} onChange={event => {
+                const at = event.target.valueAsNumber;
+                seek(at);
+                setSearchPosition({ at });
+              }} />
             <span>{seconds(previewDuration)}</span>
           </div>
           <div className="transport-actions">
@@ -2942,7 +3039,16 @@ export function App() {
     {/* The dialog takes a draft snapshot when it opens, so wait for saved settings on startup. */}
     {settingsOpen && settingsLoaded && <PreferencesDialog settings={settings} section={settingsSection} setSection={setSettingsSection} updates={updates}
       shortcuts={shortcuts} onSaveShortcuts={saveShortcuts} close={() => setSettingsOpen(false)} onSave={(value, scope) => {
-      setSettings(value); setSettingsOpen(false); setStatus(scope === 'session' ? 'Preferences saved.' : 'Preferences and reset defaults saved.');
+      setSettings(value);
+      if (audioSettings) {
+        const updated = audioSectionsFrom(value);
+        const next = Object.fromEntries(Object.keys(audioSettings).map(key => [key, updated[key as keyof AudioSections]]));
+        if (JSON.stringify(next) !== JSON.stringify(audioSettings)) {
+          setAudioSettings(next);
+          setVisualDraft(current => current && { ...current, audio: next });
+        }
+      }
+      setSettingsOpen(false); setStatus(scope === 'session' ? 'Preferences saved.' : 'Preferences and reset defaults saved.');
     }} />}
     <StudioTooltip />
   </div></BrandPaletteContext.Provider>;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseLyricsFile, toAss, toLrc, toLyricsJson, toSrt } from '../src/domain/lyrics-formats';
-import { canonicalTimingMarker, displayTimingMarker, editLyricTimingText, lyricTimingInput, lyricTimingTokens } from '../src/domain/lyric-timing-text';
+import { canonicalTimingMarker, displayTimingMarker, editCueText, editLyricTimingText, lyricTimingInput, lyricTimingTokens } from '../src/domain/lyric-timing-text';
 import { completedDraftWords, splitLineWords } from '../src/domain/manual-timing';
 import { validateProject } from '../src/domain/project-file.mjs';
 import { newLyricLines, seedTimedWords } from '../src/domain/project';
@@ -79,4 +79,21 @@ test('new manual syllables default to equal parts within the existing word inter
     { text: 'fect ', startSeconds: 3, endSeconds: 4 },
     line.words[1],
   ]);
+});
+
+test('editing one cue preserves equal beats, keeps outside beats and flags count changes', () => {
+  const [source] = newLyricLines('breaks a little', 6);
+  source.words = ['breaks ', 'a ', 'little'].map((text, i) => ({ text, startSeconds: 2 * i, endSeconds: 2 * i + 1 }));
+  const edit = (input: string) => {
+    const { line, changedCount } = editCueText(source, input);
+    assert.equal(line.text, line.words.map(word => word.text).join(''));
+    assert.equal(line.startSeconds, 0);
+    assert.equal(line.endSeconds, 6);
+    return [changedCount, line.words.map(w => [w.startSeconds, w.endSeconds])];
+  };
+  assert.deepEqual(edit("Jake's got giggles"), [false, [[0, 1], [2, 3], [4, 5]]]);
+  assert.deepEqual(edit("Jake's giggles"), [true, [[0, 1], [4, 5]]]);
+  assert.deepEqual(edit('a little'), [true, [[2, 3], [4, 5]]]);
+  assert.deepEqual(edit('breaks a bit little'), [true, [[0, 1], [2, 3], [3, 4], [4, 5]]]);
+  assert.deepEqual(edit('breaks a lit/tle'), [true, [[0, 1], [2, 3], [4, 4.5], [4.5, 5]]]);
 });

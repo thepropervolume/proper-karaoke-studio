@@ -137,7 +137,9 @@ test('song create uses every appearance section and accepts an explicit backdrop
   writeFileSync(lrc, '[00:01.00]First line\n[00:04.00]Second line\n');
   invoke('project', 'init', '--project', source, '--title', 'Template title', '--duration', '6');
   const brandPalette = { colors: ['#601ce9', '#d5167a'] };
-  await saveProject(source, { ...await loadProject(source), brandPalette });
+  const videoExportOptions = { resolution: '720p', quality: 'maximum', lyricOffsetMs: -170 };
+  await saveProject(source, { ...await loadProject(source), brandPalette, videoExportOptions,
+    audioSettings: { lyricFormatting: { syllableMarker: '+', lyricFormat: { minLength: 8, targetLength: 14, maxLength: 25 } } } });
   invoke('project', 'backdrop', backdrop, '--no-loop', '--project', source);
   const style = join(folder, 'lyrics-style.json');
   writeFileSync(style, JSON.stringify({
@@ -165,6 +167,8 @@ test('song create uses every appearance section and accepts an explicit backdrop
     '--audio', audio, '--instrumental', instrumental, '--artist', 'New Artist', '--title', 'New Song',
     '--lyrics', lrc, '--timing', 'keep', '--appearance', presetFile, '--output-dir', join(folder, destination), ...overrides);
   const review = await loadProject(create('review').project);
+  assert.deepEqual(review.videoExportOptions, videoExportOptions);
+  assert.equal(review.audioSettings.lyricFormatting.syllableMarker, '+');
   assert.equal(review.backgroundPath, backdrop);
   assert.equal(review.backgroundLoop, false);
   assert.equal(review.title, 'New Song');
@@ -204,7 +208,9 @@ test('song create uses every appearance section and accepts an explicit backdrop
 
   const override = join(assets, 'Replacement Stage.mp4');
   renameSync(backdrop, override);
-  const overridden = await loadProject(create('alternate review', '--backdrop', override, '--no-loop').project);
+  const overridden = await loadProject(create('alternate review', '--backdrop', override, '--no-loop',
+    '--resolution', '1080p', '--lyric-offset-ms', '80').project);
+  assert.deepEqual(overridden.videoExportOptions, { resolution: '1080p', quality: 'maximum', lyricOffsetMs: 80 });
   assert.equal(overridden.backgroundPath, override);
   assert.equal(overridden.backgroundLoop, false);
   assert.deepEqual(overridden.videoPresentation, review.videoPresentation);

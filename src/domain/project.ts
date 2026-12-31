@@ -19,6 +19,8 @@ export type StudioProject = import('./song-metadata').SongMetadata & {
   durationSeconds: number; stems: Omit<StudioStem, 'file' | 'url'>[]; lyrics: LyricLine[]; importedCdg?: string | null;
   backgroundPath?: string | null; backgroundLoop?: boolean; lyricStyle?: LyricStyle;
   videoPresentation?: VideoPresentation;
+  videoExportOptions?: import('./video-export-options').VideoExportOptions;
+  audioSettings?: import('./production-settings').AudioSections;
   brandPalette?: BrandPalette;
   wordTimingDrafts?: WordTimingDrafts;
   flaggedCueIds?: string[];

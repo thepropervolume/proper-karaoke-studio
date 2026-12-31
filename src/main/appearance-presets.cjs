@@ -1,3 +1,4 @@
+const { productionSections, readProductionSection } = require('../domain/production-settings.ts');
 const { createHash, randomUUID } = require('node:crypto');
 const { constants } = require('node:fs');
 const fs = require('node:fs/promises');
@@ -68,6 +69,7 @@ function readStyle(kind, value, portable = false) {
     if (!Object.keys(bundle).length) throw new Error('Choose at least one appearance section.');
     return bundle;
   }
+  if (productionSections.includes(kind)) return readProductionSection(kind, value);
   if (kind === 'backdrop') {
     if (typeof value.backgroundLoop !== 'boolean') throw new Error('Choose whether the preset backdrop loops.');
     return { backgroundPath: readMediaPath(value.backgroundPath, mediaSections.backdrop, portable), backgroundLoop: value.backgroundLoop };

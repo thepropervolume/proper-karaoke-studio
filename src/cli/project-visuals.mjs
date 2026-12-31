@@ -1,3 +1,4 @@
+import { presetVideoOptions, readAudioSections } from '../domain/production-settings.ts';
 import { dirname, resolve } from 'node:path';
 import { normalizeHexColor } from '../domain/brand-palette.ts';
 import { applyLyricAppearance, defaultLyricStyle, normalizeLyricStyle, safeFontFamily } from '../domain/lyric-style.ts';
@@ -211,9 +212,13 @@ export async function readAppearanceBundle(file, fontDirectory, { includeBackdro
 }
 
 export function applyAppearanceBundle(project, {
-  lyrics, title, backdrop, logo, openingAnimation, closingAnimation, openingAudio, palette,
+  lyrics, title, backdrop, logo, openingAnimation, closingAnimation, openingAudio, palette, ...production
 }, presetName) {
   const updated = { ...project };
+  if (production.videoResolution || production.videoQuality || production.lyricOffset)
+    updated.videoExportOptions = presetVideoOptions(production, project.videoExportOptions);
+  const audio = readAudioSections(production);
+  if (Object.keys(audio).length) updated.audioSettings = { ...project.audioSettings, ...audio };
   if (lyrics) updated.lyricStyle = applyLyricAppearance(project.lyricStyle, presetName ? { ...lyrics, presetName } : lyrics);
   if (palette) updated.brandPalette = palette;
   if (backdrop) {

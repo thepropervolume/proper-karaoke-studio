@@ -154,7 +154,7 @@ Use `project files` to check the project's audio and presentation references. `p
     karastudio-cli project relink stem:1 "Lead Vocal.wav"
     karastudio-cli project copy --output "Alternate.json.psj"
 
-Video export uses the project's saved presentation settings. Resolution defaults to `1080p` and quality defaults to `standard`. Use `--lyric-offset-ms` with `export video` or `export lyrics` for a one-off timing adjustment. A TPV kit includes the logo, animations, custom title backdrop, and title footer font alongside the stems and other project media.
+Video export uses the project's saved presentation settings. New projects default to 4K UHD and High quality with zero offset. The project stores resolution, quality and lyric offset. Explicit export flags override them for one run. Use `--lyric-offset-ms` with `export video` or `export lyrics` for a one-off timing adjustment. A TPV kit includes the logo, animations, custom title backdrop, and title footer font alongside the stems and other project media.
 
 Stem and line selectors accept IDs or one-based indexes. Word selectors use one-based indexes within a line. Numeric times are in seconds and manual cue inputs also accept `mm:ss.mmm`. FFmpeg measures imported audio unless you give `--duration`. Stem separation can optionally add its results to the project with `--add`. See the [lyric alignment guide](lyric-synchronization.md) and [stem separation guide](audio-separation.md) for their local runtime requirements.
 
@@ -316,10 +316,11 @@ CLI settings resolve in this order from highest to lowest priority.
 1. Command flags, such as `--engine qwen`.
 2. Environment variables, such as `KARASTUDIO_ALIGNMENT_ENGINE=whisperx`.
 3. `.karastudiorc.json` beside the selected project or in the working directory. Use `--project-config` for another location.
-4. The CLI user profile in Windows AppData, macOS Application Support, or the Linux XDG config directory. Use `--settings` or `KARASTUDIO_SETTINGS` to choose a different profile.
-5. KaraStudio defaults.
+4. Saved project export options and the Audio & Lyrics sections applied from an appearance preset.
+5. The CLI user profile in Windows AppData, macOS Application Support, or the Linux XDG config directory. Use `--settings` or `KARASTUDIO_SETTINGS` to choose a different profile.
+6. KaraStudio defaults.
 
-Project configuration supports `separatorAdapter`, `alignmentEngine`, `alignmentLanguage`, and `lyricFormat`. Tool paths and secrets belong in their existing user or environment configuration. The CLI profile is independent of desktop preferences.
+Project configuration supports `resolution`, `quality`, `lyricOffsetMs`, `syllableMarker`, `separatorAdapter`, `alignmentEngine`, `alignmentLanguage`, and `lyricFormat`. Tool paths and secrets belong in their existing user or environment configuration. The CLI profile is independent of desktop preferences.
 
     karastudio-cli settings show
     karastudio-cli settings get alignmentLanguage
@@ -372,7 +373,7 @@ Use `recovery restore <id> --output <project-file>` to make an editable copy. A 
     karastudio-cli presets inspect "Blue Stage.json"
     karastudio-cli presets import appearance "Blue Stage.json" --sections title
 
-The shared appearance preset can include lyric styling (song progress, lead-in and countdown included), backdrop and loop setting, title-screen styling with footer text, overlay logo, opening and closing animations, and brand colors. A song's custom title and subtitle stay with its project. Import and export include every available section and custom font by default. Use `--sections` with a comma-separated list of `lyrics`, `title`, `backdrop`, `logo`, `openingAnimation`, `closingAnimation`, `openingAudio`, and `palette`. Use `--fonts` with `lyrics`, `title`, or `lyrics,title` to choose which custom fonts to include. On export, an omitted font is saved as a reference without its file. On import, an omitted font uses a fallback. `--no-font` omits all custom font files.
+The shared appearance preset can include lyric styling (song progress, lead-in and countdown included), backdrop and loop setting, title-screen styling with footer text, overlay logo, opening and closing animations, and brand colors. A song's custom title and subtitle stay with its project. Import and export include every available section and custom font by default. Use `--sections` with a comma-separated list of `lyrics`, `title`, `backdrop`, `logo`, `openingAnimation`, `closingAnimation`, `openingAudio`, `palette`, `videoResolution`, `videoQuality`, `lyricOffset`, `stemSeparation`, `lyricSynchronization`, and `lyricFormatting`. Selecting an audio section transfers model choices, language or formatting defaults. Machine paths and credentials stay local. Cloud operations still require explicit upload approval. Use `--fonts` with `lyrics`, `title`, or `lyrics,title` to choose which custom fonts to include. On export, an omitted font is saved as a reference without its file. On import, an omitted font uses a fallback. `--no-font` omits all custom font files.
 
 By default, presets use home-relative paths for files in your home folder, such as `~/Dropbox/Audio/Karaoke/Assets/Stage.mp4`. For other media, paths are relative to the preset. To copy the chosen media files, including videos, export with `presets export appearance "Blue Stage" --output "Blue Stage.json" --include-media`. Move the JSON and its companion media folder together. If a referenced file is unavailable, restore it or select only the sections you need.
 
