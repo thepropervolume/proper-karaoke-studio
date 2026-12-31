@@ -25,7 +25,7 @@ function frame(file: string, time: string, crop: string) {
     '-threads', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
 }
 
-test('closing scenes cross dissolve into their direct neighbors and end over black', { skip: !hasLibass, timeout: 90000 }, async t => {
+test('the backdrop continues until a closing sequence that ends on the final audio frame', { skip: !hasLibass, timeout: 90000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'tpv-closing-scenes-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const song = join(root, 'song.wav'), ending = join(root, 'ending.mp4'), output = join(root, 'scenes.mp4');
@@ -39,16 +39,18 @@ test('closing scenes cross dissolve into their direct neighbors and end over bla
   const lyrics = [line(1, 2)];
   const timeline = videoTimeline(lyrics, 4.5, style);
   const boundary = timeline.closingAnimation!.start;
-  assert.deepEqual(videoScenesAt(timeline, style, boundary - .15).map(scene => scene.kind), ['closingTitle', 'closingAnimation']);
+  assert.deepEqual(videoScenesAt(timeline, style, boundary + .15).map(scene => scene.kind), ['closingTitle', 'closingAnimation']);
   await exportVideo({ title: 'Title', artist: '', duration: 4.5, stems: [{ path: song, volume: 1 }], ffmpegPath: 'ffmpeg',
     backgroundColor: '#00ff00', resolution: '720p', videoPresentation: style, lyrics }, output);
   const color = (time: number) => [...frame(output, time.toFixed(4), '2:2:80:60').subarray(0, 3)];
-  const [red, green, blue] = color(boundary - .15);
+  assert.ok(color(2.55)[1] > 220, 'green song background remains visible before the outro');
+  const [red, green, blue] = color(boundary + .15);
   assert.ok(red > 65 && blue > 65 && green < 30, `title and animation blend without song green (${red},${green},${blue})`);
-  assert.ok(color(boundary + .2)[2] > 220, 'the ending animation follows the title');
+  assert.ok(color(boundary + .4)[2] > 220, 'the ending animation follows the title');
   const tail = color(timeline.closingAnimation!.end - .12);
   assert.ok(tail[2] > 10 && tail[2] < 220 && tail[1] < 20, `ending fades to black without song green (${tail})`);
-  assert.ok(color(timeline.audioEnd - .2).every(channel => channel < 10), 'black remains behind the remaining audio');
+  assert.equal(timeline.closingAnimation!.end, timeline.audioEnd);
+  assert.ok(color(timeline.audioEnd - .2)[2] > 100, 'no black tail while music is playing');
 });
 
 test('title media and tint, independent footer, and shifted lyrics are composited at 4K', { skip: !hasLibass, timeout: 90000 }, async t => {

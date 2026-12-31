@@ -218,6 +218,8 @@ export function commandHelp({ commandName, productName, version, commands, stand
       'Searches visible cue text, ignoring case by default. Use --regex for JavaScript expressions.',
       target === 'lyrics find' ? 'Each match includes its cue and word or line start time.' : 'Replaces all matches unless --first is set. Use $1 or $<name> for captured text.');
     if (target === 'project presentation') tools.push('',
+      'Use --set titleCard.autoDuration=true for independent opening and closing titles (minDuration=2, maxDuration=4 seconds).',
+      'Use --set openingAnimation.autoSpeed=true --set closingAnimation.autoSpeed=true to fit each clip (minSpeed=1, maxSpeed=2).',
       'Use --set "openingAudio.path=Intro.wav" for MP4 audio starting at the first frame.',
       'Use --set openingAudio.overlapSong=false to stop it at the song start.',
       'Use --set openingAudio.fourClicks=true to add four beats before the first timed lyric in MP4 and MP3+G.',

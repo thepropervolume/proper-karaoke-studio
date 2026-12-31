@@ -538,7 +538,9 @@ async function exportVideo(input, destination, overwrite = true, progress) {
     let footerFonts;
     if (hasTitles) {
       const titleSizeScale = titleFont === 'lyrics' ? fontSizeScale : lyricFonts[titleFont].videoSizeScale;
-      const card = presentation.titleCard;
+      // Both scenes read the same ASS track from zero and trim it to their
+      // own length. Cover the longer Auto card, including its footer.
+      const card = { ...presentation.titleCard, duration: timeline.duration };
       const ass = toTitleAss(title, artist, card, renderedStyle, titleSizeScale, input);
       await fs.writeFile(path.join(tempDir, 'title.ass'), ass, 'utf8');
       if (card.footer.trim()) {
