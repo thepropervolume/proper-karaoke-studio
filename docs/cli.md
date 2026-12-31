@@ -17,6 +17,8 @@ Omit `--project` to launch the editor alone. Use `--profile` to target a specifi
 
 Add `--notify` to an export or `song create` to request a desktop notification. Use `karastudio-cli settings set notifications errors` for CLI jobs and `karastudio-cli settings desktop notifications errors` for the desktop. Supported modes are `all` (default), `errors`, and `off`. The operating system may suppress alerts. The activity log keeps operation labels, times and outcomes without project contents.
 
+On Windows, use the packaged app to test desktop notifications. Running from source still logs exports but skips native alerts to keep Electron from registering a second Start menu shortcut under KaraStudio’s name.
+
 ### Run the CLI
 
 After running the Windows setup EXE, open a new terminal and run `karastudio-cli --help`. The installer adds the command to the matching user or system PATH. The Debian package installs the command under `/usr/bin`. Both launchers use the runtime included with KaraStudio. For the Windows portable ZIP, run `cli\karastudio-cli.exe` from the extracted folder.

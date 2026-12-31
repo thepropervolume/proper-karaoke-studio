@@ -1,3 +1,15 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. */
+function createExportNotifier({ app, Notification }, platform = process.platform) {
+  if (platform === 'win32') {
+    // Electron can register a per-user Start shortcut when showing a toast.
+    // A source run would register electron.exe under the installer's ID, hiding
+    // KaraStudio in Search and changing the sender on installed notifications.
+    if (!app.isPackaged) return () => false;
+    app.setAppUserModelId('com.thepropervolume.karaokestudio');
+  }
+  return (result, label, focus) => notify(Notification, result, label, focus);
+}
+
 function notify(Notification, result, label, focus) {
   try {
     if (!Notification.isSupported()) return false;
@@ -10,4 +22,4 @@ function notify(Notification, result, label, focus) {
     return true;
   } catch { return false; }
 }
-module.exports = { notify };
+module.exports = { createExportNotifier };
