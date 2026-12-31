@@ -230,8 +230,11 @@ checks the signed release feed.
 and its alias
 .B "karastudio-cli upgrade"
 verify the release and prepare the update.
-Windows and macOS report install-requested after handing off to Setup or the disk image.
-Finish Setup on Windows or drag KaraStudio into Applications on macOS, then check the version again.
+Windows prompts only when a newer release exists. Enter keeps the displayed choice.
+Use \-\-no\-changes, \-\-use\-defaults, \-\-yes\-to\-all or \-\-no\-to\-all to skip questions.
+Override with \-\-global, \-\-local, \-\-location PATH (alias \-\-destination), \-\-add\-cli and \-\-launch.
+Checkbox options also accept the no\- prefix. Approve elevation if requested. The Setup PID confirms startup. After successful verification the temporary installer is removed.
+On macOS drag KaraStudio to Applications and check the version.
 On Debian, the system package manager may ask for approval.
 An eligible AppImage updates in place.
 .PP

@@ -338,7 +338,27 @@ Save your project, let exports and other bundled commands finish, and quit KaraS
     karastudio-cli update install
     karastudio-cli upgrade
 
-The install command and its alias verify the signed release and the installer. Windows opens Setup, and macOS opens the disk image so you can drag KaraStudio to Applications. Both handoffs report `install-requested`. Debian uses the system package manager and may prompt for approval. An eligible AppImage updates in place. After completing the update, run `karastudio-cli --version` again.
+### Upgrade the installed desktop
+
+Close the editor first. Run `karastudio-cli upgrade` or `karastudio-cli update install` with the bundled CLI. It checks the signed feed first. If an update is available on Windows, type **y** or **n** at each question, or press **Enter** to keep the displayed value. The folder prompt also accepts a new absolute path. Changing scope suggests the corresponding default folder. With no interactive terminal or in JSON mode, omitted choices keep their current values.
+
+Choose at most one preset to skip questions. Individual switches override the preset.
+
+- `--no-changes` keeps scope, folder and settings.
+- `--use-defaults` uses the all-users Program Files location and initial Setup choices.
+- `--yes-to-all` checks every box, including launch after setup.
+- `--no-to-all` clears every box. Both all-checkbox presets keep the current scope and folder.
+
+Use `--global` for all users or `--local` for this user. Use `--location` (alias `--destination`) for an empty folder or the existing installation. Setup choices include `--add-cli` / `--no-add-cli` for PATH, and `--launch` / `--no-launch` to control startup.
+
+```powershell
+karastudio-cli upgrade --no-changes
+karastudio-cli upgrade --use-defaults --local --location "D:\Apps\KaraStudio" --no-launch
+```
+
+Approve Windows elevation when requested. The CLI reports the Setup process ID once Windows starts it. Setup completes after the CLI exits. A successful install removes its verified installer from `%TEMP%\karastudio-upgrade-*`. A failed install may retain the file for diagnosis. Check `karastudio-cli --version` after Setup finishes. If an older CLI reports a handoff and nothing opens, run the current Windows installer manually once.
+
+On macOS, drag KaraStudio from the opened disk image to Applications. An eligible AppImage updates in place. Debian can prompt for package manager approval.
 
 Portable Windows and other manually managed copies can use `update download --output <file>` to get a verified installer. Use the original package manager to update a separately installed CLI.
 
