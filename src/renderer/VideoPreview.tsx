@@ -3,7 +3,7 @@ import { toRenderTiming, type LyricLine, type StudioStem } from '../domain/proje
 import type { StudioSinger } from '../domain/singers';
 import { lyricFonts, type LyricStyle } from '../domain/lyric-style';
 import { defaultVideoPresentation, titleCardLayout, videoCountdownBar, videoTimeline,
-  type VideoAnimation, type VideoLogo, type VideoPresentation } from '../domain/video-presentation';
+  type VideoAnimation, type VideoLogo, type VideoPresentation, type VideoTimeline } from '../domain/video-presentation';
 import { videoLogoIntervals, videoScenes, videoScenesAt } from '../domain/video-scene-transitions';
 import { KaraFunPlayer } from '../shared/from-booth/display/karafun-player';
 import { paintKaraFunLyrics } from '../shared/from-booth/display/karafun-lyrics';
@@ -57,6 +57,27 @@ type Props = {
 type AnimationLoop = 'clip' | 'enter' | 'exit';
 const labelTime = (time: number) => Math.floor(time / 60) + ':' + (time % 60).toFixed(1).padStart(4, '0');
 
+function TimingSummary({ plan, mode }: { plan: VideoTimeline; mode: AppearancePreviewMode }) {
+  const number = (value: number) => Number(value.toFixed(2));
+  return <div className="timing-summary" role="status">
+    {(['opening', 'closing'] as const).map(side => {
+      const animation = `${side}Animation` as const;
+      if (mode !== 'title' && mode !== 'full' && mode !== animation) return null;
+      const title = plan[`${side}Title` as const];
+      const clip = plan[animation];
+      if (!title && !clip) return null;
+      const extra = number(side === 'opening' ? plan.audioStart : plan.duration - plan.audioEnd);
+      return <span key={side}>
+        <strong>{side === 'opening' ? 'Opening' : 'Closing'}</strong>
+        {title && `${number(title.end - title.start)} s title`}
+        {title && clip && ' · '}
+        {clip && `${number(plan.speeds[animation])}× video (${number(clip.end - clip.start)} s)`}
+        {extra > 0 && <small> · {extra} s {side === 'opening' ? 'before music' : 'after music'}</small>}
+      </span>;
+    })}
+  </div>;
+}
+
 /** The presentation clock leaves the editor playhead on the original audio timeline. */
 export function VideoPreview({ lines, duration, stems, volume, title, artist, metadata, style, font, footerCustomFamily, value, singers,
   assets, backdrop, loop, cdg, mode = 'full' }: Props) {
@@ -109,8 +130,11 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, me
   const at = mode === 'title' && titleScene
     ? (titleScene.start + titleScene.end) / 2
     : Math.max(start, Math.min(position, sample ? Math.max(start, end - .0001) : plan.duration));
-  const scenes = missingAnimation ? [] : videoScenesAt(plan, presentation, at);
-  const showLogo = videoLogoIntervals(scenes, presentation.logo).some(({ start, end }) => at >= start && at < end);
+  // Scene ends are exclusive. At the transport endpoint display the last
+  // 30 fps output frame while leaving the clock and scrubber at the end.
+  const frameTime = at >= plan.duration ? Math.max(0, (Math.round(plan.duration * 30) - 1) / 30) : at;
+  const scenes = missingAnimation ? [] : videoScenesAt(plan, presentation, frameTime);
+  const showLogo = videoLogoIntervals(scenes, presentation.logo).some(({ start, end }) => frameTime >= start && frameTime < end);
   const song = scenes.find(scene => scene.kind === 'song');
   const showSong = Boolean(song);
   const songAt = song ? song.mediaStart + song.elapsed : at;
@@ -133,7 +157,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, me
     // Start the edited transition again as soon as its speed or duration changes.
     clock.current = start;
     setPosition(start);
-  }, [mode, start, end, animationClip?.enter, animationClip?.exit, animationClip?.transitionDuration, animationClip?.speed, animationClip?.path]);
+  }, [mode, start, end, animationClip?.enter, animationClip?.exit, animationClip?.transitionDuration, animationClip?.speed, animationClip?.path, plan.speeds.openingAnimation, plan.speeds.closingAnimation]);
 
   useEffect(() => {
     if (!sample || missingAnimation || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -260,7 +284,7 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, me
           const { kind, opacity, translateX } = scene;
           const transform = `translateX(${translateX}%)`;
           const key = kind + scene.start;
-          const moving = playing && at >= scene.mediaStart && scene.elapsed < scene.end - scene.start;
+          const moving = playing && at >= scene.mediaStart && at < scene.end;
           if (kind === 'black') return <div key={key} className="presentation-black" style={{ opacity, transform }} />;
           if (kind === 'song') return <div key={key} className="presentation-song" style={{ backgroundColor: style.backgroundColor, opacity, transform }}>
             {cdg && !demo ? <CdgPreview player={cdg} seconds={songPosition} playing={false} livePosition={() => songPosition} /> : <>
@@ -290,13 +314,15 @@ export function VideoPreview({ lines, duration, stems, volume, title, artist, me
             </div>;
           }
           const url = assets[kind];
-          return url && <AnimationPreview key={key + url} url={url} settings={presentation[kind]} {...scene} playing={moving}
+          return url && <AnimationPreview key={key + url} url={url} settings={{ ...presentation[kind], speed: plan.speeds[kind] }} {...scene} playing={moving}
             silent={mode !== 'full'} report={setError} />;
         })}
         {showLogo && <PreviewLogo url={assets.logo} value={presentation.logo} />}
       </div>
     </div>
     <div className="appearance-media-footer">
+      {!demo && !missingAnimation && duration > 0 && plan.firstVocal !== null && (mode !== 'title' || value.titleCard.enabled) &&
+        <TimingSummary plan={plan} mode={mode} />}
       {mode === 'full' && <div className="row presentation-transport" role="group" aria-label="Video preview playback">
         <button type="button" className="primary" aria-label={playing ? 'Pause video preview' : 'Play video preview'}
           disabled={!plan.duration || hasAudio && !audioReady} onClick={toggle}>{playing ? 'Pause Preview' : 'Play Preview'}</button>

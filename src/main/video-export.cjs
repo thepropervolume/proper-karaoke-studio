@@ -70,18 +70,19 @@ function appendVideoPresentation({ args, filters, presentation, timeline, titleF
     filters.push(`color=c=black:s=${size}:r=30:d=${decimal(timeline.duration)}[${video}]`);
     for (const scene of scenes) {
       const { kind, start, end, visibleStart, visibleEnd, mediaStart, entrance } = scene;
-      const length = end - start, span = visibleEnd - visibleStart;
+      const length = end - mediaStart, span = visibleEnd - visibleStart;
       if (span <= 0) continue;
       const animation = kind === 'openingAnimation' || kind === 'closingAnimation' ? presentation[kind] : null;
       const title = kind === 'openingTitle' || kind === 'closingTitle' ? presentation.titleCard : null;
       let visual;
       if (animation) {
         const index = nextInput++;
+        const speed = timeline.speeds[kind];
         args.push('-i', animation.path);
-        visual = `[${index}:v:0]setpts=(PTS-STARTPTS)/${decimal(animation.speed)},${frameFilters(frame)},tpad=stop_mode=clone:stop_duration=1`;
+        visual = `[${index}:v:0]setpts=(PTS-STARTPTS)/${decimal(speed)},${frameFilters(frame)},tpad=stop_mode=clone:stop_duration=1`;
         if (!animation.muted && animation.hasAudio) {
           const label = kind + 'Audio';
-          filters.push(`[${index}:a:0]asetpts=PTS-STARTPTS,${atempo(animation.speed)},atrim=duration=${decimal(length)},adelay=${Math.round(mediaStart * 1000)}:all=1[${label}]`);
+          filters.push(`[${index}:a:0]asetpts=PTS-STARTPTS,${atempo(speed)},atrim=duration=${decimal(length)},adelay=${Math.round(mediaStart * 1000)}:all=1[${label}]`);
           audio.push(label);
         }
       } else if (title) {
@@ -106,14 +107,18 @@ function appendVideoPresentation({ args, filters, presentation, timeline, titleF
       // edge frame during a non-dissolve overlap, rather than revealing the song.
       if (kind !== 'black') {
         const before = decimal(mediaStart - visibleStart);
-        const after = decimal(Math.max(0, span - length - Number(before)));
+        // The overlay's half-open interval determines its final frame. Extend
+        // the input by a guard frame for boundaries between two output ticks.
+        const after = decimal(Math.max(0, span - length - Number(before)) + 1 / 30);
         // Keep subtitles on their absolute output frames through fractional song transitions.
         const lead = kind === 'song' ? `start=${frameAt(mediaStart) - frameAt(visibleStart)}` : `start_duration=${before}`;
         visual += `,trim=duration=${decimal(length)},tpad=start_mode=clone:${lead}:stop_mode=clone:stop_duration=${after}`;
       }
       const duration = entrance && (entrance.kind === 'fade' || entrance.kind === 'cross-dissolve') ? entrance.end - entrance.start : 0;
       const fade = duration ? `,fade=t=in:st=0:d=${decimal(duration)}:alpha=1` : '';
-      const startPts = kind === 'song' ? `round(${frameAt(visibleStart)}/(30*TB))` : `${decimal(visibleStart)}/TB`;
+      // Start on the first frame allowed by the overlay gate, including at
+      // fractional cuts. Truncation here can exhaust the source a frame early.
+      const startPts = `round(${frameAt(visibleStart)}/(30*TB))`;
       filters.push(`${visual},format=yuva420p${fade},setpts=PTS-STARTPTS+${startPts}[${kind}Layer]`);
       const active = `enable='gte(t,${decimal(visibleStart)})*lt(t,${decimal(visibleEnd)})'`;
       const next = kind + 'Mix';

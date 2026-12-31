@@ -66,6 +66,10 @@ class PublishAvailableTest(unittest.TestCase):
         self.assertIn("Version 1.0.0 · Release", stable)
         self.assertIn("signed with Developer ID and notarized by Apple", stable)
         self.assertIn("macOS 12 Monterey or later", stable)
+        timing = release.page({**manifest, "version": "1.2.0", "partial": False})
+        self.assertIn("Auto timing fits titles", timing)
+        self.assertIn("signed with Developer ID and notarized by Apple", timing)
+        self.assertNotIn("Auto timing fits titles", stable)
 
     def test_current_release_displays_features_on_both_download_pages(self):
         manifest = {

@@ -1,5 +1,12 @@
 # What’s New in KaraStudio
 
+## 1.2.0
+
+- The backdrop keeps playing after the last lyric. Whenever the closing title and animation fit, they finish with the music. This also works for projects with fixed timings.
+- Choose **Auto** in **Appearance → Title Screens**, **Opening Animation** or **Closing Animation**. Titles default to 2–4 seconds and clips to 1–2× speed in Auto. A short opening and a long ending get different timings. Your previous fixed values stay available.
+- The preview shows the calculated times and any extra time outside the music. If the shortest sequence cannot fit, KaraStudio keeps the full clips and the vocal lead-in. Auto settings travel with presets, projects and TPV kits.
+- Fixed the Windows CLI check that could block an upgrade even after quitting the editor. If your older version still reports this error, use `karastudio-cli update download --output KaraStudio-Setup.exe` in a writable folder, quit the app, then open the verified installer.
+
 ## 1.1.0
 
 - Drag a selection box over waveform lines and words to move or copy them together. Find a lyric with **Ctrl+F** or **Cmd+F** and jump to the match. Replace text with optional regular expressions and retain matching timings. Shift the whole song or selected cues by signed milliseconds.

@@ -50,7 +50,10 @@ export function videoScenes(timeline: VideoTimeline, presentation: VideoPresenta
     const previous = scenes[index - 1];
     const from = settings(previous), to = settings(scene);
     const cross = from?.exit === 'cross-dissolve' || to?.enter === 'cross-dissolve';
-    const outgoing = Boolean(previous && (cross || (!to || to.enter === 'cut') && from?.exit !== 'cut'));
+    // Dissolve into closing media on its own clock. Starting it early would
+    // cover the last lyric and leave a frozen frame at the end of the music.
+    const closer = scene.kind === 'closingTitle' || scene.kind === 'closingAnimation';
+    const outgoing = Boolean(previous && (cross ? !closer : (!to || to.enter === 'cut') && from?.exit !== 'cut'));
     const duration = cross
       ? Math.max(from?.exit === 'cross-dissolve' ? from.transitionDuration : 0, to?.enter === 'cross-dissolve' ? to.transitionDuration : 0)
       : outgoing ? from?.transitionDuration ?? 0 : to?.transitionDuration ?? 0;
@@ -77,7 +80,7 @@ export function videoScenesAt(timeline: VideoTimeline, presentation: VideoPresen
     const progress = transition ? Math.min(1, Math.max(0, (at - transition.start) / (transition.end - transition.start))) : 1;
     const opacity = transition?.kind === 'fade' || transition?.kind === 'cross-dissolve' ? progress : 1;
     const direction = transition?.kind === 'slide-left' ? -1 : transition?.kind === 'slide-right' ? 1 : 0;
-    const elapsed = Math.min(scene.end - scene.start, Math.max(0, at - scene.mediaStart));
+    const elapsed = Math.min(scene.end - scene.mediaStart, Math.max(0, at - scene.mediaStart));
     return { ...scene, elapsed, opacity, translateX: direction * (1 - progress) * 100 };
   });
 }

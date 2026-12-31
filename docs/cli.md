@@ -187,7 +187,10 @@ Run `project style` or `project presentation` by itself to see the effective set
 
     karastudio-cli project presentation --set "openingAudio.path=Intro.wav" --set openingAudio.overlapSong=false --set openingAudio.fourClicks=true
     karastudio-cli project presentation --set "titleCard.enabled=true" --set "titleCard.placement=opening" --set "titleCard.duration=4" --set "titleCard.exit=cross-dissolve"
+    karastudio-cli project presentation --project "Song.json.psj" --set titleCard.autoDuration=true --set openingAnimation.autoSpeed=true --set closingAnimation.autoSpeed=true
     karastudio-cli project style --set "countdownBar.enabled=true" --set "countdownBar.minimumBreak=6" --set "progressBar.enabled=true" --set "leadInCue.minimumGap=4"
+
+Auto fits the opening before the first visible lyric and the closing after the last visible lyric. Set `titleCard.minDuration` and `titleCard.maxDuration` in seconds (defaults 2 and 4). On each animation set `minSpeed` and `maxSpeed` (defaults 1 and 2). For example, `--set closingAnimation.maxSpeed=1.75` caps the closing clip at 1.75×. The song tempo stays unchanged. Set each Auto flag to `false` to restore its fixed value. These options also work in a presentation JSON file and in an appearance preset.
 
 Opening audio plays once from the first frame of the MP4. Set `openingAudio.overlapSong=false` to stop it when the song starts or `openingAudio.path=null` to remove it. Use `project relink opening-audio "Intro.wav"` to replace a missing file. With editable lyrics, `openingAudio.fourClicks=true` adds four beats at the project tempo (120 BPM if unset) before the first word in MP4 and MP3+G. This is off by default. Both outputs add room for the count-in when necessary. Standalone lyrics and graphics keep their original song clock.
 

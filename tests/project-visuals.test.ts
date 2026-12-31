@@ -39,6 +39,23 @@ test('CLI reads current visual settings and edits cue bars without resetting the
   assert.deepEqual((await loadProject(project)).lyricStyle, edited.style);
 });
 
+test('CLI stores independent Auto ranges and rejects inverted limits without writing', async t => {
+  const { project, args } = await fixture(t);
+  const { presentation } = await projectVisuals('presentation', args({ set: [
+    'titleCard.autoDuration=true', 'titleCard.minDuration=2.5', 'titleCard.maxDuration=5',
+    'openingAnimation.autoSpeed=true', 'openingAnimation.maxSpeed=1.75', 'closingAnimation.autoSpeed=true',
+  ] }));
+  assert.equal(presentation.titleCard.autoDuration, true);
+  assert.equal(presentation.titleCard.minDuration, 2.5);
+  assert.equal(presentation.openingAnimation.maxSpeed, 1.75);
+  assert.equal(presentation.closingAnimation.maxSpeed, 2);
+  assert.deepEqual((await loadProject(project)).videoPresentation, presentation);
+  const saved = await readFile(project, 'utf8');
+  await assert.rejects(projectVisuals('presentation', args({ set: ['titleCard.minDuration=6'] })), /cannot exceed/);
+  await assert.rejects(projectVisuals('presentation', args({ set: ['openingAnimation.maxSpeed=0.5'] })), /cannot exceed/);
+  assert.equal(await readFile(project, 'utf8'), saved);
+});
+
 test('CLI presets resolve local assets and merge title styling with direct overrides', async t => {
   const { project, args, root } = await fixture(t);
   const folder = join(root, 'theme');

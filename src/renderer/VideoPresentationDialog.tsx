@@ -50,6 +50,16 @@ function Transitions({ value, change }: {
   </div>;
 }
 
+function TimingMode({ label, auto, change }: { label: string; auto: boolean; change(auto: boolean): void }) {
+  return <div className="timing-mode" role="group" aria-label={label}>
+    <span>{label}</span>
+    <div>
+      <button type="button" aria-pressed={!auto} onClick={() => change(false)}>Fixed</button>
+      <button type="button" aria-pressed={auto} onClick={() => change(true)}>Auto</button>
+    </div>
+  </div>;
+}
+
 export function VideoPresentationFields({ value, change, pick, songTitle, artist, missing, section, changeSection }: {
   value: VideoPresentation; change(value: VideoPresentation): void;
   pick(asset: PresentationAsset): Promise<void>; songTitle: string; artist: string;
@@ -104,8 +114,17 @@ export function VideoPresentationFields({ value, change, pick, songTitle, artist
           <label className="field-label">Placement<select value={titleCard.placement} onChange={event => title({ placement: event.target.value as typeof titleCard.placement })}>
             <option value="both">Opening and Closing</option><option value="opening">Opening Only</option><option value="closing">Closing Only</option>
           </select></label>
-          <NumberField name="Display Seconds" value={titleCard.duration} min={1} max={60} step={0.1} change={duration => title({ duration })} />
+          <TimingMode label="Display time" auto={titleCard.autoDuration} change={autoDuration => title({ autoDuration })} />
         </div>
+        {titleCard.autoDuration ? <>
+          <div className="presentation-fields timing-bounds">
+            <NumberField name="Minimum (s)" value={titleCard.minDuration} min={1} max={titleCard.maxDuration} step={.1}
+              change={minDuration => title({ minDuration })} />
+            <NumberField name="Maximum (s)" value={titleCard.maxDuration} min={titleCard.minDuration} max={60} step={.1}
+              change={maxDuration => title({ maxDuration })} />
+          </div>
+          <p className="timing-hint">Each title fits the time available before or after the lyrics.</p>
+        </> : <NumberField name="Display Seconds" value={titleCard.duration} min={1} max={60} step={0.1} change={duration => title({ duration })} />}
         <div className="presentation-fields">
           <label className="field-label">Title<input data-history-edit maxLength={200} placeholder={songTitle || 'Song title'} value={titleCard.title} onChange={event => title({ title: event.target.value })} /></label>
           <label className="field-label">Subtitle<input data-history-edit maxLength={200} placeholder={artist || 'Artist'} value={titleCard.subtitle} onChange={event => title({ subtitle: event.target.value })} /></label>
@@ -213,9 +232,19 @@ export function VideoPresentationFields({ value, change, pick, songTitle, artist
               onClick={() => animation(key, { path: value.openingAnimation.path, duration: value.openingAnimation.duration })}>Use Opening Video</button>}
           </div>
           <div className="presentation-fields">
-            <NumberField name="Playback Speed (×)" value={clip.speed} min={0.25} max={4} step={0.05} change={speed => animation(key, { speed })} />
-            <label className="row"><input type="checkbox" checked={clip.muted} onChange={event => animation(key, { muted: event.target.checked })} /> Remove Animation Audio</label>
+            <TimingMode label="Playback speed" auto={clip.autoSpeed} change={autoSpeed => animation(key, { autoSpeed })} />
+            {!clip.autoSpeed && <NumberField name="Playback Speed (×)" value={clip.speed} min={0.25} max={4} step={0.05} change={speed => animation(key, { speed })} />}
           </div>
+          {clip.autoSpeed && <>
+            <div className="presentation-fields timing-bounds">
+              <NumberField name="Minimum (×)" value={clip.minSpeed} min={.25} max={clip.maxSpeed} step={.05}
+                change={minSpeed => animation(key, { minSpeed })} />
+              <NumberField name="Maximum (×)" value={clip.maxSpeed} min={clip.minSpeed} max={4} step={.05}
+                change={maxSpeed => animation(key, { maxSpeed })} />
+            </div>
+            <p className="timing-hint">The full clip plays faster when the {key === 'openingAnimation' ? 'intro' : 'outro'} is short.</p>
+          </>}
+            <label className="row"><input type="checkbox" checked={clip.muted} onChange={event => animation(key, { muted: event.target.checked })} /> Remove Animation Audio</label>
           <Transitions value={clip} change={update => animation(key, update)} />
         </AppearanceDisclosure>;
       })}

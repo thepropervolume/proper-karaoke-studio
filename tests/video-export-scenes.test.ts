@@ -25,7 +25,7 @@ function frame(file: string, time: string, crop: string) {
     '-threads', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
 }
 
-test('closing scenes cross dissolve into their direct neighbors and end over black', { skip: !hasLibass, timeout: 90000 }, async t => {
+test('the backdrop continues until a closing sequence that ends on the final audio frame', { skip: !hasLibass, timeout: 90000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'tpv-closing-scenes-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const song = join(root, 'song.wav'), ending = join(root, 'ending.mp4'), output = join(root, 'scenes.mp4');
@@ -39,16 +39,41 @@ test('closing scenes cross dissolve into their direct neighbors and end over bla
   const lyrics = [line(1, 2)];
   const timeline = videoTimeline(lyrics, 4.5, style);
   const boundary = timeline.closingAnimation!.start;
-  assert.deepEqual(videoScenesAt(timeline, style, boundary - .15).map(scene => scene.kind), ['closingTitle', 'closingAnimation']);
+  assert.deepEqual(videoScenesAt(timeline, style, boundary + .15).map(scene => scene.kind), ['closingTitle', 'closingAnimation']);
   await exportVideo({ title: 'Title', artist: '', duration: 4.5, stems: [{ path: song, volume: 1 }], ffmpegPath: 'ffmpeg',
     backgroundColor: '#00ff00', resolution: '720p', videoPresentation: style, lyrics }, output);
   const color = (time: number) => [...frame(output, time.toFixed(4), '2:2:80:60').subarray(0, 3)];
-  const [red, green, blue] = color(boundary - .15);
+  assert.ok(color(2.55)[1] > 220, 'green song background remains visible before the outro');
+  const [red, green, blue] = color(boundary + .15);
   assert.ok(red > 65 && blue > 65 && green < 30, `title and animation blend without song green (${red},${green},${blue})`);
-  assert.ok(color(boundary + .2)[2] > 220, 'the ending animation follows the title');
+  assert.ok(color(boundary + .4)[2] > 220, 'the ending animation follows the title');
   const tail = color(timeline.closingAnimation!.end - .12);
   assert.ok(tail[2] > 10 && tail[2] < 220 && tail[1] < 20, `ending fades to black without song green (${tail})`);
-  assert.ok(color(timeline.audioEnd - .2).every(channel => channel < 10), 'black remains behind the remaining audio');
+  assert.equal(timeline.closingAnimation!.end, timeline.audioEnd);
+  assert.ok(color(timeline.audioEnd - .2)[2] > 100, 'no black tail while music is playing');
+});
+
+test('Auto cuts between fractional title and animation lengths without losing a frame', { skip: !hasLibass, timeout: 90000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'tpv-auto-cut-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const song = join(root, 'song.wav'), ending = join(root, 'ending.mp4'), output = join(root, 'cut.mp4');
+  ffmpeg(['-f', 'lavfi', '-i', 'sine=duration=8.413', song]);
+  ffmpeg(['-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=30:d=4', '-c:v', 'libx264', ending]);
+  const style = normalizeVideoPresentation({
+    titleCard: { enabled: true, placement: 'closing', autoDuration: true, backgroundSource: 'solid',
+      backgroundColor: '#00ff00', backgroundOpacity: 1, enter: 'cut', exit: 'cut' },
+    closingAnimation: { path: ending, duration: 4, autoSpeed: true, enter: 'cut', exit: 'cut' },
+  });
+  const lyrics = [line(1.57, 1.95)];
+  const timeline = videoTimeline(lyrics, 8.413, style);
+  const cut = Math.ceil(30 * timeline.closingAnimation!.start);
+  assert.equal(cut, 159);
+  await exportVideo({ title: 'Test', artist: '', duration: 8.413, stems: [{ path: song, volume: 1 }], ffmpegPath: 'ffmpeg',
+    resolution: '720p', videoPresentation: style, lyrics }, output);
+  const color = (n: number) => frame(output, ((n - .1) / 30).toFixed(5), '2:2:80:60');
+  assert.ok(color(cut - 1)[1] > 220, 'the last green title frame is present');
+  assert.ok(color(cut)[0] > 220, 'the first red animation frame starts immediately');
+  assert.ok(color(Math.round(30 * 8.413) - 1)[0] > 220, 'the animation lasts through the final frame');
 });
 
 test('title media and tint, independent footer, and shifted lyrics are composited at 4K', { skip: !hasLibass, timeout: 90000 }, async t => {

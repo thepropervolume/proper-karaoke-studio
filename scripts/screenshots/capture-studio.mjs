@@ -131,7 +131,7 @@ async function createFixture() {
       bpm: 114, key: 'F minor', studio: 'The Proper Volume', trackNumber: '014', djCode: 'TPV',
       singers: [{ name: 'Robin', color: '#38c5ff' }, { name: 'Lee', color: '#ff73ae' }],
       flaggedCueIds: ['cue-5', 'cue-10'],
-      videoPresentation: { titleCard: { enabled: true, duration: 3, showTempoKey: true } },
+      videoPresentation: { titleCard: { enabled: true, autoDuration: true, duration: 3, showTempoKey: true } },
       lyrics: cues, backgroundPath: 'Afterglow.png',
       lyricStyle: {
         allCaps: true, fontSize: 87, leading: 159, textColor: '#fffff3', highlightColor: '#38c5ff',

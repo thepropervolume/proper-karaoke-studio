@@ -156,6 +156,7 @@ function checkNormalized(patch, normalized, prefix) {
 
 async function preparePresentation(updated, patch, ffmpegPath) {
   const title = updated.titleCard, titlePatch = patch.titleCard ?? {};
+  if (title.minDuration > title.maxDuration) throw new Error('titleCard.minDuration cannot exceed titleCard.maxDuration.');
   if (titlePatch.backgroundColor?.length === 9 && !Object.hasOwn(titlePatch, 'backgroundOpacity')) title.backgroundOpacity = 1;
   if (Object.hasOwn(titlePatch, 'backgroundPath') && !Object.hasOwn(titlePatch, 'backgroundSource')) {
     title.backgroundSource = title.backgroundPath ? 'custom' : 'song';
@@ -165,6 +166,7 @@ async function preparePresentation(updated, patch, ffmpegPath) {
   }
   await resolveFont(title, titlePatch, 'presentation.titleCard', 'footerCustomFont');
   for (const kind of ['openingAnimation', 'closingAnimation']) {
+    if (updated[kind].minSpeed > updated[kind].maxSpeed) throw new Error(`${kind}.minSpeed cannot exceed ${kind}.maxSpeed.`);
     if (patch[kind] && Object.hasOwn(patch[kind], 'path') && !Object.hasOwn(patch[kind], 'duration')) {
       const animation = updated[kind];
       animation.duration = animation.path ? (await operations.probeVideoAnimation(animation.path, ffmpegPath)).duration : 0;

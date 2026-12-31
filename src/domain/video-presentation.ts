@@ -17,6 +17,7 @@ export type VideoLogo = {
 export const logoMarginLimit = 30;
 export type TitleCardStyle = VideoTransitions & {
   enabled: boolean; placement: 'opening' | 'closing' | 'both'; duration: number;
+  autoDuration: boolean; minDuration: number; maxDuration: number;
   title: string; subtitle: string; showTempoKey: boolean; font: 'lyrics' | keyof typeof lyricFonts;
   titleSize: number; subtitleSize: number; textColor: string; subtitleColor: string;
   footer: string; footerFont: 'lyrics' | keyof typeof lyricFonts | 'custom';
@@ -27,6 +28,7 @@ export type TitleCardStyle = VideoTransitions & {
 };
 export type VideoAnimation = VideoTransitions & {
   path: string | null; duration: number; speed: number; muted: boolean;
+  autoSpeed: boolean; minSpeed: number; maxSpeed: number;
 };
 export type VideoPresentation = {
   openingAudio: OpeningAudio;
@@ -35,6 +37,7 @@ export type VideoPresentation = {
 
 export const defaultTitleCard: TitleCardStyle = {
   enabled: false, placement: 'both', duration: 5, enter: 'fade', exit: 'fade', transitionDuration: .35,
+  autoDuration: false, minDuration: 2, maxDuration: 4,
   title: '', subtitle: '', showTempoKey: false, font: 'lyrics', titleSize: 116, subtitleSize: 58,
   textColor: '#ffffff', subtitleColor: '#d6bbff',
   footer: '', footerFont: 'serif', footerSize: 36, footerColor: '#ffffff',
@@ -46,8 +49,8 @@ export const defaultVideoPresentation: VideoPresentation = {
   logo: { path: null, corner: 'bottom-right', width: 16, marginX: 3, marginY: 4, opacity: 1, showOnAnimations: false },
   titleCard: defaultTitleCard,
   openingAudio: { path: null, overlapSong: true, fourClicks: false },
-  openingAnimation: { path: null, duration: 0, speed: 1, muted: true, enter: 'cut', exit: 'fade', transitionDuration: .35 },
-  closingAnimation: { path: null, duration: 0, speed: 1, muted: true, enter: 'fade', exit: 'fade', transitionDuration: .35 },
+  openingAnimation: { path: null, duration: 0, speed: 1, autoSpeed: false, minSpeed: 1, maxSpeed: 2, muted: true, enter: 'cut', exit: 'fade', transitionDuration: .35 },
+  closingAnimation: { path: null, duration: 0, speed: 1, autoSpeed: false, minSpeed: 1, maxSpeed: 2, muted: true, enter: 'fade', exit: 'fade', transitionDuration: .35 },
 };
 
 export const VIDEO_ANIMATION_EXTENSIONS = ['.mp4', '.webm'] as const;
@@ -77,6 +80,7 @@ function normalizeTransitions(value: Partial<VideoTransitions> | undefined, defa
 
 export function normalizeTitleCard(value?: Partial<TitleCardStyle> | null): TitleCardStyle {
   const defaults = defaultTitleCard;
+  const minDuration = numeric(value?.minDuration, defaults.minDuration, 1, 60);
   const customFont = value?.footerFont === 'custom'
     ? normalizeLyricStyle({ font: 'custom', customFont: value.footerCustomFont }).customFont : undefined;
   const tint = value?.backgroundColor;
@@ -87,6 +91,8 @@ export function normalizeTitleCard(value?: Partial<TitleCardStyle> | null): Titl
   return {
     enabled: value?.enabled === true, placement: choice(value?.placement, ['opening', 'closing', 'both'], defaults.placement),
     duration: numeric(value?.duration, defaults.duration, 1, 60), ...normalizeTransitions(value ?? undefined, defaults),
+    autoDuration: value?.autoDuration === true, minDuration,
+    maxDuration: Math.max(minDuration, numeric(value?.maxDuration, defaults.maxDuration, 1, 60)),
     title: titleText(value?.title), subtitle: titleText(value?.subtitle), showTempoKey: value?.showTempoKey === true,
     font: choice(value?.font, ['lyrics', 'sans', 'serif', 'mono'], defaults.font),
     titleSize: numeric(value?.titleSize, defaults.titleSize, 24, 250),
@@ -112,10 +118,15 @@ type PresentationInput = {
 };
 
 export function normalizeVideoPresentation(input?: PresentationInput | null): VideoPresentation {
-  const normalizeAnimation = (value: Partial<VideoAnimation> | undefined, defaults: VideoAnimation): VideoAnimation => ({
-    path: assetPath(value?.path, VIDEO_ANIMATION_EXTENSIONS), duration: numeric(value?.duration, 0, 0, 300),
-    speed: numeric(value?.speed, 1, .25, 4), muted: value?.muted !== false, ...normalizeTransitions(value, defaults),
-  });
+  const normalizeAnimation = (value: Partial<VideoAnimation> | undefined, defaults: VideoAnimation): VideoAnimation => {
+    const minSpeed = numeric(value?.minSpeed, defaults.minSpeed, .25, 4);
+    return {
+      path: assetPath(value?.path, VIDEO_ANIMATION_EXTENSIONS), duration: numeric(value?.duration, 0, 0, 300),
+      speed: numeric(value?.speed, 1, .25, 4), muted: value?.muted !== false, ...normalizeTransitions(value, defaults),
+      autoSpeed: value?.autoSpeed === true, minSpeed,
+      maxSpeed: Math.max(minSpeed, numeric(value?.maxSpeed, defaults.maxSpeed, .25, 4)),
+    };
+  };
   const audio = input?.openingAudio;
   const logo = input?.logo, defaults = defaultVideoPresentation;
   return {
@@ -148,9 +159,28 @@ export function portableVideoPath(kind: 'logo' | 'openingAudio' | 'openingAnimat
 export type VideoClip = { start: number; end: number };
 export type VideoTimeline = {
   audioStart: number; audioEnd: number; duration: number; lyricStart: number; lyricEnd: number;
+  speeds: Record<'openingAnimation' | 'closingAnimation', number>;
   firstVocal: number | null; clicks: CountIn | null; countdownStart: number; openingAnimation: VideoClip | null; openingTitle: VideoClip | null;
   closingTitle: VideoClip | null; closingAnimation: VideoClip | null;
 };
+
+/** Share the usable interval between the two adjustable lengths. A fixed
+ * component has no slack. Never truncate a movie or change the song tempo. */
+function fitSequence(available: number, card: TitleCardStyle | null, animation: VideoAnimation) {
+  const source = animation.path ? animation.duration : 0;
+  const shortestClip = source / (animation.autoSpeed ? animation.maxSpeed : animation.speed);
+  const longestClip = source / (animation.autoSpeed ? animation.minSpeed : animation.speed);
+  const shortestCard = card?.autoDuration ? card.minDuration : card?.duration ?? 0;
+  const longestCard = card?.autoDuration ? card.maxDuration : card?.duration ?? 0;
+  const minimum = shortestCard + shortestClip;
+  const maximum = longestCard + longestClip;
+  const fraction = maximum > minimum ? Math.min(1, Math.max(0, (available - minimum) / (maximum - minimum))) : 0;
+  const clip = shortestClip + fraction * (longestClip - shortestClip);
+  const title = shortestCard + fraction * (longestCard - shortestCard);
+  const speed = animation.autoSpeed && clip > 0
+    ? Math.min(animation.maxSpeed, Math.max(animation.minSpeed, source / clip)) : animation.speed;
+  return { clip, title, speed };
+}
 
 /** One output clock. Assets fit into real lead-in, then extend it only when required. */
 export function videoTimeline(lines: readonly LyricLine[], duration: number, input?: VideoPresentation, lyricStyle?: LyricStyle, bpm?: number): VideoTimeline {
@@ -162,10 +192,6 @@ export function videoTimeline(lines: readonly LyricLine[], duration: number, inp
   const lastCue = entries.length ? entries.reduce((end, entry) => Math.max(end, entry.hideAt), 0) : songDuration;
   const title = presentation.titleCard;
   const clip = (start: number, length: number): VideoClip | null => length > 0 ? { start, end: start + length } : null;
-  const animationLength = (animation: VideoAnimation) => animation.path ? animation.duration / animation.speed : 0;
-  const openingAnimation = clip(0, animationLength(presentation.openingAnimation));
-  const openingTitle = clip(openingAnimation?.end ?? 0, title.enabled && title.placement !== 'closing' ? title.duration : 0);
-  const introEnd = openingTitle?.end ?? openingAnimation?.end ?? 0;
   // Fit the approach cue after the opening. Read-ahead and countdowns can
   // use existing space but never extend the recording. An optional count-in
   // can start over a title or animation and needs four complete beats.
@@ -173,16 +199,28 @@ export function videoTimeline(lines: readonly LyricLine[], duration: number, inp
   const cueStart = entries[0]?.leadInCue?.startSeconds ?? firstCue;
   const beat = countInBeat(bpm);
   const clickDelay = presentation.openingAudio.fourClicks && onset !== undefined ? 4 * beat - onset : 0;
+  const opening = fitSequence(firstCue + Math.max(0, clickDelay),
+    title.enabled && title.placement !== 'closing' ? title : null, presentation.openingAnimation);
+  const openingAnimation = clip(0, opening.clip);
+  const openingTitle = clip(opening.clip, opening.title);
+  const introEnd = opening.clip + opening.title;
   const audioStart = Math.max(0, introEnd - cueStart, clickDelay);
   const audioEnd = audioStart + songDuration;
   const lyricStart = Math.max(introEnd, audioStart + firstCue), lyricEnd = Math.max(introEnd, audioStart + lastCue);
   const firstVocal = onset === undefined ? null : audioStart + onset;
   const clicks = presentation.openingAudio.fourClicks && firstVocal !== null
     ? { start: Math.max(0, firstVocal - 4 * beat), beat } : null;
-  const closingTitle = clip(lyricEnd, title.enabled && title.placement !== 'opening' ? title.duration : 0);
-  const closingAnimation = clip(closingTitle?.end ?? lyricEnd, animationLength(presentation.closingAnimation));
+  // Count backwards from the music, keeping the backdrop live until the
+  // closing sequence. Only a shortage at the minimum lengths adds video time.
+  const closing = fitSequence(audioEnd - lyricEnd,
+    title.enabled && title.placement !== 'opening' ? title : null, presentation.closingAnimation);
+  const end = Math.max(audioEnd, lyricEnd + closing.title + closing.clip);
+  const boundary = end - closing.clip;
+  const closingTitle = closing.title ? { start: boundary - closing.title, end: boundary } : null;
+  const closingAnimation = closing.clip ? { start: boundary, end } : null;
   return {
-    audioStart, audioEnd, duration: Math.max(audioEnd, introEnd, closingAnimation?.end ?? closingTitle?.end ?? 0),
+    audioStart, audioEnd, duration: end,
+    speeds: { openingAnimation: opening.speed, closingAnimation: closing.speed },
     lyricStart, lyricEnd, firstVocal, clicks, countdownStart: introEnd, openingAnimation, openingTitle, closingTitle, closingAnimation,
   };
 }
