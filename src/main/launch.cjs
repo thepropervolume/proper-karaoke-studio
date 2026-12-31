@@ -7,10 +7,10 @@ if (args[0] === credentialHelperFlag && args.slice(1).every(arg => headlessSwitc
   void require('./credential-helper.cjs').runCredentialHelper(require('electron'));
 } else if (args.length === 1 && /^--studio-notify=(success|error)$/.test(args[0])) {
   const { app, Notification } = require('electron');
+  const notify = require('./notify.cjs').createExportNotifier({ app, Notification });
   app.dock?.hide();
   void app.whenReady().then(() => {
-    if (process.platform === 'win32') app.setAppUserModelId('com.thepropervolume.karaokestudio');
-    const shown = require('./notify.cjs').notify(Notification, args[0].split('=')[1], 'CLI export');
+    const shown = notify(args[0].split('=')[1], 'CLI export');
     setTimeout(() => app.quit(), shown ? 5000 : 0);
   });
 } else {

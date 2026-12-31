@@ -1,8 +1,8 @@
 const { recordActivity, shouldNotify } = require('./activity.cjs');
 const { createLogWindow } = require('./activity-window.cjs');
-const { notify } = require('./notify.cjs');
 const control = require('./app-control.cjs');
 const { app, Notification, BrowserWindow, dialog, ipcMain, protocol, safeStorage, shell, systemPreferences } = require('electron');
+const notify = require('./notify.cjs').createExportNotifier({ app, Notification });
 const fs = require('node:fs/promises');
 const { readFileSync, rmSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
@@ -440,7 +440,6 @@ if (instanceLock) {
 }
 
 if (instanceLock) app.whenReady().then(() => {
-  if (process.platform === 'win32') app.setAppUserModelId('com.thepropervolume.karaokestudio');
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(brandIcon());
   recentProjects = createRecentProjects(path.join(app.getPath('userData'), 'recent-projects.json'));
   fileDialogs = createFileDialogs(dialog, path.join(app.getPath('userData'), 'file-dialog-directory.json'), () => mainWindow,
@@ -458,7 +457,7 @@ if (instanceLock) app.whenReady().then(() => {
   activity('KaraStudio started');
   function reportExport(result, label, source = 'Desktop') {
     if (source === 'Desktop') activity(label + ' export', result);
-    if (shouldNotify(preferences.get().notifications, result)) notify(Notification, result, label + ' export', () => queueExternalProject());
+    if (shouldNotify(preferences.get().notifications, result)) notify(result, label + ' export', () => queueExternalProject());
   }
   const closeControl = control.listen(profile, action => {
     if (action === 'quit') {
