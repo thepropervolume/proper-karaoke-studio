@@ -65,7 +65,7 @@ test('MP4 lyrics and title cards match the selected font at the preview’s size
   const presentation = normalizeVideoPresentation({ titleCard: {
     enabled: true, placement: 'opening', duration: 1, enter: 'cut', exit: 'cut', titleSize, backgroundColor: '#000000',
   } });
-  const render = (name: string, lyricStyle: LyricStyle) => exportVideo({
+  const render = (name: string, lyricStyle: LyricStyle) => exportVideo({ resolution: '1080p', // Pixel samples below use 1920 × 1080 coordinates.
     title, artist: '', duration, backgroundColor: '#000000', ffmpegPath: 'ffmpeg',
     stems: [{ path: audio, volume: 1 }], lyrics: [{ id: 'one', text: title, startSeconds: 2.5, endSeconds: 2.9, words: [] }],
     lyricStyle, videoPresentation: presentation,

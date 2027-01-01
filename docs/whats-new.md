@@ -1,5 +1,12 @@
 # What’s New in KaraStudio
 
+## 1.3.0
+
+- Click a line in the full-height Cue Sheet to seek the preview, waveform and playback together. Type directly in either view. Replacing the same number of words keeps their timing. Changes in word count preserve timing anchors and flag the line for review.
+- Collapse either side from the toolbar for more room. Multi-singer markers appear on the first entrance, a singer change or a return after the lyrics disappear.
+- New projects default to 4K UHD and High quality. Projects remember resolution, quality and lyric offset. Transfer each setting separately in presets, alongside stem separation, lyric synchronization and formatting defaults.
+- Windows notifications and Start search use the KaraStudio identity.
+
 ## 1.2.0
 
 - The backdrop keeps playing after the last lyric. Whenever the closing title and animation fit, they finish with the music. This also works for projects with fixed timings.

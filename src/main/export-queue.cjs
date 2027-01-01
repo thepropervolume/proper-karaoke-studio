@@ -92,7 +92,7 @@ async function writeFormat({ format, file, replace }, project, options, ffmpegPa
 async function runExportQueue(options) {
   const { project, formats, ffmpegPath, onProgress } = options;
   checkFormats(formats);
-  const videoOptions = normalizeVideoExportOptions(options.videoOptions);
+  const videoOptions = normalizeVideoExportOptions({ ...project.videoExportOptions, ...options.videoOptions });
   const jobs = await planOutputs(project, formats, options);
   if (!jobs) return null;
   const outputs = {}, failures = [];

@@ -156,7 +156,8 @@ test('FFmpeg composites a transparent SVG logo with negative margins only over t
   const project: StudioProject = { schema: 'com.thepropervolume.karaoke-studio', version: 1,
     title: 'Test Song', artist: 'Studio', durationSeconds: 3, stems: [audioStem], lyrics: [line(.5, 1.1)], videoPresentation: presentation };
   const output = join(folder, 'complete.mp4');
-  await ops.exportVideo({ title: project.title, artist: project.artist, duration: 3, stems: [audioStem],
+  await ops.exportVideo({ resolution: '1080p', // Pixel samples below use 1920 × 1080 coordinates.
+     title: project.title, artist: project.artist, duration: 3, stems: [audioStem],
     ffmpegPath: 'ffmpeg', videoPresentation: presentation, lyrics: project.lyrics }, output);
   const sample = (time: string, x = 700, y = 100) => [...ffmpeg(['-ss', time, '-i', output,
     '-frames:v', '1', '-vf', `crop=2:2:${x}:${y}`, '-c:v', 'rawvideo', '-threads', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']).subarray(0, 3)];

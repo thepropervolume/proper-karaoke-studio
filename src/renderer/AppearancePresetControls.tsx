@@ -30,6 +30,8 @@ const sectionLabels: Record<AppearanceSection, string> = {
   openingAnimation: 'Opening animation',
   openingAudio: 'Opening audio and count-in',
   closingAnimation: 'Closing animation',
+  videoResolution: 'Video Resolution', videoQuality: 'Video Quality', lyricOffset: 'Lyric Offset',
+  stemSeparation: 'Stem Separation', lyricSynchronization: 'Lyric Synchronization', lyricFormatting: 'Lyric Formatting Defaults',
 };
 const fontLabels: Record<AppearanceFontSection, string> = { lyrics: 'Custom lyric font', title: 'Custom footer font' };
 const nameKey = (name: string) => name.trim().normalize('NFC').toLowerCase();
@@ -298,7 +300,7 @@ export function AppearancePresetControls(props: Props) {
     <div className="row spaced">
       <div className="row"><h3>{kind === 'appearance' ? 'Appearance Presets' : 'Palette Presets'}</h3>
         <HelpTip label="Presets">{kind === 'appearance'
-          ? 'Save lyric and title screen appearance together. The footer is shared and every project keeps its own title and subtitle.'
+          ? 'Save appearance, export options and Audio & Lyrics preferences together. Each project keeps its title and subtitle. Tool paths and credentials stay on this computer.'
           : 'Save palettes to reuse across projects or move them to another computer.'}</HelpTip>
       </div>
       <div className="row">

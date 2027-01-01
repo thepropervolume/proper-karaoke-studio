@@ -35,7 +35,8 @@
 .cue-block[data-reorder-target="after"]::after { bottom: 0; }
 .cue-inspector .cue-sheet[data-compact] .cue-block { grid-template-columns: var(--cue-index-width) minmax(0, 1fr); padding-block: 1px; }
 .cue-sheet[data-compact] .cue-number { border-color: transparent; background: transparent; }
-.cue-compact-text { font-size: 13px; line-height: 1.5; padding-block: 4px; overflow-wrap: anywhere; }
+.cue-block input.cue-compact-text { width: 100%; min-width: 0; font-size: 13px; line-height: 1.5; padding: 4px; }
+.cue-block input.cue-compact-text:not(:focus):not(:hover) { background: transparent; border-color: transparent; text-overflow: ellipsis; }
 .cue-inspector .sync-review { position: static; flex: none; max-height: 48%; overflow: auto; margin: 9px 16px 12px; }
 .cue-inspector .sync-review-controls select.grow { flex-basis: 128px; }
 @media (max-width: 1130px) {

@@ -92,3 +92,14 @@ test('CLI settings can inspect and save a syllable marker without changing lyric
   assert.throws(() => state('settings show', { KARASTUDIO_SYLLABLE_MARKER: '🎵' }), { exitCode: 78 });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { syllableMarker: '~' });
 });
+
+test('export defaults and project audio selections respect higher-priority choices', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'studio-settings-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, '.karastudiorc.json'), JSON.stringify({ resolution: '720p', quality: 'maximum', lyricOffsetMs: -200 }));
+  const { settings } = resolveSettings({ settings: 'user.json', language: 'de' }, 'song create', {
+    cwd, env: { KARASTUDIO_LYRIC_OFFSET_MS: '-260' },
+    audioSettings: { lyricSynchronization: { alignmentEngine: 'whisperx', alignmentLanguage: 'en' } },
+  });
+  assert.deepEqual([settings.resolution, settings.quality, settings.lyricOffsetMs, settings.alignmentLanguage], ['720p', 'maximum', -260, 'de']);
+});

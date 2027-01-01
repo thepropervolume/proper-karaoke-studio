@@ -712,3 +712,39 @@ option[data-model-ready="true"] { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; }
 }
+
+.panel-switches { display: flex; gap: 2px; }
+.panel-switches button { min-height: 32px; padding: 6px; color: var(--muted); background: transparent; border-color: transparent; }
+.panel-switches button[aria-expanded="false"] { color: var(--accent); background: var(--accent-soft); }
+.panel-switches svg { width: 18px; height: 18px; }
+.studio-workspace[data-hide-navigation] > .sidebar,
+.studio-workspace[data-hide-inspector] > :is(.inspector, .workspace-separator) { display: none; }
+@media (min-width: 851px) {
+  .studio-workspace {
+    grid-template-columns: var(--nav-size, clamp(154px, 14vw, 176px)) minmax(0, 1fr) var(--divider-size, 7px) var(--right-size, var(--inspector-width));
+  }
+  .studio-workspace[data-hide-navigation] { --nav-size: 0px; }
+  .studio-workspace[data-hide-inspector] { --divider-size: 0px; --right-size: 0px; }
+  .studio-workspace[data-workspace="lyrics"] > :is(.inspector, .workspace-separator) { grid-row: 1 / -1; }
+  .studio-workspace[data-workspace="lyrics"] > .transport { grid-column: 2; }
+}
+@media (min-width: 621px) and (max-width: 850px) {
+  .studio-workspace[data-hide-inspector] { grid-template-columns: minmax(0, 1fr) 0; }
+}
+@media (max-width: 620px) {
+  .studio-workspace[data-hide-inspector] { grid-template-rows: auto minmax(0, 1fr) 0 auto; }
+}
+.transport { container: playback / inline-size; }
+@container playback (max-width: 740px) {
+  .transport-strip { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; }
+  .scrub { grid-column: 1 / -1; grid-row: 2; }
+  .transport-actions { grid-column: 2; grid-row: 1; }
+  .waveform-timeline .waveform-actions { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; }
+  .waveform-timeline .waveform-cue-control { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  .waveform-timeline .waveform-cue-control select { max-width: none; min-width: 0; }
+}
+@container playback (max-width: 490px) {
+  .transport-track { display: none; }
+  .transport-actions { grid-column: 1 / -1; gap: 3px; flex-wrap: wrap; }
+  .transport-actions .icon-button { width: 32px; height: 32px; min-height: 32px; }
+}

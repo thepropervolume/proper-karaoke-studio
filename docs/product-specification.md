@@ -22,6 +22,8 @@ The workflow is available through `song create --package` and `export package`. 
 - Import multiple local audio files and label each as instrumental, lead, backing, or other; voice names are editable.
 - Preview synchronized stems with independent stem gain and master volume.
 - Assign lyric cues to up to four singers with their own colors and optional names. Cues can overlap in the preview and authored graphics, with one font shared across all singers.
+- Use the two panel buttons beside the song information to hide or restore navigation and the resizable Cue Sheet. Click lyric text in either view to move the playback position and edit at the cursor. Replacing words in place keeps their timings. Changing the number of timed parts flags the cue for review.
+- In multi-singer songs, mark the first entrance, changes of singer and returns after all the lyrics have cleared.
 - Capture line or word starts at the playhead, with undo, redo, and session cancellation. Set individual timing fields from the context menu or split a line into an editable word draft.
 - Shift all lyric cues, a selection, or one line by a shared offset that also moves its word timings. Undo the most recent shift.
 - Scrub, pan, and zoom at the pointer in a resizable waveform. Move a cue to the playhead while retaining word offsets. Transport can skip back 5 seconds or ahead 10 seconds.
@@ -45,7 +47,7 @@ The workflow is available through `song create --package` and `export package`. 
 - Reopen a TPV kit from **Open Project** or the CLI. Studio creates an editable project with its own adjacent media folder and preserves its cue and stem settings.
 - Reopen the last 10 projects from **File → Open Recent**. History is saved in the local application profile and can be cleared from the menu.
 - Preview and export adjacent video scenes with cuts, fades, slides, or cross dissolves. Title screens support inherited or custom backdrops, a color tint, and independently styled footer text. TPV kits carry the title media and footer font.
-- Export 720p, 1080p, or 4K MP4s with selectable quality. Apply a signed millisecond offset to rendered or exported lyrics. Lead-in cues are on by default for gaps of at least four seconds.
+- Export 720p, 1080p, or 4K MP4s with selectable quality. Projects default to 4K UHD and High quality. Appearance presets can transfer resolution, quality, lyric offset, stem separation, lyric synchronization and lyric formatting independently. Apply a signed millisecond offset to rendered or exported lyrics. Lead-in cues are on by default for gaps of at least four seconds.
 - Download verified model weights or reuse local Ultimate Vocal Remover models. Audio Separator ensembles can combine models and split the result into lead, backing, and instrumental tracks. [Model library](models.md)
 - Save the project before separating stems. Continue editing lyrics while separation runs. Outputs go to the project’s stem folder, and the transport reports progress and time remaining when available. [Stem separation](audio-separation.md)
 - Manage encrypted credentials for Dango AI, MVSEP, and GAUDIO. Review and approve each cloud stem-separation request. Custom entries store credentials for other services.

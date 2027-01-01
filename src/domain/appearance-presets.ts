@@ -1,14 +1,15 @@
+import { productionSections, type ProductionSettings } from './production-settings';
 import type { OpeningAudio } from './opening-audio';
 import { normalizeLyricStyle, type LyricStyle } from './lyric-style';
 import { normalizeBrandPalette, type BrandPalette } from './brand-palette';
 import { normalizeTitleCard, normalizeVideoPresentation, type TitleCardStyle, type VideoAnimation, type VideoLogo } from './video-presentation';
 
 export const appearanceFontSections = ['lyrics', 'title'] as const;
-export const appearanceSections = [...appearanceFontSections, 'backdrop', 'logo', 'openingAnimation', 'closingAnimation', 'openingAudio', 'palette'] as const;
+export const appearanceSections = [...appearanceFontSections, 'backdrop', 'logo', 'openingAnimation', 'closingAnimation', 'openingAudio', 'palette', ...productionSections] as const;
 export type AppearanceSection = typeof appearanceSections[number];
 export type AppearanceFontSection = typeof appearanceFontSections[number];
 export type AppearanceBackdrop = { backgroundPath: string | null; backgroundLoop: boolean };
-export type AppearanceBundle = {
+export type AppearanceBundle = ProductionSettings & {
   lyrics?: LyricStyle;
   title?: Omit<TitleCardStyle, 'title' | 'subtitle'>;
   backdrop?: AppearanceBackdrop;
@@ -42,19 +43,19 @@ export type AppearanceLibrary<K extends AppearanceKind> = {
   presets: AppearancePreset<K>[];
 };
 
-function normalizedSections(value: AppearanceBundle): Required<AppearanceBundle> {
+function normalizedSections(value: AppearanceBundle): AppearanceBundle {
   const { presetName: _name, ...lyrics } = normalizeLyricStyle(value.lyrics);
   const { title: _song, subtitle: _artist, ...title } = normalizeTitleCard(value.title);
   const { logo, openingAnimation, closingAnimation, openingAudio } = normalizeVideoPresentation(value);
   const backdrop = { backgroundPath: value.backdrop?.backgroundPath ?? null, backgroundLoop: value.backdrop?.backgroundLoop !== false };
-  return { lyrics, title, backdrop, logo, openingAnimation, closingAnimation, openingAudio, palette: normalizeBrandPalette(value.palette) };
+  return { ...value, lyrics, title, backdrop, logo, openingAnimation, closingAnimation, openingAudio, palette: normalizeBrandPalette(value.palette) };
 }
 
 /** Compare saved sections while keeping song metadata and the preset association out of the comparison. */
 export function appearanceChanged(saved: AppearanceBundle, current: AppearanceBundle): boolean {
   const before = normalizedSections(saved);
   const after = normalizedSections(current);
-  if (saved.lyrics?.singerColors === undefined) delete after.lyrics.singerColors;
+  if (saved.lyrics?.singerColors === undefined) delete after.lyrics!.singerColors;
   return appearanceSections.some(section => saved[section] !== undefined
     && JSON.stringify(before[section]) !== JSON.stringify(after[section]));
 }

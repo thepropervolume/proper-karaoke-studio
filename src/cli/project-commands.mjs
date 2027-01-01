@@ -550,12 +550,12 @@ function runSingers(action, project, positional, options) {
   }
 }
 
-export async function projectCommand(group, action, args, { probeAudio, expectedRevision, alignmentLanguage } = {}) {
+export async function projectCommand(group, action, args, { probeAudio, expectedRevision, alignmentLanguage, videoExportOptions } = {}) {
   const projectPath = projectFile(args);
   const { positional, options } = args;
   if (group === 'project' && action === 'init') {
     count(positional, 0, 0, 'project init [--title <title>] [--artist <artist>] [--project <file>]');
-    const empty = { schema: projectSchema, version: 1, title: '', artist: '', durationSeconds: 0, stems: [], lyrics: [] };
+    const empty = { schema: projectSchema, version: 1, videoExportOptions, title: '', artist: '', durationSeconds: 0, stems: [], lyrics: [] };
     const project = await saveProject(projectPath, updateMetadata(empty, options), { createOnly: !flag(options, 'force') });
     return { projectPath, project };
   }

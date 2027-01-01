@@ -103,7 +103,8 @@ test('CLI transfers appearance sections and applies a partial import without rep
   const partial = path.join(directory, 'lyrics.json');
   await call('presets', 'export', ['appearance', preset.id], { output });
   assert.deepEqual(await call('presets', 'inspect', [output]), {
-    name: 'TPV Stage', sections: ['lyrics', 'title', 'backdrop', 'logo', 'openingAnimation', 'closingAnimation', 'openingAudio', 'palette'],
+    name: 'TPV Stage', sections: ['lyrics', 'title', 'backdrop', 'logo', 'openingAnimation', 'closingAnimation', 'openingAudio', 'palette',
+      'videoResolution', 'videoQuality', 'lyricOffset', 'stemSeparation', 'lyricSynchronization', 'lyricFormatting'],
     fonts: ['lyrics', 'title'],
   });
   const portable = await readFile(output, 'utf8');
@@ -112,6 +113,8 @@ test('CLI transfers appearance sections and applies a partial import without rep
   const branded = await applyProjectVisuals({ ...source, videoPresentation: undefined }, {
     appearanceFile: output, fontDirectory,
   });
+  assert.deepEqual(branded.videoExportOptions, { resolution: '4k', quality: 'high', lyricOffsetMs: 0 });
+  assert.equal(branded.audioSettings.lyricFormatting.syllableMarker, '|');
   assert.equal(branded.lyricStyle.font, 'custom');
   assert.equal(branded.videoPresentation.titleCard.title, '');
   assert.equal(branded.videoPresentation.titleCard.subtitle, '');

@@ -37,6 +37,7 @@ const { createRecentProjects } = require('./recent-projects.cjs');
 const { createFileDialogs } = require('./file-dialogs.cjs');
 const { createStartupSplash } = require('./startup-splash.cjs');
 const { timingContextMenu } = require('./timing-context-menu.cjs');
+const { applyAudioSections, presetVideoOptions, readAudioSections } = require('../domain/production-settings.ts');
 const { createSessionPreferences } = require('./session-preferences.cjs');
 const { createStudioShortcuts, ensureJsonFile } = require('./studio-shortcuts.cjs');
 const { bindingFromStudioKey } = require('../domain/studio-shortcuts.ts');
@@ -729,6 +730,7 @@ if (instanceLock) app.whenReady().then(() => {
       const { backdrop, lyrics: lyricStyle, title: titleCard, logo, openingAnimation, closingAnimation, openingAudio, palette: brandPalette } = defaultStyle;
       const result = await importSong({ url: input.url, parentDirectory: songImportDirectory,
         artist: input.artist, title: input.title, lyricStyle, videoPresentation: { titleCard, logo, openingAnimation, closingAnimation, openingAudio },
+        videoExportOptions: presetVideoOptions(defaultStyle, preferences.get()), audioSettings: readAudioSections(defaultStyle),
         ...backdrop, brandPalette, ffmpegPath: preferences.get().ffmpegPath,
         signal: controller.signal, onProgress: message => {
           if (!controller.signal.aborted && isEditorFrame(event)) event.sender.send('studio:song-import-progress', { job, message });
@@ -856,7 +858,7 @@ if (instanceLock) app.whenReady().then(() => {
     };
     separationBusy = true;
     try {
-      const settings = preferences.get();
+      const settings = applyAudioSections(preferences.get(), input?.audioSettings ?? {});
       const { separatorAdapter: adapter, separatorExecutable: executable, separatorModel: model } = settings;
       const cloud = cloudAdapter(adapter);
       const credentials = cloud ? await integrationCredentials(adapter) : null;
@@ -890,7 +892,7 @@ if (instanceLock) app.whenReady().then(() => {
     if (alignmentBusy) throw new Error('AI Sync is already running.');
     alignmentBusy = true;
     try {
-      const { alignmentEngine: engine, ffmpegPath } = preferences.get();
+      const { alignmentEngine: engine, ffmpegPath } = applyAudioSections(preferences.get(), input?.audioSettings ?? {});
       const report = alignmentProgress(event);
       const flaggedInput = flagged ? flaggedAlignmentInput(input) : null;
       const lyrics = flaggedInput ? flaggedInput.cues.filter(cue => flaggedInput.flagged.has(cue.id)).map(cue => cue.text) : input?.lyrics;

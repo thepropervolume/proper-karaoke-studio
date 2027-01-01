@@ -1,3 +1,5 @@
+import { normalizeVideoExportOptions } from './video-export-options.ts';
+import { readAudioSections } from './production-settings.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
@@ -127,6 +129,8 @@ export function validateProject(input, projectPath) {
     backgroundLoop: value.backgroundLoop !== false,
     lyricStyle,
     videoPresentation,
+    videoExportOptions: normalizeVideoExportOptions(value.videoExportOptions),
+    ...(value.audioSettings == null ? {} : { audioSettings: readAudioSections(value.audioSettings) }),
     ...(value.brandPalette == null ? {} : { brandPalette: normalizeBrandPalette(value.brandPalette) }),
     ...(singers.length ? { singers } : {}),
     ...(Object.keys(wordTimingDrafts).length ? { wordTimingDrafts } : {}),

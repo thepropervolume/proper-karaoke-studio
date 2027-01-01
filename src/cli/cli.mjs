@@ -1,3 +1,4 @@
+import { presetVideoOptions, readAudioSections } from '../domain/production-settings.ts';
 import activity from '../main/activity.cjs';
 import control from '../main/app-control.cjs';
 import { metadataFromOptions } from '../domain/song-metadata.ts';
@@ -27,7 +28,7 @@ import { alignFlaggedProject, alignLyricsFromFiles, formatLyricsFile } from './s
 import { normalizeLyricFormatOptions, validateLyricFormatOptions } from '../domain/lyric-format.ts';
 import { version } from '../../package.json';
 import { normalizeVideoExportOptions } from '../domain/video-export-options.ts';
-import { applyProjectVisuals, projectVisuals } from './project-visuals.mjs';
+import { applyAppearanceBundle, readAppearanceBundle, applyProjectVisuals, projectVisuals } from './project-visuals.mjs';
 import { createSong } from './song-create.mjs';
 import { readSongBranding } from './song-branding.mjs';
 import { exportSongPackage, requirePackageTitle } from './song-package.mjs';
@@ -218,27 +219,31 @@ function positionals(args, count) {
   if (args.positional.length !== count) usage('Use --help after the command for its arguments.');
 }
 
-function getVideoOptions(options) {
+function getVideoOptions(options, base = {}, state) {
+  const setting = key => ['environment', 'project'].includes(state?.sources[key]) ? state.settings[key] : base[key];
   const rawOffset = options['lyric-offset-ms'];
   if (rawOffset !== undefined && !/^[+-]?\d+$/.test(rawOffset)) usage('Provide a whole number of milliseconds for --lyric-offset-ms.');
   try {
     return normalizeVideoExportOptions({
-      resolution: options.resolution, quality: options.quality, lyricOffsetMs: rawOffset === undefined ? 0 : Number(rawOffset),
+      resolution: options.resolution ?? setting('resolution'), quality: options.quality ?? setting('quality'),
+      lyricOffsetMs: rawOffset === undefined ? setting('lyricOffsetMs') : Number(rawOffset),
     });
   } catch (error) { usage(error.message); }
 }
 
-async function exportProject(action, args, settings) {
+async function exportProject(action, args, state) {
+  const { settings } = state;
   positionals(args, action === 'lyrics' ? 1 : 0);
-  const videoOptions = getVideoOptions(args.options);
+  const file = projectFile(args);
+  const project = await loadProject(file);
+  const videoOptions = getVideoOptions(args.options, project.videoExportOptions ?? settings, state);
+  if ((args.options.original || !project.lyrics.length) && args.options['lyric-offset-ms'] === undefined) videoOptions.lyricOffsetMs = 0;
   const ffmpegPath = args.options.ffmpeg || settings.ffmpegPath;
   if (action === 'package') {
     const directory = path.resolve(requiredOption(args.options, 'output-dir'));
-    return exportSongPackage({ project: await loadProject(projectFile(args)), directory, videoOptions, ffmpegPath,
+    return exportSongPackage({ project, directory, videoOptions, ffmpegPath,
       progress: args.reportProgress ? message => console.error(diagnosticText(message)) : undefined });
   }
-  const file = projectFile(args);
-  const project = await loadProject(file);
   const batch = action === 'batch';
   const kind = args.positional[0] === 'elrc' ? 'lrc' : args.positional[0];
   if (action === 'lyrics') {
@@ -339,6 +344,13 @@ async function align(args, settings) {
     }
   }
   if (options.flagged && (supplied || section || options.output)) usage('--flagged synchronizes only the marked cues of an existing project.');
+  if (!supplied || options.project) {
+    const { audioSettings } = await loadProject(projectFile(args)).catch(error => {
+      if (supplied && error.code === 'ENOENT') return {};
+      throw error;
+    });
+    if (audioSettings) settings = resolveSettings(options, 'lyrics align', { audioSettings }).settings;
+  }
   const { engine, language, run } = await prepareAlignment(args, settings);
   const ffmpegPath = options.ffmpeg || settings.ffmpegPath;
   if (options.flagged) {
@@ -493,9 +505,10 @@ async function separate(args, settings, dependencies, standalone = false) {
   if (standalone && args.options.project !== undefined) usage('--project does not apply to audio process.');
   if (standalone && args.options.audio !== undefined && (args.options.artist !== undefined || args.options.title !== undefined))
     usage('--artist and --title apply to URL downloads.');
-  const separator = await prepareSeparation(args, settings);
   const file = projectFile(args);
   const project = args.options.add ? await loadProject(file) : null;
+  if (project?.audioSettings) settings = resolveSettings(args.options, 'stems separate', { audioSettings: project.audioSettings }).settings;
+  const separator = await prepareSeparation(args, settings);
   const directory = path.resolve(requiredOption(args.options, standalone ? 'output' : 'output-dir'));
   const { audio, acquire } = standalone ? audioSource(args.options, settings) : { audio: path.resolve(args.positional[0]) };
   let result;
@@ -559,14 +572,15 @@ async function importSong(args, settings) {
   const cancel = () => controller.abort();
   process.on('SIGINT', cancel);
   try {
-    return await songImport.importSong({ url, ...metadataFromOptions(options), ...destination, title: options.title, artist: options.artist,
+    return await songImport.importSong({ videoExportOptions: normalizeVideoExportOptions(settings), url, ...metadataFromOptions(options), ...destination, title: options.title, artist: options.artist,
       ffmpegPath: options.ffmpeg || settings.ffmpegPath, signal: controller.signal,
       ytDlpPath: options['yt-dlp'] === undefined ? undefined : requiredOption(options, 'yt-dlp'),
       onProgress: args.reportProgress ? message => console.error(diagnosticText(message)) : undefined });
   } finally { process.off('SIGINT', cancel); }
 }
 
-async function produceSong(args, settings) {
+async function produceSong(args, state) {
+  let { settings } = state;
   positionals(args, 0);
   const { options } = args;
   if (options.project !== undefined) usage('song create makes a new project inside --output-dir.');
@@ -581,7 +595,7 @@ async function produceSong(args, settings) {
   if (options['require-lead'] && (timing !== 'align' || alignSource !== 'lead')) {
     usage('--require-lead uses AI Sync on the isolated lead-vocal stem.');
   }
-  if (options['project-only'] && ['package', 'resolution', 'quality', 'lyric-offset-ms'].some(name => options[name] !== undefined)) {
+  if (options['project-only'] && options.package) {
     usage('--project-only saves an editable project. Run an export command after reviewing it.');
   }
   const stemOptions = { instrumental: 'instrumental', 'lead-vocal': 'lead', 'backing-vocal': 'backing' };
@@ -604,12 +618,20 @@ async function produceSong(args, settings) {
   if (!Number.isFinite(backingVolume) || backingVolume < 0 || backingVolume > 1) usage('--backing-volume must be between 0 and 1.');
   const duration = options['lyrics-duration'] === undefined ? undefined : Number(requiredOption(options, 'lyrics-duration'));
   if (duration !== undefined && (!Number.isFinite(duration) || duration <= 0 || duration > 3600)) usage('Provide a lyric lookup duration in seconds, up to 3600.');
-  const videoOptions = getVideoOptions(options);
   const optional = name => options[name] === undefined ? undefined : requiredOption(options, name);
   const branding = await readSongBranding(optional('branding'));
   const backdrop = optional('backdrop') ?? branding.backdrop;
   const backgroundPath = backdrop ? await operations.localFile(path.resolve(backdrop), operations.BACKGROUND_EXTENSIONS) : null;
   const ffmpegPath = options.ffmpeg || settings.ffmpegPath;
+  const appearanceFile = optional('appearance') ?? branding.appearance;
+  const fontDirectory = path.join(desktopProfileDirectory(options), 'lyric-fonts');
+  const legacyFontDirectory = path.join(path.dirname(settingsFile(options)), 'preset-fonts');
+  const bundle = appearanceFile === undefined ? {} : await readAppearanceBundle(appearanceFile, fontDirectory, {
+    includeBackdrop: !backgroundPath, legacyFontDirectory,
+  });
+  const videoOptions = getVideoOptions(options, presetVideoOptions(bundle, settings), state);
+  const audioSettings = readAudioSections(bundle);
+  if (Object.keys(audioSettings).length) settings = resolveSettings(options, 'song create', { audioSettings }).settings;
   const separate = inputStems ? null : await prepareSeparation(args, settings, true);
   const align = timing === 'align' ? await prepareAlignment(args, settings) : null;
   const progress = args.reportProgress ? message => console.error(diagnosticText(message)) : undefined;
@@ -626,12 +648,9 @@ async function produceSong(args, settings) {
   }, {
     acquire, separate, align, progress, renderPackage: options.package ? exportSongPackage : undefined,
     styleProject: async project => {
-      const styled = await applyProjectVisuals(project, {
-        appearanceFile: optional('appearance') ?? branding.appearance,
+      const styled = await applyProjectVisuals({ ...applyAppearanceBundle(project, bundle), videoExportOptions: videoOptions }, {
         presentationFile: optional('presentation') ?? branding.presentation, styleFile: optional('style') ?? branding.style,
-        includePresetBackdrop: !backgroundPath,
-        ffmpegPath, fontDirectory: path.join(desktopProfileDirectory(options), 'lyric-fonts'),
-        legacyFontDirectory: path.join(path.dirname(settingsFile(options)), 'preset-fonts'),
+        ffmpegPath, fontDirectory, legacyFontDirectory,
       });
       if (options['no-loop'] && !styled.backgroundPath) usage('--no-loop requires a backdrop.');
       const loopOverride = options['no-loop'] ? false : branding.backgroundLoop;
@@ -735,10 +754,10 @@ async function dispatch(command, args) {
   }
   const state = resolveSettings(args.options, command);
   const { path: preferences, settings } = state;
-  const dependencies = { alignmentLanguage: settings.alignmentLanguage,
+  const dependencies = { videoExportOptions: normalizeVideoExportOptions(settings), alignmentLanguage: settings.alignmentLanguage,
     probeAudio: (file, executable) => operations.probeAudio(file, executable || settings.ffmpegPath) };
   if (group === 'settings') return settingsCommand(action, args, state);
-  if (group === 'export') return runExport(command, args, settings, () => exportProject(action, args, settings));
+  if (group === 'export') return runExport(command, args, settings, () => exportProject(action, args, state));
   if (command === 'project open') return openDesktop(args);
   if (group === 'project' && ['files', 'copy', 'relink'].includes(action)) {
     return projectFilesCommand(action, args, { ...dependencies, ffmpegPath: settings.ffmpegPath,
@@ -756,8 +775,8 @@ async function dispatch(command, args) {
   if (command === 'audio process') return separate(args, settings, dependencies, true);
   if (command === 'audio download') return downloadAudio(args, settings);
   if (command === 'song import') return importSong(args, settings);
-  if (command === 'song create') return args.options['project-only'] ? produceSong(args, settings)
-    : runExport(command, args, settings, () => produceSong(args, settings));
+  if (command === 'song create') return args.options['project-only'] ? produceSong(args, state)
+    : runExport(command, args, settings, () => produceSong(args, state));
   if (group === 'models') {
     positionals(args, action === 'download' ? 1 : 0);
     if (args.options.project !== undefined) usage('--project does not apply to model management.');
