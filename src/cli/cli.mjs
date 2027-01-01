@@ -345,7 +345,10 @@ async function align(args, settings) {
   }
   if (options.flagged && (supplied || section || options.output)) usage('--flagged synchronizes only the marked cues of an existing project.');
   if (!supplied || options.project) {
-    const { audioSettings } = await loadProject(projectFile(args));
+    const { audioSettings } = await loadProject(projectFile(args)).catch(error => {
+      if (supplied && error.code === 'ENOENT') return {};
+      throw error;
+    });
     if (audioSettings) settings = resolveSettings(options, 'lyrics align', { audioSettings }).settings;
   }
   const { engine, language, run } = await prepareAlignment(args, settings);

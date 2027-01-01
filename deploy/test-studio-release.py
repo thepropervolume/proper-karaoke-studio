@@ -70,6 +70,10 @@ class PublishAvailableTest(unittest.TestCase):
         self.assertIn("Auto timing fits titles", timing)
         self.assertIn("signed with Developer ID and notarized by Apple", timing)
         self.assertNotIn("Auto timing fits titles", stable)
+        current = release.page({**manifest, "version": "1.3.0", "partial": False})
+        self.assertIn("full-height Cue Sheet", current)
+        self.assertIn("signed with Developer ID and notarized by Apple", current)
+        self.assertNotIn("full-height Cue Sheet", timing)
 
     def test_current_release_displays_features_on_both_download_pages(self):
         manifest = {

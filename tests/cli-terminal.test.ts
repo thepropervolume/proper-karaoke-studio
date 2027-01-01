@@ -48,6 +48,16 @@ test('CLI prints contextual help and reports build metadata to automation', () =
   assert.equal(version.stderr, '');
 });
 
+test('lyrics align can target a new project when lyrics are supplied', () => {
+  const args = ['lyrics', 'align', '--engine', 'vultr', '--project', 'new.json.psj', '--audio', 'track.wav'];
+  const creating = run(...args, '--lyrics', 'draft.txt');
+  assert.notEqual(creating.status, 0);
+  assert.match(creating.stderr, /--approve-cloud/);
+  const existing = run(...args);
+  assert.notEqual(existing.status, 0);
+  assert.match(existing.stderr, /Project file not found/);
+});
+
 test('workflow, credential, and upgrade commands are discoverable from the bundled CLI grammar', () => {
   for (const [args, expected] of [
     [['song', 'create'], /--project-only.*--approve-cloud/],
